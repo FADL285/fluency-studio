@@ -1,0 +1,586 @@
+import {
+  boolean,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  vector,
+} from "drizzle-orm/pg-core";
+import type {
+  AccentPreference,
+  CefrLevel,
+  FsrsItemType,
+  GrammarMiniQuizItem,
+  IeltsTrack,
+  RegisterType,
+  SourceContext,
+  VocabExample,
+  VocabMeaning,
+  VocabType,
+} from "@/lib/types/domain";
+
+// ============================================================================
+// 1-5: Better Auth + @better-auth/api-key tables
+// ============================================================================
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: timestamp("expires_at").notNull(),
+    token: text("token").notNull().unique(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [index("sessions_user_id_idx").on(t.userId)],
+);
+
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at"),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("accounts_user_id_idx").on(t.userId)],
+);
+
+export const verifications = pgTable(
+  "verifications",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("verifications_identifier_idx").on(t.identifier)],
+);
+
+export const apikey = pgTable(
+  "apikey",
+  {
+    id: text("id").primaryKey(),
+    configId: text("config_id").notNull().default("default"),
+    name: text("name"),
+    start: text("start"),
+    referenceId: text("reference_id").notNull(),
+    prefix: text("prefix"),
+    key: text("key").notNull(),
+    refillInterval: integer("refill_interval"),
+    refillAmount: integer("refill_amount"),
+    lastRefillAt: timestamp("last_refill_at"),
+    enabled: boolean("enabled").notNull().default(true),
+    rateLimitEnabled: boolean("rate_limit_enabled").notNull().default(true),
+    rateLimitTimeWindow: integer("rate_limit_time_window").default(86_400_000),
+    rateLimitMax: integer("rate_limit_max").default(100),
+    requestCount: integer("request_count").notNull().default(0),
+    remaining: integer("remaining"),
+    lastRequest: timestamp("last_request"),
+    expiresAt: timestamp("expires_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    permissions: text("permissions"),
+    metadata: text("metadata"),
+  },
+  (t) => [
+    index("apikey_config_id_idx").on(t.configId),
+    index("apikey_reference_id_idx").on(t.referenceId),
+    index("apikey_key_idx").on(t.key),
+  ],
+);
+
+// ============================================================================
+// 6-7: User Profile & AI Cache
+// ============================================================================
+
+export const userProfile = pgTable("user_profile", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  cefrBySkill: jsonb("cefr_by_skill")
+    .$type<Record<string, CefrLevel>>()
+    .notNull()
+    .default({
+      reading: "B2",
+      listening: "B2",
+      writing: "B1",
+      speaking: "B1",
+    }),
+  targetIeltsBand: doublePrecision("target_ielts_band").notNull().default(8.0),
+  dailyGoalMinutes: integer("daily_goal_minutes").notNull().default(30),
+  preferredAccent: text("preferred_accent")
+    .$type<AccentPreference>()
+    .notNull()
+    .default("US"),
+  ieltsTrack: text("ielts_track").$type<IeltsTrack>().notNull().default("general"),
+  streakCount: integer("streak_count").notNull().default(0),
+  weeklyMinutes: integer("weekly_minutes").notNull().default(0),
+  weaknessFocusAr: text("weakness_focus_ar").notNull().default(""),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const aiCache = pgTable(
+  "ai_cache",
+  {
+    id: text("id").primaryKey(),
+    cacheKey: text("cache_key").notNull().unique(),
+    task: text("task").notNull(),
+    model: text("model").notNull(),
+    response: jsonb("response").$type<unknown>().notNull(),
+    hitCount: integer("hit_count").notNull().default(0),
+    expiresAt: timestamp("expires_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("ai_cache_task_idx").on(t.task)],
+);
+
+// ============================================================================
+// 8-11: Vocabulary, Grammar Notes, FSRS Cards & Review Logs
+// ============================================================================
+
+export const vocabItems = pgTable(
+  "vocab_items",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    term: text("term").notNull(),
+    normalizedLemma: text("normalized_lemma").notNull(),
+    type: text("type").$type<VocabType>().notNull().default("word"),
+    register: text("register").$type<RegisterType | null>(),
+    region: text("region").$type<"US" | "UK" | "Both">().notNull().default("Both"),
+    ipa: text("ipa"),
+    primaryMeaningAr: text("primary_meaning_ar").notNull(),
+    allMeanings: jsonb("all_meanings").$type<VocabMeaning[]>().notNull().default([]),
+    nuanceAr: text("nuance_ar"),
+    mnemonicAr: text("mnemonic_ar"),
+    examples: jsonb("examples").$type<VocabExample[]>().notNull().default([]),
+    cefrLevel: text("cefr_level").$type<CefrLevel | null>(),
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
+    sourceType: text("source_type").notNull().default("manual"),
+    sourceUrl: text("source_url"),
+    sourceContexts: jsonb("source_contexts")
+      .$type<SourceContext[]>()
+      .notNull()
+      .default([]),
+    lookupStruggleCount: integer("lookup_struggle_count").notNull().default(0),
+    embedding: vector("embedding", { dimensions: 768 }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("vocab_user_lemma_uidx").on(t.userId, t.normalizedLemma),
+    index("vocab_embedding_hnsw_idx").using(
+      "hnsw",
+      t.embedding.op("vector_cosine_ops"),
+    ),
+    index("vocab_user_created_idx").on(t.userId, t.createdAt),
+  ],
+);
+
+export const grammarNotes = pgTable(
+  "grammar_notes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    cefrLevel: text("cefr_level").$type<CefrLevel>().notNull().default("B1"),
+    explanationAr: text("explanation_ar").notNull(),
+    commonMistakesAr: text("common_mistakes_ar").notNull(),
+    examples: jsonb("examples").$type<VocabExample[]>().notNull().default([]),
+    youtubeVideoId: text("youtube_video_id"),
+    miniQuiz: jsonb("mini_quiz").$type<GrammarMiniQuizItem[]>().notNull().default([]),
+    sourceType: text("source_type").notNull().default("curated"),
+    embedding: vector("embedding", { dimensions: 768 }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("grammar_user_cefr_idx").on(t.userId, t.cefrLevel),
+    index("grammar_embedding_hnsw_idx").using(
+      "hnsw",
+      t.embedding.op("vector_cosine_ops"),
+    ),
+  ],
+);
+
+export const fsrsCards = pgTable(
+  "fsrs_cards",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    itemType: text("item_type").$type<FsrsItemType>().notNull(),
+    itemId: text("item_id").notNull(),
+    state: integer("state").notNull().default(0),
+    due: timestamp("due").notNull().defaultNow(),
+    stability: doublePrecision("stability").notNull().default(0),
+    difficulty: doublePrecision("difficulty").notNull().default(0),
+    elapsedDays: integer("elapsed_days").notNull().default(0),
+    scheduledDays: integer("scheduled_days").notNull().default(0),
+    reps: integer("reps").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
+    lastReview: timestamp("last_review"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("fsrs_cards_user_item_uidx").on(t.userId, t.itemType, t.itemId),
+    index("fsrs_cards_user_due_idx").on(t.userId, t.due),
+  ],
+);
+
+export const reviewLogs = pgTable(
+  "review_logs",
+  {
+    id: text("id").primaryKey(),
+    cardId: text("card_id")
+      .notNull()
+      .references(() => fsrsCards.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    rating: integer("rating").notNull(),
+    state: integer("state").notNull(),
+    due: timestamp("due").notNull(),
+    stability: doublePrecision("stability").notNull(),
+    difficulty: doublePrecision("difficulty").notNull(),
+    elapsedDays: integer("elapsed_days").notNull().default(0),
+    scheduledDays: integer("scheduled_days").notNull().default(0),
+    durationMs: integer("duration_ms"),
+    reviewedAt: timestamp("reviewed_at").notNull().defaultNow(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("review_logs_card_reviewed_idx").on(t.cardId, t.reviewedAt),
+    index("review_logs_user_reviewed_idx").on(t.userId, t.reviewedAt),
+  ],
+);
+
+// ============================================================================
+// 12-13: Media Immersion & Transcripts
+// ============================================================================
+
+export const mediaItems = pgTable(
+  "media_items",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    sourceType: text("source_type").notNull().default("youtube"),
+    sourceUrl: text("source_url"),
+    youtubeVideoId: text("youtube_video_id"),
+    durationSec: integer("duration_sec"),
+    cefrLevel: text("cefr_level").$type<CefrLevel>().default("B2"),
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
+    thumbnailUrl: text("thumbnail_url"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("media_items_user_idx").on(t.userId)],
+);
+
+export const transcriptSegments = pgTable(
+  "transcript_segments",
+  {
+    id: text("id").primaryKey(),
+    mediaItemId: text("media_item_id")
+      .notNull()
+      .references(() => mediaItems.id, { onDelete: "cascade" }),
+    segmentIndex: integer("segment_index").notNull(),
+    startSec: doublePrecision("start_sec").notNull(),
+    endSec: doublePrecision("end_sec").notNull(),
+    textEn: text("text_en").notNull(),
+    translationAr: text("translation_ar"),
+    vocabHighlights: jsonb("vocab_highlights").$type<string[]>().notNull().default([]),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("transcript_segments_media_idx").on(t.mediaItemId, t.segmentIndex),
+  ],
+);
+
+// ============================================================================
+// 14-16: Speaking Coach, Corrections & Pronunciation Weaknesses
+// ============================================================================
+
+export const speakingSessions = pgTable(
+  "speaking_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    topic: text("topic").notNull(),
+    mode: text("mode").notNull().default("free_talk"),
+    accent: text("accent").$type<AccentPreference>().notNull().default("US"),
+    transcript: text("transcript").notNull(),
+    durationSec: integer("duration_sec").notNull().default(0),
+    estimatedBand: doublePrecision("estimated_band"),
+    cefrEstimate: text("cefr_estimate").$type<CefrLevel>(),
+    feedbackAr: text("feedback_ar").notNull().default(""),
+    audioUrl: text("audio_url"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("speaking_sessions_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const speakingCorrections = pgTable(
+  "speaking_corrections",
+  {
+    id: text("id").primaryKey(),
+    sessionId: text("session_id").references(() => speakingSessions.id, {
+      onDelete: "set null",
+    }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userSentence: text("user_sentence").notNull(),
+    correctedSentence: text("corrected_sentence").notNull(),
+    errorType: text("error_type").notNull().default("grammar"),
+    explanationAr: text("explanation_ar").notNull(),
+    severity: text("severity").notNull().default("medium"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("speaking_corrections_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const pronunciationWeaknesses = pgTable(
+  "pronunciation_weaknesses",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    phonemeOrPattern: text("phoneme_or_pattern").notNull(),
+    exampleWord: text("example_word").notNull(),
+    tipAr: text("tip_ar").notNull(),
+    errorCount: integer("error_count").notNull().default(1),
+    lastPracticedAt: timestamp("last_practiced_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("pronunciation_user_idx").on(t.userId)],
+);
+
+// ============================================================================
+// 17-20: IELTS Attempts, Benchmarks & Curriculum
+// ============================================================================
+
+export const ieltsAttempts = pgTable(
+  "ielts_attempts",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    track: text("track").$type<IeltsTrack>().notNull().default("general"),
+    section: text("section").notNull(),
+    prompt: text("prompt").notNull(),
+    userResponse: text("user_response").notNull(),
+    bandScore: doublePrecision("band_score").notNull(),
+    criteriaScores: jsonb("criteria_scores")
+      .$type<Record<string, number>>()
+      .notNull()
+      .default({}),
+    feedbackAr: text("feedback_ar").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("ielts_attempts_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const benchmarkTests = pgTable(
+  "benchmark_tests",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    skill: text("skill").notNull(),
+    cefrResult: text("cefr_result").$type<CefrLevel>().notNull(),
+    score: integer("score").notNull(),
+    totalQuestions: integer("total_questions").notNull(),
+    weakAreas: jsonb("weak_areas").$type<string[]>().notNull().default([]),
+    answers: jsonb("answers").$type<Record<string, unknown>>().notNull().default({}),
+    completedAt: timestamp("completed_at").notNull().defaultNow(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("benchmark_tests_user_idx").on(t.userId, t.completedAt)],
+);
+
+export const curriculumUnits = pgTable("curriculum_units", {
+  id: text("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  descriptionAr: text("description_ar").notNull(),
+  cefrLevel: text("cefr_level").$type<CefrLevel>().notNull(),
+  orderIndex: integer("order_index").notNull(),
+  objectives: jsonb("objectives").$type<string[]>().notNull().default([]),
+  vocabIds: jsonb("vocab_ids").$type<string[]>().notNull().default([]),
+  grammarIds: jsonb("grammar_ids").$type<string[]>().notNull().default([]),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const curriculumProgress = pgTable(
+  "curriculum_progress",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    unitId: text("unit_id")
+      .notNull()
+      .references(() => curriculumUnits.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("not_started"),
+    percentComplete: integer("percent_complete").notNull().default(0),
+    completedAt: timestamp("completed_at"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("curriculum_progress_user_unit_uidx").on(t.userId, t.unitId),
+  ],
+);
+
+// ============================================================================
+// 21-25: AI Assistant, Weakness Insights, Journal & Daily Plans
+// ============================================================================
+
+export const assistantThreads = pgTable(
+  "assistant_threads",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    contextType: text("context_type").notNull().default("general"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("assistant_threads_user_idx").on(t.userId, t.updatedAt)],
+);
+
+export const assistantMessages = pgTable(
+  "assistant_messages",
+  {
+    id: text("id").primaryKey(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => assistantThreads.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    content: text("content").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("assistant_messages_thread_idx").on(t.threadId, t.createdAt)],
+);
+
+export const weaknessInsights = pgTable(
+  "weakness_insights",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    category: text("category").notNull(),
+    title: text("title").notNull(),
+    summaryAr: text("summary_ar").notNull(),
+    frequencyCount: integer("frequency_count").notNull().default(1),
+    priorityScore: doublePrecision("priority_score").notNull().default(1),
+    exampleMistakes: jsonb("example_mistakes").$type<string[]>().notNull().default([]),
+    recommendedAction: text("recommended_action"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("weakness_insights_user_idx").on(t.userId, t.priorityScore)],
+);
+
+export const journalEntries = pgTable(
+  "journal_entries",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    promptEn: text("prompt_en"),
+    entryText: text("entry_text").notNull(),
+    correctedText: text("corrected_text"),
+    feedbackAr: text("feedback_ar"),
+    cefrEstimate: text("cefr_estimate").$type<CefrLevel>(),
+    mood: text("mood"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("journal_entries_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const dailyPlans = pgTable(
+  "daily_plans",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    planDate: text("plan_date").notNull(),
+    dueCardsCount: integer("due_cards_count").notNull().default(0),
+    streakCount: integer("streak_count").notNull().default(0),
+    targetMinutes: integer("target_minutes").notNull().default(30),
+    completedMinutes: integer("completed_minutes").notNull().default(0),
+    tasks: jsonb("tasks")
+      .$type<
+        Array<{
+          id: string;
+          title: string;
+          titleAr: string;
+          completed: boolean;
+          route: string;
+          minutes: number;
+        }>
+      >()
+      .notNull()
+      .default([]),
+    weaknessFocusAr: text("weakness_focus_ar").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("daily_plans_user_date_uidx").on(t.userId, t.planDate)],
+);

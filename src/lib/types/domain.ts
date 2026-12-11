@@ -1,0 +1,156 @@
+export type CefrLevel = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+export type VocabType = "word" | "idiom" | "phrasal_verb" | "slang" | "correction";
+export type RegisterType = "formal" | "work_safe" | "casual_only";
+export type FsrsItemType = "vocab" | "grammar" | "correction";
+export type FsrsRatingKey = "again" | "hard" | "good" | "easy";
+export type AccentPreference = "US" | "UK";
+export type IeltsTrack = "general" | "academic";
+
+export interface VocabMeaning {
+  partOfSpeech: string;
+  meaningAr: string;
+  nuanceAr?: string;
+  exampleEn: string;
+  exampleAr?: string;
+}
+
+export interface VocabExample {
+  sentenceEn: string;
+  meaningAr: string;
+  contextTag?: "everyday" | "tech" | "ielts" | "slang";
+}
+
+export interface SourceContext {
+  sentence: string;
+  sourceType: string;
+  sourceUrl?: string;
+  timestampSec?: number;
+  capturedAt: string;
+}
+
+export interface VocabItemDto {
+  id: string;
+  userId: string;
+  term: string;
+  normalizedLemma: string;
+  type: VocabType;
+  register: RegisterType | null;
+  region: "US" | "UK" | "Both";
+  ipa: string | null;
+  primaryMeaningAr: string;
+  allMeanings: VocabMeaning[];
+  nuanceAr: string | null;
+  mnemonicAr: string | null;
+  examples: VocabExample[];
+  cefrLevel: CefrLevel | null;
+  tags: string[];
+  sourceType: string;
+  sourceUrl: string | null;
+  sourceContexts: SourceContext[];
+  lookupStruggleCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GrammarMiniQuizItem {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanationAr: string;
+}
+
+export interface GrammarNoteDto {
+  id: string;
+  userId: string | null;
+  title: string;
+  cefrLevel: CefrLevel;
+  explanationAr: string;
+  commonMistakesAr: string;
+  examples: VocabExample[];
+  youtubeVideoId?: string | null;
+  miniQuiz: GrammarMiniQuizItem[];
+  sourceType: string;
+  createdAt: string;
+}
+
+export interface FsrsCardDto {
+  id: string;
+  userId: string;
+  itemType: FsrsItemType;
+  itemId: string;
+  state: number;
+  due: string;
+  stability: number;
+  difficulty: number;
+  elapsedDays: number;
+  scheduledDays: number;
+  reps: number;
+  lapses: number;
+  lastReview: string | null;
+}
+
+export interface FsrsDueCardView {
+  card: FsrsCardDto;
+  vocab?: VocabItemDto;
+  grammar?: GrammarNoteDto;
+  previewIntervals: Record<FsrsRatingKey, string>;
+}
+
+export interface WordLookupResponse {
+  term: string;
+  normalizedLemma: string;
+  ipa: string;
+  contextMeaningAr: string;
+  contextExplanationAr: string;
+  allMeanings: VocabMeaning[];
+  collocations: string[];
+  cefrLevel: CefrLevel;
+  alreadySaved: boolean;
+  existingItemId?: string;
+  lookupStruggleCount?: number;
+  cached: boolean;
+}
+
+export interface HighlightActionResponse {
+  action: "ask_ai" | "more_examples" | "practice_now";
+  selection: string;
+  answerAr: string;
+  examples?: VocabExample[];
+  microDrill?: {
+    type: "fill_blank" | "rewrite";
+    promptEn: string;
+    hintAr: string;
+    answerEn: string;
+    explanationAr: string;
+  };
+  cached: boolean;
+}
+
+export interface CaptureResponse {
+  status: "created" | "deduplicated";
+  item: VocabItemDto;
+  card: FsrsCardDto;
+  toastMessage: string;
+}
+
+export interface UserProfileDto {
+  userId: string;
+  name: string;
+  email: string;
+  cefrBySkill: Record<string, CefrLevel>;
+  targetIeltsBand: number;
+  dailyGoalMinutes: number;
+  preferredAccent: AccentPreference;
+  ieltsTrack: IeltsTrack;
+  isDemoMode: boolean;
+}
+
+export interface DailyPlanSummary {
+  dueCardsCount: number;
+  streakCount: number;
+  weeklyMinutes: number;
+  overallCefr: CefrLevel;
+  estimatedIeltsBand: number;
+  weaknessFocusAr: string;
+}

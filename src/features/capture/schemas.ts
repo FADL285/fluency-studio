@@ -1,0 +1,91 @@
+import { z } from "zod";
+
+export const cefrLevelSchema = z.enum(["A1", "A2", "B1", "B2", "C1", "C2"]);
+
+/**
+ * Validates incoming Quick Capture / API Capture requests (text, URL, or both).
+ */
+export const captureRequestSchema = z
+  .object({
+    text: z.string().trim().min(1).optional(),
+    url: z.string().trim().url().optional(),
+    sourceType: z.string().trim().min(1).optional().default("manual"),
+    contextSentence: z.string().trim().optional(),
+    timestampSec: z.number().nonnegative().optional(),
+    tags: z.array(z.string().trim().min(1)).optional(),
+  })
+  .refine((data) => Boolean(data.text || data.url), {
+    message: "Provide either text or a valid url to capture.",
+  });
+
+export type CaptureRequestInput = z.infer<typeof captureRequestSchema>;
+
+/**
+ * Zod validation schemas for Fluency Studio MCP server tools.
+ */
+export const mcpToolSchemas = {
+  save_vocabulary_item: z.object({
+    term: z.string().trim().min(1),
+    contextSentence: z.string().trim().optional(),
+    meaningAr: z.string().trim().optional(),
+    sourceType: z.string().trim().min(1).optional().default("mcp"),
+    sourceUrl: z.string().trim().url().optional(),
+    tags: z.array(z.string().trim().min(1)).optional(),
+  }),
+
+  log_grammar_mistake: z.object({
+    userSentence: z.string().trim().min(1),
+    correctedSentence: z.string().trim().min(1),
+    explanationAr: z.string().trim().optional(),
+    errorType: z
+      .enum(["grammar", "vocab", "phrasing", "pronunciation"])
+      .optional(),
+  }),
+
+  search_study_notes: z.object({
+    query: z.string().trim().min(1),
+    limit: z.number().int().positive().max(50).optional(),
+    cefrLevel: cefrLevelSchema.optional(),
+  }),
+
+  get_weaknesses: z.object({
+    limit: z.number().int().positive().max(50).optional(),
+    category: z
+      .enum(["grammar", "vocab", "pronunciation", "fluency"])
+      .optional(),
+  }),
+} as const;
+
+export const wordLookupRequestSchema = z.object({
+  word: z.string().trim().min(1),
+  sentence: z.string().trim().min(1),
+  sourceType: z.string().trim().min(1).optional(),
+  sourceUrl: z.string().trim().url().optional(),
+});
+
+export const highlightActionRequestSchema = z.object({
+  selection: z.string().trim().min(1),
+  sentence: z.string().trim().min(1),
+  action: z.enum(["ask_ai", "more_examples", "practice_now"]),
+  question: z.string().trim().optional(),
+});
+
+export const fsrsReviewRequestSchema = z.object({
+  cardId: z.string().trim().min(1),
+  rating: z.enum(["again", "hard", "good", "easy"]),
+  durationMs: z.number().int().nonnegative().optional(),
+});
+
+export const fsrsSyncRequestSchema = z.object({
+  reviews: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).optional(),
+        cardId: z.string().trim().min(1),
+        rating: z.enum(["again", "hard", "good", "easy"]),
+        reviewedAt: z.string().datetime(),
+        durationMs: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .max(500),
+});

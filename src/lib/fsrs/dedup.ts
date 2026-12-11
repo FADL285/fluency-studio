@@ -1,0 +1,167 @@
+import type {
+  CefrLevel,
+  RegisterType,
+  SourceContext,
+  VocabExample,
+  VocabItemDto,
+  VocabMeaning,
+  VocabType,
+} from "@/lib/types/domain";
+import { inferVocabType } from "@/lib/utils";
+
+/**
+ * Normalizes an English word or phrase into a canonical deduplication lemma:
+ * trims surrounding whitespace/punctuation, lowercases, and collapses internal whitespace,
+ * while preserving internal hyphens (e.g., "cut-to-the-chase").
+ */
+export function normalizeLemma(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
+    .trim();
+}
+
+export interface IncomingVocabPayload {
+  id?: string;
+  term: string;
+  type?: VocabType;
+  register?: RegisterType | null;
+  region?: "US" | "UK" | "Both";
+  ipa?: string | null;
+  primaryMeaningAr: string;
+  allMeanings?: VocabMeaning[];
+  nuanceAr?: string | null;
+  mnemonicAr?: string | null;
+  examples?: VocabExample[];
+  cefrLevel?: CefrLevel | null;
+  tags?: string[];
+  sourceType: string;
+  sourceUrl?: string | null;
+  contextSentence?: string;
+  timestampSec?: number;
+}
+
+export interface MergeOrCreateVocabParams {
+  existingItems: VocabItemDto[];
+  incoming: IncomingVocabPayload;
+  userId: string;
+  now?: Date;
+}
+
+export interface MergeOrCreateVocabResult {
+  status: "created" | "deduplicated";
+  item: VocabItemDto;
+  toastMessage: string;
+}
+
+function buildSourceContext(
+  incoming: IncomingVocabPayload,
+  now: Date,
+): SourceContext | null {
+  const sentence = incoming.contextSentence?.trim();
+  if (!sentence) return null;
+
+  return {
+    sentence,
+    sourceType: incoming.sourceType,
+    ...(incoming.sourceUrl ? { sourceUrl: incoming.sourceUrl } : {}),
+    ...(incoming.timestampSec !== undefined
+      ? { timestampSec: incoming.timestampSec }
+      : {}),
+    capturedAt: now.toISOString(),
+  };
+}
+
+function mergeUniqueStrings(existing: string[], incoming: string[] = []): string[] {
+  const seen = new Set(existing.map((s) => s.trim().toLowerCase()));
+  const merged = [...existing];
+  for (const tag of incoming) {
+    const trimmed = tag.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(trimmed);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Deduplicates incoming vocabulary captures against existing vault items by `normalizedLemma`.
+ * Existing items get `lookupStruggleCount + 1` and unique `sourceContexts` appended without duplicating identical sentences.
+ */
+export async function mergeOrCreateVocabItem({
+  existingItems,
+  incoming,
+  userId,
+  now = new Date(),
+}: MergeOrCreateVocabParams): Promise<MergeOrCreateVocabResult> {
+  const normalized = normalizeLemma(incoming.term);
+  const cleanedTerm = incoming.term.trim().replace(/\s+/g, " ");
+  const nowIso = now.toISOString();
+  const newContext = buildSourceContext(incoming, now);
+
+  const existing = existingItems.find(
+    (item) =>
+      item.normalizedLemma === normalized &&
+      (!item.userId || item.userId === userId),
+  );
+
+  if (existing) {
+    const existingSentences = new Set(
+      existing.sourceContexts.map((ctx) => ctx.sentence.trim().toLowerCase()),
+    );
+    const updatedContexts = [...existing.sourceContexts];
+    if (newContext && !existingSentences.has(newContext.sentence.toLowerCase())) {
+      updatedContexts.push(newContext);
+    }
+
+    const nextStruggleCount = existing.lookupStruggleCount + 1;
+    const updatedItem: VocabItemDto = {
+      ...existing,
+      sourceContexts: updatedContexts,
+      tags: mergeUniqueStrings(existing.tags, incoming.tags),
+      lookupStruggleCount: nextStruggleCount,
+      updatedAt: nowIso,
+    };
+
+    return {
+      status: "deduplicated",
+      item: updatedItem,
+      toastMessage: `Already in your vault — boosted FSRS priority (looked up ${nextStruggleCount}x)`,
+    };
+  }
+
+  const createdItem: VocabItemDto = {
+    id: incoming.id ?? crypto.randomUUID(),
+    userId,
+    term: cleanedTerm,
+    normalizedLemma: normalized,
+    type: incoming.type ?? inferVocabType(cleanedTerm),
+    register: incoming.register ?? "work_safe",
+    region: incoming.region ?? "Both",
+    ipa: incoming.ipa ?? null,
+    primaryMeaningAr: incoming.primaryMeaningAr,
+    allMeanings: incoming.allMeanings ?? [],
+    nuanceAr: incoming.nuanceAr ?? null,
+    mnemonicAr: incoming.mnemonicAr ?? null,
+    examples: incoming.examples ?? [],
+    cefrLevel: incoming.cefrLevel ?? "B2",
+    tags: mergeUniqueStrings([], incoming.tags),
+    sourceType: incoming.sourceType,
+    sourceUrl: incoming.sourceUrl ?? null,
+    sourceContexts: newContext ? [newContext] : [],
+    lookupStruggleCount: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  return {
+    status: "created",
+    item: createdItem,
+    toastMessage: `Saved "${createdItem.term}" to your vault and scheduled FSRS review`,
+  };
+}

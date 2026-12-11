@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import { mergeOrCreateVocabItem, normalizeLemma } from "@/lib/fsrs/dedup";
+import type { VocabItemDto } from "@/lib/types/domain";
+
+describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
+  const fixedNow = new Date("2026-05-01T12:00:00.000Z");
+
+  const makeExistingItem = (overrides: Partial<VocabItemDto> = {}): VocabItemDto => ({
+    id: "vocab-1",
+    userId: "user-1",
+    term: "figure out",
+    normalizedLemma: "figure out",
+    type: "phrasal_verb",
+    register: "work_safe",
+    region: "Both",
+    ipa: "/ˈfɪɡjər aʊt/",
+    primaryMeaningAr: "يفهم أو يلاقي حل",
+    allMeanings: [],
+    nuanceAr: null,
+    mnemonicAr: null,
+    examples: [],
+    cefrLevel: "B2",
+    tags: ["phrasal-verb"],
+    sourceType: "gemini_app",
+    sourceUrl: null,
+    sourceContexts: [
+      {
+        sentence: "We need to figure out why the build failed.",
+        sourceType: "gemini_app",
+        capturedAt: "2026-04-30T09:00:00.000Z",
+      },
+    ],
+    lookupStruggleCount: 0,
+    createdAt: "2026-04-30T09:00:00.000Z",
+    updatedAt: "2026-04-30T09:00:00.000Z",
+    ...overrides,
+  });
+
+  describe("normalizeLemma", () => {
+    it("collapses whitespace, lowercases, and strips trailing/surrounding punctuation", () => {
+      expect(normalizeLemma("  Figure   Out!! ")).toBe("figure out");
+      expect(normalizeLemma("Running.")).toBe("running");
+      expect(normalizeLemma("WANNAS")).toBe("wannas");
+      expect(normalizeLemma("  Cut-to-the-Chase? ")).toBe("cut-to-the-chase");
+      expect(normalizeLemma("  swamped, ")).toBe("swamped");
+    });
+  });
+
+  describe("mergeOrCreateVocabItem", () => {
+    it("creates a new vocab item when normalizedLemma does not exist in existingItems", async () => {
+      const existingItems = [makeExistingItem()];
+
+      const result = await mergeOrCreateVocabItem({
+        existingItems,
+        incoming: {
+          term: "  Play it by Ear! ",
+          type: "idiom",
+          primaryMeaningAr: "نمشيها بالبركة / نتصرف حسب الظروف",
+          sourceType: "gemini_app",
+          contextSentence: "Let us play it by ear tomorrow.",
+        },
+        userId: "user-1",
+        now: fixedNow,
+      });
+
+      expect(result.status).toBe("created");
+      expect(result.item.normalizedLemma).toBe("play it by ear");
+      expect(result.item.lookupStruggleCount).toBe(0);
+      expect(result.item.sourceContexts).toHaveLength(1);
+      expect(result.item.sourceContexts[0].sentence).toBe("Let us play it by ear tomorrow.");
+      expect(typeof result.toastMessage).toBe("string");
+      expect(result.toastMessage.length).toBeGreaterThan(0);
+    });
+
+    it("deduplicates case/whitespace/punctuation variants, increments struggle count, and appends unique context sentence", async () => {
+      const existing = makeExistingItem();
+      const existingItems = [existing];
+
+      const result = await mergeOrCreateVocabItem({
+        existingItems,
+        incoming: {
+          term: "  FIGURE   OUT! ",
+          type: "phrasal_verb",
+          primaryMeaningAr: "يفهم أو يلاقي حل",
+          sourceType: "youtube",
+          contextSentence: "I finally figured out the regex bug.",
+          sourceUrl: "https://youtube.com/watch?v=abc",
+        },
+        userId: "user-1",
+        now: fixedNow,
+      });
+
+      expect(result.status).toBe("deduplicated");
+      expect(result.item.id).toBe(existing.id);
+      expect(result.toastMessage).toContain("Already in your vault");
+      expect(result.item.lookupStruggleCount).toBe(existing.lookupStruggleCount + 1);
+      expect(result.item.sourceContexts).toHaveLength(2);
+      expect(result.item.sourceContexts.map((c) => c.sentence)).toContain(
+        "I finally figured out the regex bug.",
+      );
+    });
+
+    it("does not duplicate identical context sentences when deduplicating", async () => {
+      const existing = makeExistingItem();
+
+      const result = await mergeOrCreateVocabItem({
+        existingItems: [existing],
+        incoming: {
+          term: "FIGURE OUT",
+          type: "phrasal_verb",
+          primaryMeaningAr: "يفهم أو يلاقي حل",
+          sourceType: "gemini_app",
+          contextSentence: "We need to figure out why the build failed.",
+        },
+        userId: "user-1",
+        now: fixedNow,
+      });
+
+      expect(result.status).toBe("deduplicated");
+      expect(result.item.lookupStruggleCount).toBe(1);
+      expect(result.item.sourceContexts).toHaveLength(1);
+    });
+  });
+});

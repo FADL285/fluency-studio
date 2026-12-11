@@ -1,0 +1,656 @@
+"use client";
+
+import * as React from "react";
+import {
+  Check,
+  Copy,
+  Download,
+  FileJson,
+  FileSpreadsheet,
+  KeyRound,
+  Layers,
+  Loader2,
+  Plus,
+  Save,
+  Smartphone,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useStudioSession } from "@/components/layout/app-shell";
+import { ArText, EnText } from "@/components/layout/bidi-text";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import type {
+  AccentPreference,
+  IeltsTrack,
+  UserProfileDto,
+} from "@/lib/types/domain";
+import { cn } from "@/lib/utils";
+
+interface ApiKeySummary {
+  id: string;
+  name: string;
+  start: string;
+  enabled: boolean;
+  createdAt: string;
+  key?: string;
+}
+
+function CopyableBlock({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  const [copied, setCopied] = React.useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      toast.success(`Copied ${label}`);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error("Could not copy to clipboard.");
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        {label}
+      </span>
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-surface-muted/60 px-3 py-2">
+        <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink">
+          {value}
+        </code>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void handleCopy()}
+          className="shrink-0 gap-1"
+        >
+          {copied ? (
+            <>
+              <Check className="size-3.5 text-success" aria-hidden="true" />
+              Copied
+            </>
+          ) : (
+            <>
+              <Copy className="size-3.5" aria-hidden="true" />
+              Copy
+            </>
+          )}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export default function SettingsPage() {
+  const { refreshSession } = useStudioSession();
+
+  const [loading, setLoading] = React.useState(true);
+  const [savingPrefs, setSavingPrefs] = React.useState(false);
+
+  const [preferredAccent, setPreferredAccent] =
+    React.useState<AccentPreference>("US");
+  const [ieltsTrack, setIeltsTrack] = React.useState<IeltsTrack>("general");
+  const [dailyGoalMinutes, setDailyGoalMinutes] = React.useState<number>(30);
+  const [targetIeltsBand, setTargetIeltsBand] = React.useState<number>(8.0);
+  const [isDemoMode, setIsDemoMode] = React.useState(false);
+
+  const [apiKeys, setApiKeys] = React.useState<ApiKeySummary[]>([]);
+  const [newKeyName, setNewKeyName] = React.useState("Gemini App MCP");
+  const [creatingKey, setCreatingKey] = React.useState(false);
+  const [newlyCreatedToken, setNewlyCreatedToken] = React.useState<string | null>(
+    null,
+  );
+
+  const origin = React.useSyncExternalStore(
+    () => () => {},
+    () => window.location.origin,
+    () => "https://your-fluency-studio.app",
+  );
+
+  const dailyGoalId = React.useId();
+  const targetBandId = React.useId();
+  const keyNameId = React.useId();
+
+  React.useEffect(() => {
+    let active = true;
+    void fetch("/api/profile")
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error("Failed to load profile");
+        }
+        return (await response.json()) as {
+          profile: UserProfileDto;
+          apiKeys: ApiKeySummary[];
+        };
+      })
+      .then((data) => {
+        if (!active) return;
+        setPreferredAccent(data.profile.preferredAccent);
+        setIeltsTrack(data.profile.ieltsTrack);
+        setDailyGoalMinutes(data.profile.dailyGoalMinutes);
+        setTargetIeltsBand(data.profile.targetIeltsBand);
+        setIsDemoMode(data.profile.isDemoMode);
+        setApiKeys(data.apiKeys ?? []);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        toast.error("Could not load settings.");
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSavePreferences = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    setSavingPrefs(true);
+    try {
+      const response = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preferredAccent,
+          ieltsTrack,
+          dailyGoalMinutes: Number(dailyGoalMinutes),
+          targetIeltsBand: Number(targetIeltsBand),
+        }),
+      });
+
+      if (!response.ok) {
+        const err = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        toast.error(err?.error || "Could not save preferences.");
+        return;
+      }
+
+      toast.success("Learning preferences saved!");
+      await refreshSession();
+    } catch {
+      toast.error("Network error while saving preferences.");
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
+
+  const handleCreateApiKey = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    const trimmed = newKeyName.trim() || "Gemini App MCP";
+    setCreatingKey(true);
+    try {
+      const response = await fetch("/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create_api_key", name: trimmed }),
+      });
+
+      if (!response.ok) {
+        const err = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        toast.error(err?.error || "Could not create API key.");
+        return;
+      }
+
+      const data = (await response.json()) as { apiKey: ApiKeySummary };
+      if (data.apiKey.key) {
+        setNewlyCreatedToken(data.apiKey.key);
+      }
+      setApiKeys((prev) => [data.apiKey, ...prev]);
+      toast.success("Personal API key created — copy it now!");
+    } catch {
+      toast.error("Network error while creating API key.");
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const handleRevokeKey = async (id: string) => {
+    try {
+      const response = await fetch("/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "revoke_api_key", id }),
+      });
+      if (!response.ok) {
+        toast.error("Could not revoke API key.");
+        return;
+      }
+      setApiKeys((prev) => prev.filter((k) => k.id !== id));
+      toast.success("API key revoked.");
+    } catch {
+      toast.error("Network error while revoking API key.");
+    }
+  };
+
+  const mcpEndpoint = `${origin}/api/mcp`;
+  const captureEndpoint = `${origin}/api/capture`;
+
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-6">
+      <header className="space-y-1.5 border-b border-border pb-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="primary">Studio Preferences &amp; Integrations</Badge>
+          {isDemoMode ? <Badge variant="accent">Local Demo Mode</Badge> : null}
+        </div>
+        <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
+          Settings, Gemini MCP &amp; Exports
+        </h1>
+        <p className="text-sm text-ink-muted leading-relaxed">
+          Configure your accent &amp; IELTS goals, connect the official Gemini
+          App Remote MCP server, and export your entire vault at any time.
+        </p>
+      </header>
+
+      {/* 1. Learning Preferences */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Learning Preferences</CardTitle>
+          <CardDescription>
+            Tailors Edge-TTS pronunciation accent, daily study rhythm, and IELTS
+            Band targets.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent>
+          {loading ? (
+            <div className="space-y-3">
+              <div className="h-11 w-full rounded-xl bg-surface-muted motion-safe:animate-pulse" />
+              <div className="h-11 w-full rounded-xl bg-surface-muted motion-safe:animate-pulse" />
+            </div>
+          ) : (
+            <form onSubmit={handleSavePreferences} className="space-y-5">
+              <div className="grid gap-5 sm:grid-cols-2">
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium text-ink">
+                    Preferred Accent (TTS &amp; Coaching)
+                  </legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["US", "UK"] as const).map((accent) => (
+                      <button
+                        key={accent}
+                        type="button"
+                        aria-pressed={preferredAccent === accent}
+                        onClick={() => setPreferredAccent(accent)}
+                        className={cn(
+                          "min-h-11 cursor-pointer rounded-xl border px-3 py-2 text-sm font-semibold transition-colors",
+                          preferredAccent === accent
+                            ? "border-primary bg-primary-soft text-primary"
+                            : "border-border bg-surface-muted text-ink-muted hover:border-border-strong hover:text-ink",
+                        )}
+                      >
+                        {accent === "US" ? "American (US)" : "British (UK)"}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium text-ink">
+                    IELTS Track
+                  </legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { value: "general", label: "General" },
+                        { value: "academic", label: "Academic" },
+                      ] as const
+                    ).map((track) => (
+                      <button
+                        key={track.value}
+                        type="button"
+                        aria-pressed={ieltsTrack === track.value}
+                        onClick={() => setIeltsTrack(track.value)}
+                        className={cn(
+                          "min-h-11 cursor-pointer rounded-xl border px-3 py-2 text-sm font-semibold transition-colors",
+                          ieltsTrack === track.value
+                            ? "border-primary bg-primary-soft text-primary"
+                            : "border-border bg-surface-muted text-ink-muted hover:border-border-strong hover:text-ink",
+                        )}
+                      >
+                        {track.label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor={dailyGoalId}
+                    className="text-sm font-medium text-ink"
+                  >
+                    Daily Goal (minutes)
+                  </label>
+                  <Input
+                    id={dailyGoalId}
+                    type="number"
+                    min={5}
+                    max={300}
+                    step={5}
+                    value={dailyGoalMinutes}
+                    onChange={(e) =>
+                      setDailyGoalMinutes(Number(e.target.value) || 20)
+                    }
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor={targetBandId}
+                    className="text-sm font-medium text-ink"
+                  >
+                    Target IELTS Band (4.0 – 9.0)
+                  </label>
+                  <Input
+                    id={targetBandId}
+                    type="number"
+                    min={4}
+                    max={9}
+                    step={0.5}
+                    value={targetIeltsBand}
+                    onChange={(e) =>
+                      setTargetIeltsBand(Number(e.target.value) || 8.0)
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <Button type="submit" disabled={savingPrefs} className="gap-2">
+                  {savingPrefs ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      Saving…
+                    </>
+                  ) : (
+                    <>
+                      <Save className="size-4" aria-hidden="true" />
+                      Save Preferences
+                    </>
+                  )}
+                </Button>
+              </div>
+            </form>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* 2. Personal API Key & Official Gemini App Remote MCP Integration */}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="primary" className="gap-1">
+              <Sparkles className="size-3" aria-hidden="true" />
+              Official Remote MCP Server
+            </Badge>
+            <Badge variant="mono">Streamable HTTP</Badge>
+          </div>
+          <CardTitle className="pt-1">
+            Personal API Keys &amp; Gemini App Connection
+          </CardTitle>
+          <CardDescription>
+            Connect Fluency Studio directly to the Gemini App so Gemini can save
+            words, log grammar mistakes, search your notes, and inspect your
+            weaknesses automatically.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="space-y-6">
+          <CopyableBlock label="Remote MCP Endpoint URL" value={mcpEndpoint} />
+
+          {isDemoMode ? (
+            <div className="rounded-2xl border border-accent/30 bg-accent-soft/50 p-4 space-y-2">
+              <p className="text-xs font-semibold text-accent-ink">
+                Demo Mode Default API Key
+              </p>
+              <CopyableBlock
+                label="Demo Bearer Token"
+                value="fs_demo_local_key_2026"
+              />
+            </div>
+          ) : null}
+
+          {/* Create API Key Form */}
+          <form
+            onSubmit={handleCreateApiKey}
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+          >
+            <div className="flex flex-1 flex-col gap-1.5">
+              <label htmlFor={keyNameId} className="text-sm font-medium text-ink">
+                Create a new personal API key
+              </label>
+              <Input
+                id={keyNameId}
+                value={newKeyName}
+                onChange={(e) => setNewKeyName(e.target.value)}
+                placeholder="e.g. Gemini App Custom App, Android Shortcut"
+              />
+            </div>
+            <Button type="submit" disabled={creatingKey} className="gap-2 shrink-0">
+              {creatingKey ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="size-4" aria-hidden="true" />
+              )}
+              Create API Key
+            </Button>
+          </form>
+
+          {newlyCreatedToken ? (
+            <div className="rounded-2xl border border-success/40 bg-success-soft/55 p-4 space-y-2">
+              <p className="text-xs font-semibold text-success">
+                New API key created — save it somewhere safe (shown once):
+              </p>
+              <CopyableBlock label="Personal API Key" value={newlyCreatedToken} />
+            </div>
+          ) : null}
+
+          {/* Existing API Keys */}
+          {apiKeys.length > 0 ? (
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Active API Keys ({apiKeys.length})
+              </h3>
+              <ul className="space-y-2">
+                {apiKeys.map((k) => (
+                  <li
+                    key={k.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-muted/40 px-3.5 py-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <KeyRound className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-ink">
+                          {k.name}
+                        </p>
+                        <p className="font-mono text-xs text-ink-muted">
+                          {k.start}•••• · Created{" "}
+                          {new Date(k.createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void handleRevokeKey(k.id)}
+                      className="text-danger hover:bg-danger-soft hover:text-danger"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                      Revoke
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {/* Gemini App Setup Guide */}
+          <div className="rounded-2xl border border-border bg-canvas p-4 sm:p-5 space-y-4">
+            <div className="space-y-1">
+              <h3 className="font-display text-base font-semibold text-ink">
+                Connect to Official Gemini App (Custom Apps / MCP)
+              </h3>
+              <ArText as="p" className="text-xs text-ink-muted">
+                وصّل تطبيق Gemini مباشرة بحسابك عشان أي كلمة أو غلطة تسأل عنها تتخزن أوتوماتيك في الفلاش كاردز.
+              </ArText>
+            </div>
+
+            <ol className="list-decimal space-y-2 pl-5 text-sm text-ink leading-relaxed">
+              <li>
+                Open{" "}
+                <EnText className="font-semibold">
+                  Gemini App → Settings → Connected Apps → Custom Apps
+                </EnText>{" "}
+                (or test directly in{" "}
+                <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">
+                  gemini.google.com/devmode
+                </code>
+                ).
+              </li>
+              <li>
+                Add a new Remote MCP server using endpoint{" "}
+                <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">
+                  {mcpEndpoint}
+                </code>
+                .
+              </li>
+              <li>
+                Under Authentication / Headers, pass{" "}
+                <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">
+                  Authorization: Bearer &lt;YOUR_API_KEY&gt;
+                </code>{" "}
+                (or <code className="font-mono text-xs">x-api-key</code>).
+              </li>
+              <li>
+                Available MCP tools:{" "}
+                <code className="font-mono text-xs">save_vocabulary_item</code>,{" "}
+                <code className="font-mono text-xs">log_grammar_mistake</code>,{" "}
+                <code className="font-mono text-xs">search_study_notes</code>,{" "}
+                <code className="font-mono text-xs">get_weaknesses</code>.
+              </li>
+            </ol>
+          </div>
+
+          {/* Android PWA Share Sheet & HTTP Shortcuts Guide */}
+          <div className="rounded-2xl border border-border bg-canvas p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Smartphone className="size-4 text-primary" aria-hidden="true" />
+              <h3 className="font-display text-base font-semibold text-ink">
+                Android PWA Share Sheet &amp; HTTP Shortcuts
+              </h3>
+            </div>
+            <ul className="list-disc space-y-1.5 pl-5 text-sm text-ink-muted leading-relaxed">
+              <li>
+                <strong className="text-ink">PWA Share Target:</strong> Install
+                Fluency Studio from Chrome (&ldquo;Add to Home Screen&rdquo;).
+                Sharing any text or URL from YouTube, Chrome, or podcasts opens{" "}
+                <code className="font-mono text-xs text-ink">/capture</code>{" "}
+                pre-filled automatically.
+              </li>
+              <li>
+                <strong className="text-ink">HTTP Shortcuts / iOS Shortcuts:</strong>{" "}
+                Send a <code className="font-mono text-xs text-ink">POST</code>{" "}
+                request to{" "}
+                <code className="font-mono text-xs text-ink">
+                  {captureEndpoint}
+                </code>{" "}
+                with header{" "}
+                <code className="font-mono text-xs text-ink">
+                  Authorization: Bearer &lt;YOUR_API_KEY&gt;
+                </code>{" "}
+                and JSON body{" "}
+                <code className="font-mono text-xs text-ink">
+                  {`{"text":"...","sourceType":"capture"}`}
+                </code>
+                .
+              </li>
+            </ul>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 3. 1-Click Data Export */}
+      <Card>
+        <CardHeader>
+          <CardTitle>1-Click Vault Data Export</CardTitle>
+          <CardDescription>
+            Zero lock-in: download your vocabulary items, source contexts, and
+            grammar notes anytime.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="grid gap-3 sm:grid-cols-3">
+          <a
+            href="/api/export?format=json"
+            download
+            className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-border-strong bg-surface p-4 transition-colors hover:border-primary/40 hover:bg-primary-soft/30"
+          >
+            <div className="flex items-center gap-3">
+              <FileJson className="size-5 text-primary" aria-hidden="true" />
+              <div>
+                <p className="text-sm font-semibold text-ink">JSON Backup</p>
+                <p className="text-xs text-ink-muted">Full vocab &amp; grammar</p>
+              </div>
+            </div>
+            <Download className="size-4 text-ink-muted" aria-hidden="true" />
+          </a>
+
+          <a
+            href="/api/export?format=csv"
+            download
+            className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-border-strong bg-surface p-4 transition-colors hover:border-primary/40 hover:bg-primary-soft/30"
+          >
+            <div className="flex items-center gap-3">
+              <FileSpreadsheet className="size-5 text-primary" aria-hidden="true" />
+              <div>
+                <p className="text-sm font-semibold text-ink">CSV Spreadsheet</p>
+                <p className="text-xs text-ink-muted">RFC-4180 Excel/Sheets</p>
+              </div>
+            </div>
+            <Download className="size-4 text-ink-muted" aria-hidden="true" />
+          </a>
+
+          <a
+            href="/api/export?format=anki"
+            download
+            className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-border-strong bg-surface p-4 transition-colors hover:border-primary/40 hover:bg-primary-soft/30"
+          >
+            <div className="flex items-center gap-3">
+              <Layers className="size-5 text-primary" aria-hidden="true" />
+              <div>
+                <p className="text-sm font-semibold text-ink">Anki Deck (.tsv)</p>
+                <p className="text-xs text-ink-muted">Front / Back / Tags</p>
+              </div>
+            </div>
+            <Download className="size-4 text-ink-muted" aria-hidden="true" />
+          </a>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

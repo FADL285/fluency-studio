@@ -1,0 +1,77 @@
+import type { CefrLevel, IeltsTrack } from "@/lib/types/domain";
+
+export type CefrOrPreA1 = "Pre-A1" | CefrLevel;
+
+export interface EfSetMappingResult {
+  score100: number;
+  cefrLevel: CefrOrPreA1;
+  ieltsBandEquiv: number;
+  description: string;
+}
+
+export interface BenchmarkTestDto {
+  id: string;
+  source: "built_in_efset_quick" | "built_in_efset_full" | "external_efset" | "ielts_official" | "placement" | "other";
+  title: string;
+  testDate: string;
+  overallScore100: number | null;
+  cefrLevel: CefrLevel;
+  ieltsEquiv: number;
+  skillScores: Record<string, number>;
+  certificateUrl?: string | null;
+  notes?: string | null;
+}
+
+export interface IeltsWritingGradingResult {
+  overallBand: number;
+  criteria: {
+    taskResponse: number;
+    coherenceCohesion: number;
+    lexicalResource: number;
+    grammaticalRangeAccuracy: number;
+  };
+  feedbackAr: string;
+  lineByLineFixes: Array<{
+    original: string;
+    improved: string;
+    reasonAr: string;
+  }>;
+  band85Rewrite: string;
+}
+
+export interface IeltsAttemptDto {
+  id: string;
+  track: IeltsTrack;
+  section: "writing_t1" | "writing_t2" | "speaking" | "reading" | "listening";
+  prompt: string;
+  userResponse: string;
+  bandScore: number;
+  criteriaScores: Record<string, number>;
+  feedbackAr: string;
+  modelAnswer?: string;
+  createdAt: string;
+}
+
+export interface AssistantMessageDto {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  suggestedVocab?: Array<{
+    term: string;
+    meaningAr: string;
+    exampleEn: string;
+  }>;
+  citations?: string[];
+  createdAt: string;
+}
+
+export interface WeaknessInsightDto {
+  id: string;
+  category: "grammar" | "pronunciation" | "ielts" | "vocab";
+  title: string;
+  summaryAr: string;
+  priorityScore: number;
+  exampleMistakes: string[];
+  recommendedAction: string;
+  route: string;
+}

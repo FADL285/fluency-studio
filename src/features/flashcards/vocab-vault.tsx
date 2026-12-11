@@ -1,0 +1,278 @@
+"use client";
+
+import * as React from "react";
+import { Flame, RefreshCw, Search, Tag } from "lucide-react";
+import { AudioButton } from "@/components/interactive-text/audio-button";
+import { InteractiveText } from "@/components/interactive-text/interactive-text";
+import { ArText, EnText } from "@/components/layout/bidi-text";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import type { VocabItemDto } from "@/lib/types/domain";
+import { cn } from "@/lib/utils";
+
+const CEFR_FILTERS = ["All", "A1", "A2", "B1", "B2", "C1", "C2"] as const;
+const SOURCE_FILTERS = [
+  { value: "All", label: "All Sources" },
+  { value: "manual", label: "Manual" },
+  { value: "capture", label: "Capture" },
+  { value: "media", label: "Media" },
+  { value: "speaking", label: "Speaking" },
+] as const;
+
+export function VocabVault() {
+  const [items, setItems] = React.useState<VocabItemDto[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const [query, setQuery] = React.useState("");
+  const [cefr, setCefr] = React.useState<string>("All");
+  const [source, setSource] = React.useState<string>("All");
+
+  const loadVocab = React.useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (query.trim()) params.set("q", query.trim());
+      if (cefr !== "All") params.set("cefr", cefr);
+      if (source !== "All") params.set("source", source);
+
+      const response = await fetch(`/api/vocab?${params.toString()}`);
+      if (!response.ok) {
+        throw new Error("Could not load vocabulary vault.");
+      }
+      const data = (await response.json()) as { items?: VocabItemDto[] };
+      setItems(data.items ?? []);
+    } catch {
+      setError("Could not load vocabulary items right now.");
+    } finally {
+      setLoading(false);
+    }
+  }, [cefr, query, source]);
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadVocab();
+    }, 160);
+    return () => clearTimeout(timer);
+  }, [loadVocab]);
+
+  React.useEffect(() => {
+    const handleUpdate = () => {
+      void loadVocab();
+    };
+    window.addEventListener("fluency:vocab-updated", handleUpdate);
+    return () => window.removeEventListener("fluency:vocab-updated", handleUpdate);
+  }, [loadVocab]);
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Search & Filter Bar */}
+      <Card className="p-4">
+        <div className="flex flex-col gap-4">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-muted"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search English terms, Egyptian Arabic meanings, or tags..."
+              aria-label="Search vocabulary vault"
+              className="pl-10"
+            />
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by CEFR level">
+              {CEFR_FILTERS.map((level) => {
+                const active = cefr === level;
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setCefr(level)}
+                    className={cn(
+                      "min-h-9 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                      active
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-border bg-surface-muted text-ink-muted hover:border-border-strong hover:text-ink",
+                    )}
+                  >
+                    {level}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by source">
+              {SOURCE_FILTERS.map((opt) => {
+                const active = source === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSource(opt.value)}
+                    className={cn(
+                      "min-h-9 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                      active
+                        ? "border-accent/40 bg-accent-soft text-accent-ink"
+                        : "border-border bg-surface-muted text-ink-muted hover:border-border-strong hover:text-ink",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {error ? (
+        <Card className="border-danger/30 bg-danger-soft/50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-medium text-danger">{error}</p>
+            <Button variant="outline" size="sm" onClick={() => void loadVocab()}>
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              Retry
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
+      {loading ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          {[1, 2, 3, 4].map((skeleton) => (
+            <Card key={skeleton} className="p-5">
+              <div className="space-y-3">
+                <div className="h-6 w-36 rounded bg-surface-muted motion-safe:animate-pulse" />
+                <div className="h-5 w-4/5 rounded bg-surface-muted motion-safe:animate-pulse" />
+                <div className="h-16 w-full rounded bg-surface-muted motion-safe:animate-pulse" />
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <Card className="p-8 text-center">
+          <ArText as="p" className="text-base text-ink-muted text-center">
+            مفيش كلمات مطابقة للبحث ده دلوقتي. جرّب تغيّر الفلتر أو أضف كلمة جديدة من Quick Capture!
+          </ArText>
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {items.map((item) => (
+            <Card key={item.id} className="flex flex-col justify-between">
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CardTitle className="text-xl">
+                        <EnText>{item.term}</EnText>
+                      </CardTitle>
+                      {item.cefrLevel ? (
+                        <Badge variant="primary" className="font-mono">
+                          {item.cefrLevel}
+                        </Badge>
+                      ) : null}
+                      {item.lookupStruggleCount > 0 ? (
+                        <Badge variant="accent" className="gap-1">
+                          <Flame className="size-3" aria-hidden="true" />
+                          {item.lookupStruggleCount}x struggle
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                      {item.ipa ? (
+                        <EnText className="font-mono">{item.ipa}</EnText>
+                      ) : null}
+                      <span>·</span>
+                      <span>{item.type.replace("_", " ")}</span>
+                      <span>·</span>
+                      <span className="font-mono">{item.sourceType}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <AudioButton
+                      text={item.term}
+                      accent="US"
+                      label="US"
+                      size="sm"
+                    />
+                    <AudioButton
+                      text={item.term}
+                      accent="UK"
+                      label="UK"
+                      size="sm"
+                      variant="outline"
+                    />
+                  </div>
+                </div>
+              </CardHeader>
+
+              <CardContent className="space-y-4">
+                <div className="rounded-xl border border-primary/20 bg-primary-soft/45 p-3.5">
+                  <ArText as="p" className="text-base font-bold text-ink">
+                    {item.primaryMeaningAr}
+                  </ArText>
+                  {item.nuanceAr ? (
+                    <ArText as="p" className="mt-1 text-xs text-ink-muted">
+                      {item.nuanceAr}
+                    </ArText>
+                  ) : null}
+                </div>
+
+                {item.examples.length > 0 ? (
+                  <div className="space-y-2">
+                    {item.examples.slice(0, 2).map((ex, idx) => (
+                      <div
+                        key={`${item.id}-ex-${idx}`}
+                        className="rounded-xl border border-border bg-surface-muted/45 p-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <InteractiveText
+                            text={ex.sentenceEn}
+                            sourceType="vocab_vault"
+                            className="text-sm leading-relaxed"
+                          />
+                          <AudioButton
+                            text={ex.sentenceEn}
+                            accent="US"
+                            label=""
+                            size="sm"
+                            variant="ghost"
+                          />
+                        </div>
+                        <ArText as="p" className="mt-1 text-xs text-ink-muted">
+                          {ex.meaningAr}
+                        </ArText>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {item.tags.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <Tag className="size-3.5 text-ink-muted" aria-hidden="true" />
+                    {item.tags.map((tag) => (
+                      <Badge key={tag} variant="outline" className="text-[11px]">
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
