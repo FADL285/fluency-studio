@@ -1,36 +1,184 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Fluency Studio
 
-## Getting Started
+A personal, mobile-first Progressive Web App (PWA) for mastering English speaking fluency and preparing for IELTS (General Training default + Academic toggle).
 
-First, run the development server:
+- **Interface language:** Clean English UI.
+- **Coaching & explanations:** Conversational Egyptian Arabic (العامية المصرية) with strict RTL/LTR BiDi isolation (`<ArText>` / `<EnText>`).
+- **Zero-secret Local Demo Mode:** Runs out of the box without a database or API keys using seeded in-memory demo stores and deterministic Egyptian Arabic fallbacks. Add `DATABASE_URL` and `GEMINI_API_KEY` to `.env.local` to enable live Neon Postgres, `pgvector` semantic search, Better Auth, and Gemini AI + Live Voice.
+
+---
+
+## Key Features & App Routes
+
+| Route | Module | What It Does |
+| :--- | :--- | :--- |
+| `/` | **Today's Plan Dashboard** | Daily streak, weekly study minutes, CEFR & target IELTS progress, top Weakness-First insights, 30-day EF SET benchmark alert, and an interactive reading passage. |
+| `/learn` & `/learn/[unitId]` | **Structured Curriculum, Business Tech & Slang** | 43 seeded units: 30 A1–C2 units (Oxford 3000/5000, British Council, BBC Learning English, Cambridge CEFR), 7 Business English units for Software Engineers + Async Writing Coach, and 6 US/UK Native Slang units (`work_safe` vs. `casual_only`). |
+| `/media` & `/media/[id]` | **Media Hub & Shadowing Studio** | YouTube URL import, 9 seeded podcast RSS feeds + custom RSS subscribe, Article Reader, 3-Step No-Subtitle Listening Ladder, DP word-aligned Dictation Mode, 1-tap Auto-Quizzes, and A–B Shadowing Studio (`0.75x`–`1.15x` + voice recording). |
+| `/speak` | **AI Speaking Coach & 1-Min Journal** | Gemini Multimodal Live API (`v1alpha` ephemeral token) + Push-to-Talk fallback across 4 personas, post-session Native Upgrade Error Log, Accent & Weak-Sounds Tracker, and 1-Minute Daily Journal. |
+| `/vault` | **FSRS Flashcards & Grammar Vault** | `ts-fsrs@6` spaced repetition review player with IndexedDB (`idb`) offline sync queue, lemma-deduplicated Vocab Vault with Struggle Signal priority boosting, and example-rich Grammar Notes with audio, YouTube embeds, and mini-quizzes. |
+| `/ielts` | **IELTS Suite, Placement & EF SET** | Adaptive Placement Test, EF SET-style 15m Quick Check & 50m Full Mock (`0–100` → CEFR → IELTS mapping), external URL/certificate OCR importer, and 4-skill IELTS prep (Writing Task 1/2 with 0.5-rounded 4-criteria grading, Speaking Mock Parts 1–3, Reading & Listening drills). |
+| `/capture` | **Quick Capture & PWA Share Target** | Receives shared text/URLs from the installed PWA Share Sheet (`manifest.ts` `share_target`) or manual input, structures items, deduplicates by lemma, and schedules FSRS review. |
+| `/settings` | **Preferences, API Keys, MCP & Export** | Accent (`US`/`UK`), IELTS track (`general`/`academic`), daily minutes goal, personal API key management, Gemini App Custom Apps MCP setup guide, and 1-click vault export. |
+| Global Header | **Personal RAG AI Tutor & `<InteractiveText>`** | Persistent RAG Tutor drawer (`POST /api/assistant`) grounded in `pgvector` embeddings + live user stats, plus tap-any-word / highlight-to-Ask-AI across English reading surfaces. |
+
+---
+
+## Tech Stack
+
+| Layer | Packages (from `package.json`) |
+| :--- | :--- |
+| **Framework & Routing** | `next@16.5.1` (App Router, `src/proxy.ts`), `react@19.3.1`, TypeScript 5 |
+| **Database & Vector Search** | `drizzle-orm@0.45.4`, `@neondatabase/serverless@1.2.2`, `pgvector` (`768`-dim HNSW cosine index) |
+| **Authentication & API Keys** | `better-auth@1.7.30`, `@better-auth/api-key@1.7.30` |
+| **AI, Embeddings & Live Voice** | `@google/genai@3.9.0` (`gemini-2.5-flash`, `gemini-2.5-flash-lite` fallback, `gemini-embedding-001` at `768` dims, `gemini-2.5-flash-native-audio-preview-12-2025`) |
+| **Spaced Repetition & Offline** | `ts-fsrs@6.0.1`, `idb@8.0.4` |
+| **Text-to-Speech** | `@travisvn/edge-tts@1.0.2` (streaming `audio/mpeg` at `/api/tts`, with browser `window.speechSynthesis` fallback) |
+| **Remote MCP Server** | `@modelcontextprotocol/sdk@1.32.2` (Streamable HTTP at `/api/mcp`) |
+| **UI, Animation & Validation** | `tailwindcss@4.3.3`, `motion@15.0.2`, `vaul@1.1.2`, `lucide-react@1.89.0`, `next-themes@0.4.6`, `sonner@2.0.8`, `zod@4.6.7` |
+| **Testing** | `vitest@5.1.2` |
+
+---
+
+## Prerequisites
+
+- **Node.js:** `>= 20`
+- **Package Manager:** `pnpm@12.21.0` (enable via `corepack enable` if not already installed)
+
+---
+
+## Quick Start
+
+### 1. Run Locally in Demo Mode (Zero Setup)
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+git clone <your-repo-url>
+cd fluency-studio
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`. Without `DATABASE_URL` or `GEMINI_API_KEY`, the app starts automatically in **Local Demo Mode** with seeded vocabulary, grammar notes, FSRS cards, media items, curriculum units, and Egyptian Arabic fallback responses.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 2. Enable Live Neon Postgres (`pgvector`) & Google Gemini
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Create a Neon Postgres project and enable `pgvector` in the Neon SQL Editor:
 
-## Learn More
+   ```sql
+   CREATE EXTENSION IF NOT EXISTS vector;
+   ```
 
-To learn more about Next.js, take a look at the following resources:
+2. Copy `.env.example` to `.env.local` and fill in your credentials:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+   ```bash
+   cp .env.example .env.local
+   ```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+3. Push the Drizzle schema and seed the 43 curriculum units (`30` A1–C2 + `7` Business Tech + `6` Native Slang):
 
-## Deploy on Vercel
+   ```bash
+   pnpm db:push
+   pnpm tsx src/lib/db/seed.ts
+   ```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+4. Start the development server:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+   ```bash
+   pnpm dev
+   ```
+
+5. Create an account at `/signup` or sign in at `/login`.
+
+---
+
+## Environment Variables
+
+All supported variables are listed in `.env.example`:
+
+| Variable | Required | Description |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | Optional (Live DB) | Neon Postgres connection string. Leave unset for Local Demo Mode. |
+| `GEMINI_API_KEY` | Optional (Live AI) | Google AI Studio API key for Gemini text, Vision OCR, 768d embeddings, and Live Voice ephemeral tokens. |
+| `BETTER_AUTH_SECRET` | Required in Live Mode | Random 32+ character secret used by Better Auth to sign sessions. |
+| `BETTER_AUTH_URL` | Required in Live Mode | Base app URL (e.g. `http://localhost:3000` locally or your Vercel URL in production). |
+| `GOOGLE_CLIENT_ID` | Optional | Google OAuth client ID for social sign-in. |
+| `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth client secret for social sign-in. |
+| `R2_ACCOUNT_ID` | Optional | Cloudflare R2 account ID for optional media/certificate storage. |
+| `R2_ACCESS_KEY_ID` | Optional | Cloudflare R2 access key ID. |
+| `R2_SECRET_ACCESS_KEY` | Optional | Cloudflare R2 secret access key. |
+| `R2_BUCKET_NAME` | Optional | Cloudflare R2 bucket name. |
+| `R2_PUBLIC_URL` | Optional | Public base URL for the Cloudflare R2 bucket. |
+
+---
+
+## Available Scripts
+
+| Command | Action |
+| :--- | :--- |
+| `pnpm dev` | Start Next.js development server (`next dev`) |
+| `pnpm build` | Create production build (`next build`) |
+| `pnpm start` | Serve production build (`next start`) |
+| `pnpm lint` | Run ESLint (`eslint`) |
+| `pnpm typecheck` | Run TypeScript type check (`tsc --noEmit`) |
+| `pnpm test` | Run Vitest suite once (`vitest run`) |
+| `pnpm test:watch` | Run Vitest in watch mode (`vitest`) |
+| `pnpm db:generate` | Generate Drizzle SQL migrations (`drizzle-kit generate`) |
+| `pnpm db:push` | Push Drizzle schema directly to Postgres (`drizzle-kit push`) |
+
+---
+
+## External Capture, Remote MCP & Data Export
+
+### REST Capture API (`POST /api/capture`)
+
+Authenticate with either a browser session or a personal API key (`Authorization: Bearer <API_KEY>` or `x-api-key`). Generate keys in `/settings` (in Local Demo Mode, `fs_demo_local_key_2026` is pre-seeded).
+
+```bash
+curl -X POST http://localhost:3000/api/capture \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <YOUR_API_KEY>" \
+  -d '{
+    "text": "cut to the chase",
+    "contextSentence": "Let us cut to the chase and check the deployment logs.",
+    "sourceType": "gemini_app",
+    "tags": ["work", "idiom"]
+  }'
+```
+
+- Returns `201 Created` when a new item is created and scheduled in FSRS.
+- Returns `200 OK` (`status: "deduplicated"`) when the normalized lemma already exists, appending the new context and boosting FSRS review priority.
+- Returns `401 Unauthorized` on invalid or missing credentials, or `400 Bad Request` if neither `text` nor a valid `url` is provided.
+
+### Official Remote MCP Server (`/api/mcp`)
+
+Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 4 tools:
+
+- `save_vocabulary_item`
+- `log_grammar_mistake`
+- `search_study_notes`
+- `get_weaknesses`
+
+To connect from **Gemini App** (on supported personal accounts) or any MCP client, deploy behind HTTPS, open **Settings → Connected Apps → Custom Apps** (or `gemini.google.com/devmode`), and point it to `https://<your-domain>/api/mcp` with your personal API key.
+
+### Vault Backup & Export (`GET /api/export`)
+
+Export your entire vocabulary and grammar vault from `/settings` or directly via:
+
+- `GET /api/export?format=json` — Full JSON backup
+- `GET /api/export?format=csv` — RFC-4180 CSV spreadsheet
+- `GET /api/export?format=anki` — Tab-separated `.tsv` deck ready for Anki import
+
+---
+
+## Deploying to Vercel + Neon
+
+1. Push this repository to GitHub.
+2. Import the repository in Vercel (set the Root Directory if deploying from a monorepo, otherwise leave at `/`).
+3. Configure `DATABASE_URL`, `GEMINI_API_KEY`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` (matching your production `https://...` domain) in Vercel Environment Variables.
+4. Run `pnpm db:push` and `pnpm tsx src/lib/db/seed.ts` against your production Neon database.
+
+---
+
+## License
+
+MIT
