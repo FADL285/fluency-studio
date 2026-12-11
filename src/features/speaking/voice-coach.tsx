@@ -355,8 +355,10 @@ export function VoiceCoach({
   const pttChunksRef = React.useRef<BlobPart[]>([]);
   const speechRecRef = React.useRef<BrowserSpeechRecognitionLike | null>(null);
   const speechDraftRef = React.useRef<string>("");
+  const pttEpochRef = React.useRef<number>(0);
 
   // Refs for Live Voice WebSocket + PCM audio
+  const liveEpochRef = React.useRef<number>(0);
   const liveSessionRef = React.useRef<Session | null>(null);
   const liveMicStreamRef = React.useRef<MediaStream | null>(null);
   const liveCaptureCtxRef = React.useRef<AudioContext | null>(null);
@@ -377,6 +379,7 @@ export function VoiceCoach({
   );
 
   const cleanupPttResources = React.useCallback(() => {
+    pttEpochRef.current += 1;
     if (pttTimerRef.current) {
       clearInterval(pttTimerRef.current);
       pttTimerRef.current = null;
@@ -423,6 +426,7 @@ export function VoiceCoach({
   }, []);
 
   const disconnectLiveVoice = React.useCallback(() => {
+    liveEpochRef.current += 1;
     if (liveRafRef.current !== null) {
       cancelAnimationFrame(liveRafRef.current);
       liveRafRef.current = null;
@@ -648,8 +652,15 @@ export function VoiceCoach({
       return;
     }
 
+    const epoch = ++pttEpochRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (pttEpochRef.current !== epoch) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        return;
+      }
       pttStreamRef.current = stream;
 
       const mimeType = pickSupportedRecorderMimeType();
@@ -817,6 +828,7 @@ export function VoiceCoach({
 
   const startLiveVoiceSession = async () => {
     if (liveState === "connecting" || liveState === "connected") return;
+    const epoch = ++liveEpochRef.current;
     setCoachMode("live");
     setLiveState("connecting");
     setLiveFallbackReasonAr(null);
@@ -829,6 +841,8 @@ export function VoiceCoach({
         body: JSON.stringify({ personaId: selectedPersonaId, accent }),
       });
 
+      if (liveEpochRef.current !== epoch) return;
+
       const tokenBody = (await tokenRes.json().catch(() => null)) as
         | {
             mode: "live" | "demo_ptt";
@@ -838,6 +852,8 @@ export function VoiceCoach({
             reasonAr?: string;
           }
         | null;
+
+      if (liveEpochRef.current !== epoch) return;
 
       if (!tokenRes.ok || !tokenBody?.available || !tokenBody.token) {
         const reason =
@@ -869,6 +885,12 @@ export function VoiceCoach({
           noiseSuppression: true,
         },
       });
+      if (liveEpochRef.current !== epoch) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        return;
+      }
       liveMicStreamRef.current = stream;
 
       const AudioCtx =
@@ -899,10 +921,12 @@ export function VoiceCoach({
         },
         callbacks: {
           onopen: () => {
+            if (liveEpochRef.current !== epoch) return;
             setLiveState("connected");
             toast.success("Live Voice connected — speak naturally!");
           },
           onmessage: (message: LiveServerMessage) => {
+            if (liveEpochRef.current !== epoch) return;
             const serverContent = message.serverContent;
             if (!serverContent) return;
 
@@ -983,6 +1007,15 @@ export function VoiceCoach({
         },
       });
 
+      if (liveEpochRef.current !== epoch) {
+        try {
+          session.close();
+        } catch {
+          // Ignore close errors
+        }
+        return;
+      }
+
       liveSessionRef.current = session;
 
       const micSource = captureCtx.createMediaStreamSource(stream);
@@ -1029,6 +1062,7 @@ export function VoiceCoach({
       };
       liveRafRef.current = requestAnimationFrame(tickWave);
     } catch {
+      if (liveEpochRef.current !== epoch) return;
       disconnectLiveVoice();
       setLiveFallbackReasonAr(
         "تعذر تشغيل البث المباشر دلوقتي — حولناك تلقائياً لوضع اضغط واتكلم (Push-to-Talk).",

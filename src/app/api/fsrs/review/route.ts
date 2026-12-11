@@ -94,37 +94,43 @@ export async function POST(request: Request) {
     now,
   );
 
-  await db
-    .update(schema.fsrsCards)
-    .set({
-      state: nextCard.state,
-      due: new Date(nextCard.due),
-      stability: nextCard.stability,
-      difficulty: nextCard.difficulty,
-      elapsedDays: nextCard.elapsedDays,
-      scheduledDays: nextCard.scheduledDays,
-      reps: nextCard.reps,
-      lapses: nextCard.lapses,
-      lastReview: nextCard.lastReview ? new Date(nextCard.lastReview) : null,
-      updatedAt: now,
-    })
-    .where(eq(schema.fsrsCards.id, nextCard.id));
-
-  await db.insert(schema.reviewLogs).values({
-    id: crypto.randomUUID(),
-    cardId: nextCard.id,
-    userId: user.id,
-    rating: revlog.rating,
-    state: revlog.state,
-    due: new Date(revlog.due),
-    stability: revlog.stability,
-    difficulty: revlog.difficulty,
-    elapsedDays: revlog.elapsedDays,
-    scheduledDays: revlog.scheduledDays,
-    durationMs: durationMs ?? null,
-    reviewedAt: new Date(revlog.reviewedAt),
-    createdAt: now,
-  });
+  await db.batch([
+    db
+      .update(schema.fsrsCards)
+      .set({
+        state: nextCard.state,
+        due: new Date(nextCard.due),
+        stability: nextCard.stability,
+        difficulty: nextCard.difficulty,
+        elapsedDays: nextCard.elapsedDays,
+        scheduledDays: nextCard.scheduledDays,
+        reps: nextCard.reps,
+        lapses: nextCard.lapses,
+        lastReview: nextCard.lastReview ? new Date(nextCard.lastReview) : null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(schema.fsrsCards.id, nextCard.id),
+          eq(schema.fsrsCards.userId, user.id),
+        ),
+      ),
+    db.insert(schema.reviewLogs).values({
+      id: crypto.randomUUID(),
+      cardId: nextCard.id,
+      userId: user.id,
+      rating: revlog.rating,
+      state: revlog.state,
+      due: new Date(revlog.due),
+      stability: revlog.stability,
+      difficulty: revlog.difficulty,
+      elapsedDays: revlog.elapsedDays,
+      scheduledDays: revlog.scheduledDays,
+      durationMs: durationMs ?? null,
+      reviewedAt: new Date(revlog.reviewedAt),
+      createdAt: now,
+    }),
+  ]);
 
   const previewIntervals = await previewReviewIntervals(nextCard, now);
   return NextResponse.json(

@@ -10,6 +10,7 @@ import {
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { mapEfSetScore, roundIeltsBand, toStandardCefr } from "@/lib/ielts/scoring";
+import { safeFetchText } from "@/lib/security/safe-fetch";
 import {
   getWeaknessInsightsForUser,
   saveBenchmarkForUser,
@@ -270,21 +271,16 @@ async function extractCertificateWithGemini(params: {
 
 async function fetchUrlMetadataText(url: string): Promise<string> {
   try {
-    const parsedUrl = new URL(url);
-    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
-      return "";
-    }
-    const response = await fetch(parsedUrl.toString(), {
-      method: "GET",
+    const res = await safeFetchText(url, {
+      timeoutMs: 3500,
+      maxBytes: 1_000_000,
       headers: {
         Accept: "text/html,application/xhtml+xml,text/plain",
         "User-Agent": "FluencyStudio-BenchmarkImporter/1.0",
       },
-      signal: AbortSignal.timeout(3500),
     });
-    if (!response.ok) return "";
-    const html = await response.text();
-    return html
+    if (!res.ok || !res.text) return "";
+    return res.text
       .replace(/<script[\s\S]*?<\/script>/gi, " ")
       .replace(/<style[\s\S]*?<\/style>/gi, " ")
       .replace(/<[^>]+>/g, " ")

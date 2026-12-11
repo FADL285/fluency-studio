@@ -21,14 +21,17 @@ export function exportVaultToJson({ vocab, grammar }: VaultExportPayload): strin
 }
 
 /**
- * Escapes a single CSV field strictly according to RFC-4180.
+ * Neutralizes spreadsheet formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`)
+ * and escapes a single CSV field strictly according to RFC-4180.
  */
 function escapeCsvCell(value: string | number | null | undefined): string {
   const raw = value === null || value === undefined ? "" : String(value);
-  if (/[",\r\n]/.test(raw)) {
-    return `"${raw.replace(/"/g, '""')}"`;
+  const safe =
+    typeof value !== "number" && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return raw;
+  return safe;
 }
 
 /**

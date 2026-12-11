@@ -1,4 +1,4 @@
-import { and, cosineDistance, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, cosineDistance, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import {
   buildAiCacheKey,
   createRuntimeAiCacheStore,
@@ -1696,7 +1696,15 @@ export async function buildRagContextAndRetrieve(
         .from(schema.vocabItems)
         .where(eq(schema.vocabItems.userId, userId))
         .orderBy(desc(schema.vocabItems.lookupStruggleCount)),
-      db.select().from(schema.grammarNotes),
+      db
+        .select()
+        .from(schema.grammarNotes)
+        .where(
+          or(
+            eq(schema.grammarNotes.userId, userId),
+            isNull(schema.grammarNotes.userId),
+          ),
+        ),
       db
         .select()
         .from(schema.fsrsCards)
@@ -1763,7 +1771,15 @@ export async function buildRagContextAndRetrieve(
             similarity: grammarSimilarity,
           })
           .from(schema.grammarNotes)
-          .where(isNotNull(schema.grammarNotes.embedding))
+          .where(
+            and(
+              or(
+                eq(schema.grammarNotes.userId, userId),
+                isNull(schema.grammarNotes.userId),
+              ),
+              isNotNull(schema.grammarNotes.embedding),
+            ),
+          )
           .orderBy((t) => desc(t.similarity))
           .limit(3);
 
@@ -1955,7 +1971,10 @@ export async function getAssistantStateForUser(userId: string): Promise<{
       createdAt: now,
       updatedAt: now,
     });
-    const welcome = createSeededAssistantMessages()[0];
+    const welcome = {
+      ...createSeededAssistantMessages()[0],
+      id: `welcome-${threadId}`,
+    };
     await db.insert(schema.assistantMessages).values({
       id: welcome.id,
       threadId,
@@ -2095,6 +2114,20 @@ export async function appendAssistantTurnForUser(
   if (!targetThreadId) {
     const state = await getAssistantStateForUser(userId);
     targetThreadId = state.threadId;
+  } else {
+    const [ownedThread] = await db
+      .select({ id: schema.assistantThreads.id })
+      .from(schema.assistantThreads)
+      .where(
+        and(
+          eq(schema.assistantThreads.id, targetThreadId),
+          eq(schema.assistantThreads.userId, userId),
+        ),
+      )
+      .limit(1);
+    if (!ownedThread) {
+      throw new Error("ASSISTANT_THREAD_NOT_FOUND");
+    }
   }
 
   await db.insert(schema.assistantMessages).values([

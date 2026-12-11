@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
+import { useStudioSession } from "@/components/layout/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -68,6 +69,8 @@ export interface FsrsPlayerProps {
 
 export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
   const prefersReducedMotion = useReducedMotion();
+  const { profile } = useStudioSession();
+  const userScopeId = profile?.userId ?? "demo-learner-local";
 
   const [queue, setQueue] = React.useState<FsrsDueCardView[]>([]);
   const [totalInitial, setTotalInitial] = React.useState(0);
@@ -84,27 +87,34 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
 
   const cardShownAtRef = React.useRef<number>(0);
 
-  const fetchCardsSnapshot = React.useCallback(async (includeAll = false) => {
-    try {
-      const res = await fetch(
-        `/api/fsrs/cards${includeAll ? "?includeAll=true" : ""}`,
-      );
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+  const fetchCardsSnapshot = React.useCallback(
+    async (includeAll = false) => {
+      try {
+        const res = await fetch(
+          `/api/fsrs/cards${includeAll ? "?includeAll=true" : ""}`,
+        );
+        if (res.status === 401 || res.status === 403) {
+          toast.error("Sign in required to load your personal flashcard deck.");
+          return { cards: [], offline: false };
+        }
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = (await res.json()) as {
+          dueCards?: FsrsDueCardView[];
+        };
+        const cards = data.dueCards ?? [];
+        if (!includeAll) {
+          await cacheDueCards(cards, userScopeId);
+        }
+        return { cards, offline: false };
+      } catch {
+        const cached = await getCachedDueCards(userScopeId);
+        return { cards: cached, offline: true };
       }
-      const data = (await res.json()) as {
-        dueCards?: FsrsDueCardView[];
-      };
-      const cards = data.dueCards ?? [];
-      if (!includeAll) {
-        await cacheDueCards(cards);
-      }
-      return { cards, offline: false };
-    } catch {
-      const cached = await getCachedDueCards();
-      return { cards: cached, offline: true };
-    }
-  }, []);
+    },
+    [userScopeId],
+  );
 
   const applyCardsSnapshot = React.useCallback(
     (cards: FsrsDueCardView[], offline: boolean) => {
@@ -130,16 +140,16 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
   );
 
   const refreshPendingCount = React.useCallback(async () => {
-    const pending = await getPendingOfflineReviews();
+    const pending = await getPendingOfflineReviews(userScopeId);
     setPendingCount(pending.length);
-  }, []);
+  }, [userScopeId]);
 
   const handleSyncPending = React.useCallback(
     async (silent = false) => {
       if (syncing) return;
       setSyncing(true);
       try {
-        const result = await syncPendingReviews();
+        const result = await syncPendingReviews("/api/fsrs/sync", userScopeId);
         await refreshPendingCount();
         if (result.syncedCount > 0) {
           toast.success(
@@ -158,7 +168,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
         setSyncing(false);
       }
     },
-    [loadCards, practiceAllMode, refreshPendingCount, syncing],
+    [loadCards, practiceAllMode, refreshPendingCount, syncing, userScopeId],
   );
 
   React.useEffect(() => {
@@ -168,7 +178,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
       if (!active) return;
       applyCardsSnapshot(cards, offline);
     });
-    void getPendingOfflineReviews().then((pending) => {
+    void getPendingOfflineReviews(userScopeId).then((pending) => {
       if (!active) return;
       setPendingCount(pending.length);
     });
@@ -199,7 +209,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("fluency:vocab-updated", handleVocabUpdated);
     };
-  }, [applyCardsSnapshot, fetchCardsSnapshot, handleSyncPending, loadCards]);
+  }, [applyCardsSnapshot, fetchCardsSnapshot, handleSyncPending, loadCards, userScopeId]);
 
   const current = queue[0] ?? null;
 
@@ -239,6 +249,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
         }
       } catch {
         await enqueueOfflineReview({
+          userId: userScopeId,
           cardId,
           rating,
           reviewedAt: new Date().toISOString(),
@@ -253,7 +264,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
       setCompletedCount((prev) => prev + 1);
       setFlipped(false);
       cardShownAtRef.current = Date.now();
-      await cacheDueCards(remaining);
+      await cacheDueCards(remaining, userScopeId);
 
       if (queuedOffline) {
         toast.message("Saved to offline queue — will sync automatically online.");
@@ -265,7 +276,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
       }
       setSubmitting(false);
     },
-    [current, onReviewCompleted, queue, refreshPendingCount, submitting],
+    [current, onReviewCompleted, queue, refreshPendingCount, submitting, userScopeId],
   );
 
   // Keyboard shortcuts: Space to flip, 1-4 to rate when flipped

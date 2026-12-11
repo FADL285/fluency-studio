@@ -2,6 +2,7 @@ import { GoogleGenAI, Modality } from "@google/genai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { isDatabaseConfigured } from "@/lib/db";
 import { getPersonaById } from "@/lib/speaking/store";
 import type { AccentPreference } from "@/lib/types/domain";
 
@@ -38,13 +39,13 @@ export async function POST(request: Request) {
       : persona.defaultAccent;
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  if (!apiKey || !isDatabaseConfigured() || user.isDemoMode) {
     return NextResponse.json(
       {
         mode: "demo_ptt",
         available: false,
         reasonAr:
-          "وضع الصوت المباشر (Gemini Live) محتاج GEMINI_API_KEY. استخدم وضع اضغط واتكلم (Push-to-Talk) أو اكتب ردك وهيرد عليك الكوتش بصوت نيتيف وتصحيح مصري فوري.",
+          "وضع الصوت المباشر (Gemini Live) متاح بعد تسجيل الدخول وتفعيل DATABASE_URL و GEMINI_API_KEY. استخدم وضع اضغط واتكلم (Push-to-Talk) أو اكتب ردك وهيرد عليك الكوتش بصوت نيتيف وتصحيح مصري فوري.",
       },
       { status: 200 },
     );

@@ -3,12 +3,14 @@ import type { FsrsDueCardView, FsrsRatingKey } from "@/lib/types/domain";
 
 export interface CachedDueCardRecord {
   id: string;
+  userId?: string;
   view: FsrsDueCardView;
   cachedAt: string;
 }
 
 export interface PendingOfflineReview {
   id: string;
+  userId?: string;
   cardId: string;
   rating: FsrsRatingKey;
   reviewedAt: string;
@@ -54,19 +56,35 @@ async function getOfflineDb(): Promise<IDBPDatabase<FluencyOfflineDbSchema> | nu
   return dbPromise;
 }
 
+const DEFAULT_USER_SCOPE = "demo-learner-local";
+
+function normalizeUserScope(userId?: string): string {
+  return userId?.trim() || DEFAULT_USER_SCOPE;
+}
+
 /**
- * Caches the latest due FSRS deck in IndexedDB so offline reviews still work cleanly.
+ * Caches the latest due FSRS deck in IndexedDB scoped by user so offline reviews never leak across accounts.
  */
-export async function cacheDueCards(cards: FsrsDueCardView[]): Promise<void> {
+export async function cacheDueCards(
+  cards: FsrsDueCardView[],
+  userId?: string,
+): Promise<void> {
   const db = await getOfflineDb();
   if (!db) return;
 
+  const scope = normalizeUserScope(userId);
   const tx = db.transaction("dueCards", "readwrite");
-  await tx.store.clear();
+  const existing = await tx.store.getAll();
+  for (const record of existing) {
+    if ((record.userId ?? DEFAULT_USER_SCOPE) === scope) {
+      await tx.store.delete(record.id);
+    }
+  }
   const cachedAt = new Date().toISOString();
   for (const view of cards) {
     await tx.store.put({
-      id: view.card.id,
+      id: `${scope}:${view.card.id}`,
+      userId: scope,
       view,
       cachedAt,
     });
@@ -75,14 +93,19 @@ export async function cacheDueCards(cards: FsrsDueCardView[]): Promise<void> {
 }
 
 /**
- * Reads cached due FSRS cards when the network is unavailable.
+ * Reads cached due FSRS cards for the given user when the network is unavailable.
  */
-export async function getCachedDueCards(): Promise<FsrsDueCardView[]> {
+export async function getCachedDueCards(
+  userId?: string,
+): Promise<FsrsDueCardView[]> {
   const db = await getOfflineDb();
   if (!db) return [];
 
+  const scope = normalizeUserScope(userId);
   const records = await db.getAll("dueCards");
-  return records.map((record) => record.view);
+  return records
+    .filter((record) => record.userId === scope)
+    .map((record) => record.view);
 }
 
 /**
@@ -91,8 +114,10 @@ export async function getCachedDueCards(): Promise<FsrsDueCardView[]> {
 export async function enqueueOfflineReview(
   input: Omit<PendingOfflineReview, "id"> & { id?: string },
 ): Promise<PendingOfflineReview> {
+  const scope = normalizeUserScope(input.userId);
   const record: PendingOfflineReview = {
-    id: input.id ?? `${input.cardId}:${input.reviewedAt}`,
+    id: input.id ?? `${scope}:${input.cardId}:${input.reviewedAt}`,
+    userId: scope,
     cardId: input.cardId,
     rating: input.rating,
     reviewedAt: input.reviewedAt,
@@ -107,12 +132,16 @@ export async function enqueueOfflineReview(
 }
 
 /**
- * Lists all queued offline reviews awaiting sync.
+ * Lists all queued offline reviews awaiting sync for the specified user.
  */
-export async function getPendingOfflineReviews(): Promise<PendingOfflineReview[]> {
+export async function getPendingOfflineReviews(
+  userId?: string,
+): Promise<PendingOfflineReview[]> {
   const db = await getOfflineDb();
   if (!db) return [];
-  return db.getAll("pendingReviews");
+  const scope = normalizeUserScope(userId);
+  const records = await db.getAll("pendingReviews");
+  return records.filter((record) => record.userId === scope);
 }
 
 /**
@@ -135,8 +164,9 @@ export async function clearPendingOfflineReviews(ids: string[]): Promise<void> {
  */
 export async function syncPendingReviews(
   endpoint = "/api/fsrs/sync",
+  userId?: string,
 ): Promise<{ syncedCount: number; failedCount: number }> {
-  const pending = await getPendingOfflineReviews();
+  const pending = await getPendingOfflineReviews(userId);
   if (pending.length === 0) {
     return { syncedCount: 0, failedCount: 0 };
   }

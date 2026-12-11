@@ -3,7 +3,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cefrLevelSchema } from "@/features/capture/schemas";
 import { getAuth } from "@/lib/auth/auth";
-import { resolveRequestUser } from "@/lib/auth/session";
+import {
+  extractApiKeyToken,
+  getCurrentUser,
+  resolveRequestUser,
+} from "@/lib/auth/session";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
 import type { UserProfileDto } from "@/lib/types/domain";
@@ -20,7 +24,7 @@ const profilePatchSchema = z.object({
 const profileActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_api_key"),
-    name: z.string().trim().min(1).max(80),
+    name: z.string().trim().min(1).max(32),
   }),
   z.object({
     action: z.literal("revoke_api_key"),
@@ -249,7 +253,16 @@ export async function PATCH(request: Request) {
  * Creates or revokes personal API keys for Chrome Extension / iOS Shortcuts / MCP integration.
  */
 export async function POST(request: Request) {
-  const user = await resolveRequestUser(request);
+  if (extractApiKeyToken(request)) {
+    return NextResponse.json(
+      { error: "API keys cannot manage or mint other API keys. Use a browser session." },
+      { status: 403 },
+    );
+  }
+
+  const user = isDatabaseConfigured()
+    ? await getCurrentUser()
+    : await resolveRequestUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -296,26 +309,33 @@ export async function POST(request: Request) {
 
   const auth = getAuth();
   if (parsed.data.action === "create_api_key") {
-    const created = await auth.api.createApiKey({
-      body: {
-        name: parsed.data.name,
-        userId: user.id,
-        prefix: "fs_live_",
-      },
-    });
-    return NextResponse.json(
-      {
-        apiKey: {
-          id: created.id,
-          name: created.name ?? parsed.data.name,
-          key: created.key,
-          start: created.start ?? "fs_live_",
-          enabled: created.enabled,
-          createdAt: created.createdAt.toISOString(),
+    try {
+      const created = await auth.api.createApiKey({
+        body: {
+          name: parsed.data.name,
+          userId: user.id,
+          prefix: "fs_live_",
         },
-      },
-      { status: 201 },
-    );
+      });
+      return NextResponse.json(
+        {
+          apiKey: {
+            id: created.id,
+            name: created.name ?? parsed.data.name,
+            key: created.key,
+            start: created.start ?? "fs_live_",
+            enabled: created.enabled,
+            createdAt: created.createdAt.toISOString(),
+          },
+        },
+        { status: 201 },
+      );
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid API key parameters (name must be 1-32 characters)." },
+        { status: 400 },
+      );
+    }
   }
 
   const db = getDb();

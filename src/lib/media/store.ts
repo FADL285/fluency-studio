@@ -11,6 +11,7 @@ import {
   PRIMARY_GEMINI_MODEL,
 } from "@/lib/ai/client";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { safeFetchText } from "@/lib/security/safe-fetch";
 import {
   CURATED_PODCAST_FEEDS,
   CURATED_YOUTUBE_CHANNELS,
@@ -314,72 +315,73 @@ export async function saveMediaItem(params: {
   userId: string;
   item: MediaItemDto;
 }): Promise<MediaItemDto> {
+  const normalizedSegments = params.item.segments.map((seg, idx) => ({
+    ...seg,
+    id: `${params.item.id}-seg-${idx + 1}`,
+    segmentIndex: seg.segmentIndex ?? idx,
+  }));
+  const normalizedItem: MediaItemDto = {
+    ...params.item,
+    segments: normalizedSegments,
+  };
+
   if (!isDatabaseConfigured()) {
     const demo = getMediaDemoStore();
-    demo.items.unshift(params.item);
-    return params.item;
+    demo.items.unshift(normalizedItem);
+    return normalizedItem;
   }
 
   const db = getDb();
   const now = new Date();
-  await db.insert(schema.mediaItems).values({
-    id: params.item.id,
+  const insertMedia = db.insert(schema.mediaItems).values({
+    id: normalizedItem.id,
     userId: params.userId,
-    title: params.item.title,
-    sourceType: params.item.sourceType,
-    sourceUrl: params.item.sourceUrl,
-    youtubeVideoId: params.item.youtubeVideoId ?? null,
-    durationSec: params.item.durationSec ?? null,
-    cefrLevel: params.item.cefrLevel,
-    tags: params.item.tags,
-    thumbnailUrl: params.item.thumbnailUrl ?? null,
+    title: normalizedItem.title,
+    sourceType: normalizedItem.sourceType,
+    sourceUrl: normalizedItem.sourceUrl,
+    youtubeVideoId: normalizedItem.youtubeVideoId ?? null,
+    durationSec: normalizedItem.durationSec ?? null,
+    cefrLevel: normalizedItem.cefrLevel,
+    tags: normalizedItem.tags,
+    thumbnailUrl: normalizedItem.thumbnailUrl ?? null,
     createdAt: now,
     updatedAt: now,
   });
 
-  if (params.item.segments.length > 0) {
-    await db.insert(schema.transcriptSegments).values(
-      params.item.segments.map((seg) => ({
-        id: seg.id,
-        mediaItemId: params.item.id,
-        segmentIndex: seg.segmentIndex,
-        startSec: seg.startSec,
-        endSec: seg.endSec,
-        textEn: seg.textEn,
-        translationAr: seg.translationAr ?? null,
-        vocabHighlights: seg.vocabHighlights ?? [],
-        createdAt: now,
-      })),
-    );
+  if (normalizedSegments.length > 0) {
+    await db.batch([
+      insertMedia,
+      db.insert(schema.transcriptSegments).values(
+        normalizedSegments.map((seg) => ({
+          id: seg.id,
+          mediaItemId: normalizedItem.id,
+          segmentIndex: seg.segmentIndex,
+          startSec: seg.startSec,
+          endSec: seg.endSec,
+          textEn: seg.textEn,
+          translationAr: seg.translationAr ?? null,
+          vocabHighlights: seg.vocabHighlights ?? [],
+          createdAt: now,
+        })),
+      ),
+    ]);
+  } else {
+    await insertMedia;
   }
 
-  await setStoredMeta(params.item.id, {
-    audioUrl: params.item.audioUrl ?? null,
-    accent: params.item.accent,
-    creatorName: params.item.creatorName,
-    comprehensionCheck: params.item.comprehensionCheck,
+  await setStoredMeta(normalizedItem.id, {
+    audioUrl: normalizedItem.audioUrl ?? null,
+    accent: normalizedItem.accent,
+    creatorName: normalizedItem.creatorName,
+    comprehensionCheck: normalizedItem.comprehensionCheck,
   });
 
-  return params.item;
+  return normalizedItem;
 }
 
-async function fetchWithTimeout(
-  url: string,
-  timeoutMs = 4500,
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "FluencyStudio/1.0 (+https://fluencystudio.app)",
-      },
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const DEFAULT_FETCH_HEADERS = {
+  "User-Agent": "FluencyStudio/1.0 (+https://fluencystudio.app)",
+};
 
 function annotateSegmentHighlights(
   segments: MediaTranscriptSegmentDto[],
@@ -775,14 +777,14 @@ export async function ingestAndSaveMedia(
     } else {
       // Best-effort oEmbed title + timedtext captions fetch with short timeout
       try {
-        const oembedRes = await fetchWithTimeout(
+        const oembedRes = await safeFetchText(
           `https://www.youtube.com/oembed?url=${encodeURIComponent(
             `https://www.youtube.com/watch?v=${videoId}`,
           )}&format=json`,
-          3000,
+          { timeoutMs: 3000, maxBytes: 128_000, headers: DEFAULT_FETCH_HEADERS },
         );
-        if (oembedRes.ok) {
-          const meta = (await oembedRes.json()) as {
+        if (oembedRes.ok && oembedRes.text) {
+          const meta = JSON.parse(oembedRes.text) as {
             title?: string;
             author_name?: string;
           };
@@ -794,13 +796,14 @@ export async function ingestAndSaveMedia(
       }
 
       try {
-        const capRes = await fetchWithTimeout(
+        const capRes = await safeFetchText(
           `https://www.youtube.com/api/timedtext?lang=en&v=${encodeURIComponent(videoId)}`,
-          3000,
+          { timeoutMs: 3000, maxBytes: 500_000, headers: DEFAULT_FETCH_HEADERS },
         );
-        if (capRes.ok) {
-          const xml = await capRes.text();
-          segments = annotateSegmentHighlights(parseYouTubeCaptionsXml(xml));
+        if (capRes.ok && capRes.text) {
+          segments = annotateSegmentHighlights(
+            parseYouTubeCaptionsXml(capRes.text),
+          );
         }
       } catch {
         // Offline or captions disabled — handled by fallback below
@@ -861,10 +864,13 @@ export async function ingestAndSaveMedia(
 
     if (rssUrl && !episodeText) {
       try {
-        const rssRes = await fetchWithTimeout(rssUrl, 4000);
-        if (rssRes.ok) {
-          const xml = await rssRes.text();
-          const parsedFeed = parseRssXmlFeed(xml);
+        const rssRes = await safeFetchText(rssUrl, {
+          timeoutMs: 4000,
+          maxBytes: 1_500_000,
+          headers: DEFAULT_FETCH_HEADERS,
+        });
+        if (rssRes.ok && rssRes.text) {
+          const parsedFeed = parseRssXmlFeed(rssRes.text);
           const firstEp = parsedFeed.items[0];
           if (firstEp) {
             if (!input.title?.trim()) {
@@ -943,11 +949,14 @@ export async function ingestAndSaveMedia(
 
   if (articleUrl && !articleBody) {
     try {
-      const res = await fetchWithTimeout(articleUrl, 4000);
-      if (res.ok) {
-        const contentType = res.headers.get("content-type") ?? "";
-        const raw = await res.text();
-        if (contentType.includes("text/html") || /<html/i.test(raw)) {
+      const res = await safeFetchText(articleUrl, {
+        timeoutMs: 4000,
+        maxBytes: 1_500_000,
+        headers: DEFAULT_FETCH_HEADERS,
+      });
+      if (res.ok && res.text) {
+        const raw = res.text;
+        if (/<html/i.test(raw)) {
           const parsed = extractArticleFromHtml(raw, articleUrl);
           if (!input.title?.trim()) articleTitle = parsed.title;
           articleBody = parsed.text;

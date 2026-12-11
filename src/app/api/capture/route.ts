@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { captureAndSchedule } from "@/features/capture/capture-service";
 import { captureRequestSchema } from "@/features/capture/schemas";
 import {
+  DEMO_USER,
   extractApiKeyToken,
-  resolveRequestUser,
+  getCurrentUser,
   verifyApiKeyHeader,
 } from "@/lib/auth/session";
+import { isDatabaseConfigured } from "@/lib/db";
 
 /**
  * POST /api/capture
@@ -13,14 +15,25 @@ import {
  */
 export async function POST(request: Request) {
   const token = extractApiKeyToken(request);
+  let user = null;
+
   if (token) {
     const keyResult = await verifyApiKeyHeader(request);
-    if (!keyResult.valid) {
+    if (!keyResult.valid || !keyResult.userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    user = isDatabaseConfigured()
+      ? {
+          id: keyResult.userId,
+          name: keyResult.keyName ?? "API Client",
+          email: "",
+          isDemoMode: false,
+        }
+      : DEMO_USER;
+  } else {
+    user = await getCurrentUser();
   }
 
-  const user = await resolveRequestUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

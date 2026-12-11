@@ -381,25 +381,38 @@ export async function POST(request: Request) {
     reply = buildDeterministicRagReply(message, ragCtx);
   }
 
-  const saved = await appendAssistantTurnForUser(user.id, {
-    threadId: parsed.data.threadId || state.threadId,
-    userContent: message,
-    assistantContent: reply.content,
-    citations:
-      reply.citations.length > 0
-        ? reply.citations
-        : ragCtx.retrievedChunks.slice(0, 3).map((c) => c.label),
-    suggestedVocab: reply.suggestedVocab,
-  });
+  try {
+    const saved = await appendAssistantTurnForUser(user.id, {
+      threadId: parsed.data.threadId || state.threadId,
+      userContent: message,
+      assistantContent: reply.content,
+      citations:
+        reply.citations.length > 0
+          ? reply.citations
+          : ragCtx.retrievedChunks.slice(0, 3).map((c) => c.label),
+      suggestedVocab: reply.suggestedVocab,
+    });
 
-  return NextResponse.json(
-    {
-      threadId: saved.threadId,
-      userMessage: saved.userMessage,
-      assistantMessage: saved.assistantMessage,
-      retrievedContext: ragCtx.retrievedChunks,
-      snapshotSummary: ragCtx.snapshot,
-    },
-    { status: 201 },
-  );
+    return NextResponse.json(
+      {
+        threadId: saved.threadId,
+        userMessage: saved.userMessage,
+        assistantMessage: saved.assistantMessage,
+        retrievedContext: ragCtx.retrievedChunks,
+        snapshotSummary: ragCtx.snapshot,
+      },
+      { status: 201 },
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message === "ASSISTANT_THREAD_NOT_FOUND") {
+      return NextResponse.json(
+        { error: "Assistant thread not found." },
+        { status: 404 },
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to append assistant message." },
+      { status: 500 },
+    );
+  }
 }
