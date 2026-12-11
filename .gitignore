@@ -34,6 +34,10 @@ yarn-error.log*
 .env*
 !.env.example
 
+# personal local scripts & data
+*.local.ts
+*.local.json
+
 # vercel
 .vercel
 
