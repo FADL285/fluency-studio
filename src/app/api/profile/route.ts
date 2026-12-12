@@ -1,3 +1,4 @@
+import { isOwnerEmail, isInviteOnlyMode } from "@/lib/auth/invitations";
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -36,6 +37,7 @@ async function loadLiveProfile(
   user: NonNullable<Awaited<ReturnType<typeof resolveRequestUser>>>,
 ): Promise<UserProfileDto> {
   const db = getDb();
+  const access = { isOwner: isOwnerEmail(user.email), inviteOnlyMode: isInviteOnlyMode() };
   const [existing] = await db
     .select()
     .from(schema.userProfile)
@@ -52,6 +54,7 @@ async function loadLiveProfile(
       dailyGoalMinutes: existing.dailyGoalMinutes,
       preferredAccent: existing.preferredAccent,
       ieltsTrack: existing.ieltsTrack,
+      ...access,
       isDemoMode: false,
     };
   }
@@ -89,6 +92,7 @@ async function loadLiveProfile(
     dailyGoalMinutes: 30,
     preferredAccent: "US",
     ieltsTrack: "general",
+    ...access,
     isDemoMode: false,
   };
 }

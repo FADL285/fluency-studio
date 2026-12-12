@@ -103,6 +103,8 @@ All supported variables are listed in `.env.example`:
 | `GEMINI_API_KEY` | Optional (Live AI) | Google AI Studio API key for Gemini text, Vision OCR, 768d embeddings, and Live Voice ephemeral tokens. |
 | `BETTER_AUTH_SECRET` | Required in Live Mode | Random 32+ character secret used by Better Auth to sign sessions. |
 | `BETTER_AUTH_URL` | Required in Live Mode | Base app URL (e.g. `http://localhost:3000` locally or your Vercel URL in production). |
+| `OWNER_EMAIL` | Optional | Restrict new registrations to this address and invited members. |
+| `OWNER_BOOTSTRAP_SECRET` | Initial owner password signup only | Server-only secret. Remove after creating the owner. |
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth client ID for social sign-in. |
 | `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth client secret for social sign-in. |
 | `R2_ACCOUNT_ID` | Optional | Cloudflare R2 account ID for optional media/certificate storage. |
@@ -171,6 +173,21 @@ Export your entire vocabulary and grammar vault from `/settings` or directly via
 - `GET /api/export?format=anki` — Tab-separated `.tsv` deck ready for Anki import
 
 ---
+
+## Friends and family access
+
+Leaving `OWNER_EMAIL` blank keeps signup open. Without `DATABASE_URL`, Local Demo Mode ignores both owner variables.
+
+1. Before deploying, verify the intended owner controls any existing account at that email. Existing accounts remain active after the schema update. Review them in Settings and suspend anyone who should lose access.
+2. After review approval, confirm the database target, back up the database, run `pnpm db:push` from the app directory and inspect the schema diff before applying it. Expect two new user columns and the invitations table with its indexes and references. Stop on unexpected destructive changes.
+3. In Vercel Project Settings, open Environment Variables. Set `OWNER_EMAIL` for Production and confirm `BETTER_AUTH_URL` matches the HTTPS app origin. Keep preview databases separate. For a new password owner, generate a private secret with `openssl rand -hex 32` and set `OWNER_BOOTSTRAP_SECRET`. Redeploy.
+4. Existing owners sign in normally. New owners can sign up with verified Google or use **Owner first-time bootstrap** on `/signup` with the configured email and secret. Remove the secret and redeploy immediately after signup. Never put it in a URL, client environment variable or support ticket.
+5. Open **Settings → Access & Invitations (Owner)**. Create an invitation and copy the link before leaving the page. Share it privately. Password registration requires the link and matching email. Google registration requires a verified matching address with a pending invitation. Reissuing an invitation invalidates the previous link. Avoid logging query strings for signup and invitation verification.
+6. Test with an invited account. Confirm it cannot see owner controls. Suspension deletes sessions and personal API keys. After restoration the member must sign in again and create new keys.
+
+If a database outage interrupts redemption, a restricted account may remain hidden. Before retrying, have the database administrator verify the affected ID, confirm that access is revoked with no suspension date and no accepted invitation, and remove only that incomplete registration after backup. Never manually activate it.
+
+Removing `OWNER_EMAIL` reopens signup. Changing it transfers administrative privileges to the matching email. Neither action restores suspended accounts automatically.
 
 ## Deploying to Vercel + Neon
 

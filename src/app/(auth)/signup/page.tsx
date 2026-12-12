@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import {
@@ -31,7 +31,50 @@ import { signIn, signUp } from "@/lib/auth/client";
 const emptySubscribe = () => () => {};
 
 export default function SignupPage() {
+  return (
+    <React.Suspense fallback={<p role="status">Checking workspace access…</p>}>
+      <SignupAccess />
+    </React.Suspense>
+  );
+}
+
+type Access = {
+  inviteOnlyMode: boolean;
+  googleEnabled: boolean;
+  isDemoMode: boolean;
+} & ({ valid: true; email: string; expiresAt: string } | { valid: false });
+
+function SignupAccess() {
+  const token = useSearchParams().get("invite");
+  return <SignupForm key={token} token={token} />;
+}
+
+function SignupForm({ token }: { token: string | null }) {
   const router = useRouter();
+  const [access, setAccess] = React.useState<Access | null>(null);
+  const [failed, setFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const query = token ? "?token=" + encodeURIComponent(token) : "";
+    fetch("/api/invitations/verify" + query, {
+      signal: controller.signal,
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error();
+        return response.json();
+      })
+      .then(setAccess)
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [token]);
+
+  const bootstrap = access?.inviteOnlyMode && token === null;
+  const unavailable = access?.inviteOnlyMode && !access.valid && token !== null;
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = React.useSyncExternalStore(
     emptySubscribe,
@@ -60,7 +103,7 @@ export default function SignupPage() {
     setErrorMessage(null);
 
     const trimmedName = name.trim();
-    const trimmedEmail = email.trim();
+    const trimmedEmail = access?.valid ? access.email : email.trim();
 
     if (!trimmedName || !trimmedEmail || password.length < 8) {
       setErrorMessage(
@@ -71,12 +114,19 @@ export default function SignupPage() {
 
     setSubmitting(true);
     try {
+      const headers: Record<string, string> = {};
+      if (bootstrap) {
+        const form = new FormData(event.currentTarget);
+        headers["x-owner-bootstrap-secret"] = String(form.get("secret")).trim();
+      } else if (access?.valid && token) {
+        headers["x-invite-token"] = token;
+      }
       const result = await signUp.email({
         name: trimmedName,
         email: trimmedEmail,
         password,
         callbackURL: "/",
-      });
+      }, { headers });
 
       if (result.error) {
         const msg =
@@ -87,12 +137,20 @@ export default function SignupPage() {
         return;
       }
 
+      if (!result.data.token) {
+        const login = await signIn.email({ email: trimmedEmail, password });
+        if (login.error) {
+          setErrorMessage("Could not complete signup. Check your invitation or owner credentials, or sign in if you already have an account.");
+          return;
+        }
+      }
+
       toast.success("Account created — welcome to Fluency Studio!");
-      router.push("/");
+      router.replace("/");
       router.refresh();
     } catch {
       const msg =
-        "Auth server unavailable (Local Demo Mode may be active). You can continue below.";
+        "Could not reach the sign-up service. Please try again.";
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -124,6 +182,174 @@ export default function SignupPage() {
       setGoogleLoading(false);
     }
   };
+
+  const registration = (
+    <div className="space-y-4">
+      {access?.googleEnabled && (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={handleGoogleSignUp}
+            disabled={googleLoading || submitting}
+            className="w-full justify-center gap-2.5"
+          >
+            {googleLoading ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                className="size-4"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#EA4335"
+                  d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12Z"
+                />
+              </svg>
+            )}
+            Sign up with Google
+          </Button>
+
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-border" />
+            <span className="mx-3 shrink-0 text-xs font-medium uppercase tracking-wider text-ink-muted">
+              or email
+            </span>
+            <div className="flex-grow border-t border-border" />
+          </div>
+        </>
+      )}
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <label
+            htmlFor={nameId}
+            className="text-sm font-medium text-ink"
+          >
+            Full name
+          </label>
+          <Input
+            id={nameId}
+            name="name"
+            type="text"
+            autoComplete="name"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Ahmed Hassan"
+            enterKeyHint="next"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor={emailId}
+            className="text-sm font-medium text-ink"
+          >
+            Email
+          </label>
+          <Input
+            id={emailId}
+            name="email"
+            type="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            readOnly={access?.valid}
+            value={access?.valid ? access.email : email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            enterKeyHint="next"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor={passwordId}
+            className="text-sm font-medium text-ink"
+          >
+            Password
+          </label>
+          <span id={hintId} className="block text-xs text-ink-muted">
+            Must be at least 8 characters.
+          </span>
+          <div className="relative flex items-center">
+            <Input
+              id={passwordId}
+              name="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Create a strong password"
+              aria-invalid={Boolean(errorMessage)}
+              aria-describedby={
+                errorMessage ? `${hintId} ${errorId}` : hintId
+              }
+              className="pr-12"
+              enterKeyHint="done"
+            />
+            <button
+              type="button"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="absolute right-1 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-ink-muted hover:text-ink"
+            >
+              {showPassword ? (
+                <EyeOff className="size-4" aria-hidden="true" />
+              ) : (
+                <Eye className="size-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {bootstrap && (
+          <label className="block space-y-1.5 text-sm font-medium">
+            Bootstrap secret
+            <Input type="password" name="secret" required autoComplete="off" />
+          </label>
+        )}
+
+        {errorMessage ? (
+          <p
+            id={errorId}
+            role="alert"
+            className="rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-sm text-danger"
+          >
+            {errorMessage}
+          </p>
+        ) : null}
+
+        <Button
+          type="submit"
+          size="lg"
+          disabled={submitting || googleLoading}
+          className="w-full justify-center"
+        >
+          {submitting ? (
+            <>
+              <Loader2
+                className="size-4 animate-spin"
+                aria-hidden="true"
+              />
+              Creating account…
+            </>
+          ) : (
+            <>
+              Create Account
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </>
+          )}
+        </Button>
+      </form>
+    </div>
+  );
 
   return (
     <div className="relative flex min-h-dvh flex-col justify-center px-4 py-10 sm:px-6">
@@ -183,183 +409,61 @@ export default function SignupPage() {
               Create Account
             </Badge>
             <CardTitle className="mt-1 text-2xl">
-              Start your Fluency Studio
+              {unavailable ? "Invitation unavailable" : bootstrap ? "Invite-Only Workspace" : "Start your Fluency Studio"}
             </CardTitle>
             <CardDescription>
-              Sync your FSRS vault, YouTube notes, and voice feedback across
-              devices.
+              {unavailable
+                ? "Ask the workspace owner for a new invitation link."
+                : bootstrap
+                  ? "Open your invitation link to join, or sign in if you already have an account."
+                  : "Sync your FSRS vault, YouTube notes, and voice feedback across devices."}
             </CardDescription>
           </CardHeader>
 
           <CardContent className="space-y-4">
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              onClick={handleGoogleSignUp}
-              disabled={googleLoading || submitting}
-              className="w-full justify-center gap-2.5"
-            >
-              {googleLoading ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <svg
-                  viewBox="0 0 24 24"
-                  className="size-4"
-                  aria-hidden="true"
-                >
-                  <path
-                    fill="#EA4335"
-                    d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12Z"
-                  />
-                </svg>
-              )}
-              Sign up with Google
-            </Button>
-
-            <div className="relative flex items-center py-1">
-              <div className="flex-grow border-t border-border" />
-              <span className="mx-3 shrink-0 text-xs font-medium uppercase tracking-wider text-ink-muted">
-                or email
-              </span>
-              <div className="flex-grow border-t border-border" />
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor={nameId}
-                  className="text-sm font-medium text-ink"
-                >
-                  Full name
-                </label>
-                <Input
-                  id={nameId}
-                  name="name"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ahmed Hassan"
-                  enterKeyHint="next"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor={emailId}
-                  className="text-sm font-medium text-ink"
-                >
-                  Email
-                </label>
-                <Input
-                  id={emailId}
-                  name="email"
-                  type="email"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  enterKeyHint="next"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor={passwordId}
-                  className="text-sm font-medium text-ink"
-                >
-                  Password
-                </label>
-                <span id={hintId} className="block text-xs text-ink-muted">
-                  Must be at least 8 characters.
-                </span>
-                <div className="relative flex items-center">
-                  <Input
-                    id={passwordId}
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Create a strong password"
-                    aria-invalid={Boolean(errorMessage)}
-                    aria-describedby={
-                      errorMessage ? `${hintId} ${errorId}` : hintId
-                    }
-                    className="pr-12"
-                    enterKeyHint="done"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    aria-pressed={showPassword}
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-1 inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-lg text-ink-muted hover:text-ink"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="size-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="size-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {errorMessage ? (
-                <p
-                  id={errorId}
-                  role="alert"
-                  className="rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-sm text-danger"
-                >
-                  {errorMessage}
-                </p>
-              ) : null}
-
-              <Button
-                type="submit"
-                size="lg"
-                disabled={submitting || googleLoading}
-                className="w-full justify-center"
-              >
-                {submitting ? (
-                  <>
-                    <Loader2
-                      className="size-4 animate-spin"
-                      aria-hidden="true"
-                    />
-                    Creating account…
-                  </>
-                ) : (
-                  <>
-                    Create Account
-                    <ArrowRight className="size-4" aria-hidden="true" />
-                  </>
+            {failed ? (
+              <p role="alert">Could not check workspace access. Reload to try again.</p>
+            ) : !access ? (
+              <p role="status">Checking workspace access…</p>
+            ) : unavailable ? (
+              <Link href="/signup" className="inline-flex min-h-11 items-center text-primary">
+                Return to signup
+              </Link>
+            ) : bootstrap ? (
+              <details>
+                <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-primary">
+                  Owner first-time bootstrap
+                </summary>
+                {registration}
+              </details>
+            ) : (
+              <>
+                {access.valid && (
+                  <Badge variant="success">
+                    Invited until {new Date(access.expiresAt).toLocaleString()}
+                  </Badge>
                 )}
-              </Button>
-            </form>
+                {registration}
+              </>
+            )}
           </CardContent>
 
           <CardFooter className="flex-col items-stretch gap-3">
-            <Link
-              href="/"
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/25 bg-primary-soft px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/15"
-            >
-              Continue in Local Demo Mode
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
+            {access?.isDemoMode && (
+              <Link
+                href="/"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/25 bg-primary-soft px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/15"
+              >
+                Continue in Local Demo Mode
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            )}
 
             <p className="text-center text-sm text-ink-muted">
               Already have an account?{" "}
               <Link
                 href="/login"
-                className="font-semibold text-primary underline-offset-4 hover:underline"
+                className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
               >
                 Sign in
               </Link>

@@ -16,7 +16,7 @@ export function proxy(request: NextRequest) {
   }
 
   // When DATABASE_URL is unset, the app operates in Local Demo Mode without forcing login.
-  if (!process.env.DATABASE_URL) {
+  if (!process.env.DATABASE_URL?.trim()) {
     return NextResponse.next();
   }
 

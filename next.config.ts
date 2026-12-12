@@ -40,6 +40,10 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/signup",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
+      {
         source: "/sw.js",
         headers: [
           {
