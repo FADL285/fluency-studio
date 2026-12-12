@@ -62,6 +62,8 @@ Open `http://localhost:3000`. Without `DATABASE_URL` or `GEMINI_API_KEY`, the ap
 
 ### 2. Enable Live Neon Postgres (`pgvector`) & Google Gemini
 
+> **Interactive Guided Setup & Vercel Deploy:** Run `./scripts/setup-deploy.sh` from `fluency-studio/` to configure `.env.local`, push the schema, seed data, verify Neon + Gemini, and deploy to Vercel step by step.
+
 1. Create a Neon Postgres project and enable `pgvector` in the Neon SQL Editor:
 
    ```sql
