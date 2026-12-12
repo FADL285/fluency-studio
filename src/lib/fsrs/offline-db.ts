@@ -159,17 +159,59 @@ export async function clearPendingOfflineReviews(ids: string[]): Promise<void> {
   await tx.done;
 }
 
+export interface SyncResponsePayload {
+  syncedCount?: number;
+  skippedCount?: number;
+  appliedIds?: string[];
+  duplicateIds?: string[];
+  unresolvedIds?: string[];
+}
+
 /**
- * Replays queued offline reviews to `/api/fsrs/sync` and clears confirmed entries.
+ * Resolves which queued review IDs are safe to clear vs. retain after `/api/fsrs/sync`.
+ */
+export function resolveSyncBatchIds(
+  pendingIds: string[],
+  payload: SyncResponsePayload | null,
+): { ackedIds: string[]; unresolvedIds: string[] } {
+  if (
+    payload &&
+    (Array.isArray(payload.appliedIds) || Array.isArray(payload.duplicateIds))
+  ) {
+    const ackSet = new Set([
+      ...(payload.appliedIds ?? []),
+      ...(payload.duplicateIds ?? []),
+    ]);
+    return {
+      ackedIds: pendingIds.filter((id) => ackSet.has(id)),
+      unresolvedIds: pendingIds.filter((id) => !ackSet.has(id)),
+    };
+  }
+
+  if (
+    payload &&
+    (payload.skippedCount ?? 0) === 0 &&
+    payload.syncedCount === pendingIds.length
+  ) {
+    return { ackedIds: [...pendingIds], unresolvedIds: [] };
+  }
+
+  return { ackedIds: [], unresolvedIds: [...pendingIds] };
+}
+
+/**
+ * Replays queued offline reviews to `/api/fsrs/sync` and clears only acknowledged entries.
  */
 export async function syncPendingReviews(
   endpoint = "/api/fsrs/sync",
   userId?: string,
-): Promise<{ syncedCount: number; failedCount: number }> {
+): Promise<{ syncedCount: number; failedCount: number; unresolvedIds: string[] }> {
   const pending = await getPendingOfflineReviews(userId);
   if (pending.length === 0) {
-    return { syncedCount: 0, failedCount: 0 };
+    return { syncedCount: 0, failedCount: 0, unresolvedIds: [] };
   }
+
+  const pendingIds = pending.map((item) => item.id);
 
   try {
     const response = await fetch(endpoint, {
@@ -179,12 +221,32 @@ export async function syncPendingReviews(
     });
 
     if (!response.ok) {
-      return { syncedCount: 0, failedCount: pending.length };
+      return {
+        syncedCount: 0,
+        failedCount: pending.length,
+        unresolvedIds: pendingIds,
+      };
     }
 
-    await clearPendingOfflineReviews(pending.map((item) => item.id));
-    return { syncedCount: pending.length, failedCount: 0 };
+    const payload = (await response
+      .json()
+      .catch(() => null)) as SyncResponsePayload | null;
+    const { ackedIds, unresolvedIds } = resolveSyncBatchIds(
+      pendingIds,
+      payload,
+    );
+
+    await clearPendingOfflineReviews(ackedIds);
+    return {
+      syncedCount: ackedIds.length,
+      failedCount: unresolvedIds.length,
+      unresolvedIds,
+    };
   } catch {
-    return { syncedCount: 0, failedCount: pending.length };
+    return {
+      syncedCount: 0,
+      failedCount: pending.length,
+      unresolvedIds: pendingIds,
+    };
   }
 }

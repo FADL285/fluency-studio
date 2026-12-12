@@ -192,20 +192,6 @@ export default function TodayHomePage() {
               {overallCefr} · Band {estimatedBand.toFixed(1)} →{" "}
               {targetBand.toFixed(1)}
             </Badge>
-            {summary?.benchmarkDue?.isDue ? (
-              <Link href="/ielts?tab=placement" className="inline-flex">
-                <Badge
-                  variant="accent"
-                  className="gap-1 transition-opacity hover:opacity-85"
-                >
-                  <CalendarClock className="size-3" aria-hidden="true" />
-                  Monthly EF SET Due
-                  {summary.benchmarkDue.daysSinceLast !== null
-                    ? ` · ${summary.benchmarkDue.daysSinceLast}d ago`
-                    : ""}
-                </Badge>
-              </Link>
-            ) : null}
           </div>
           <h1 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
             {greeting}, {firstName}

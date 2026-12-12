@@ -203,7 +203,6 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
       return selectedAnswers[q.id] === q.correctIndex ? acc + 1 : acc;
     }, 0);
     const score = Math.round((correctCount / unit.quiz.length) * 100);
-    const nextStatus = score >= 60 ? "completed" : "in_progress";
 
     setQuizSubmitting(true);
     try {
@@ -213,8 +212,6 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            status: nextStatus,
-            quizScore: score,
             answers: selectedAnswers,
           }),
         },
@@ -229,15 +226,16 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
         return;
       }
 
+      const finalScore = body.unit.quizScore ?? score;
       setUnit(body.unit);
       setQuizSubmitted(true);
       setQuizFeedbackAr(body.messageAr ?? null);
 
       if (body.unit.status === "completed") {
-        toast.success(`Unit completed! Mastery score: ${score}%`);
+        toast.success(`Unit completed! Mastery score: ${finalScore}%`);
       } else {
         toast.info(
-          `Score: ${score}%. Score 60%+ to mark this unit completed.`,
+          `Score: ${finalScore}%. Score 60%+ to mark this unit completed.`,
         );
       }
     } catch {
@@ -247,9 +245,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
     }
   };
 
-  const handleMarkProgress = async (
-    nextStatus: "in_progress" | "completed",
-  ) => {
+  const handleMarkInProgress = async () => {
     if (!unit) return;
     setQuizSubmitting(true);
     try {
@@ -259,8 +255,8 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            status: nextStatus,
-            percentComplete: nextStatus === "completed" ? 100 : 50,
+            status: "in_progress",
+            percentComplete: 50,
           }),
         },
       );
@@ -274,11 +270,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
       }
 
       setUnit(body.unit);
-      toast.success(
-        nextStatus === "completed"
-          ? "Unit marked as completed!"
-          : "Unit marked as in progress.",
-      );
+      toast.success("Unit marked as in progress.");
     } catch {
       toast.error("Network error while updating unit status.");
     } finally {
@@ -355,16 +347,28 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
 
         <div className="flex flex-wrap items-center gap-2">
           {!isCompleted ? (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={quizSubmitting}
-              onClick={() =>
-                handleMarkProgress(isInProgress ? "completed" : "in_progress")
-              }
-            >
-              {isInProgress ? "Mark Complete" : "Mark In Progress"}
-            </Button>
+            isInProgress && unit.quiz.length > 0 ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  document
+                    .getElementById("mastery-quiz")
+                    ?.scrollIntoView({ behavior: "smooth" })
+                }
+              >
+                Take Mastery Quiz (60%+)
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={quizSubmitting}
+                onClick={handleMarkInProgress}
+              >
+                Mark In Progress
+              </Button>
+            )
           ) : null}
         </div>
       </div>
@@ -692,7 +696,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
 
       {/* End-of-Unit Mastery Quiz */}
       {unit.quiz.length > 0 ? (
-        <Card className="border-primary/25">
+        <Card id="mastery-quiz" className="border-primary/25">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">

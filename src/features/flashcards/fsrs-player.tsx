@@ -151,7 +151,15 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
       try {
         const result = await syncPendingReviews("/api/fsrs/sync", userScopeId);
         await refreshPendingCount();
-        if (result.syncedCount > 0) {
+        if (result.syncedCount > 0 && result.failedCount > 0) {
+          toast.warning(
+            `Synced ${result.syncedCount} review${result.syncedCount === 1 ? "" : "s"}, but ${result.failedCount} could not be resolved and stayed queued.`,
+          );
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+          }
+          await loadCards(practiceAllMode);
+        } else if (result.syncedCount > 0) {
           toast.success(
             `Synced ${result.syncedCount} offline review${result.syncedCount === 1 ? "" : "s"}.`,
           );
@@ -160,7 +168,9 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
           }
           await loadCards(practiceAllMode);
         } else if (!silent && result.failedCount > 0) {
-          toast.error("Still offline or unable to reach server for sync.");
+          toast.error(
+            `${result.failedCount} queued review${result.failedCount === 1 ? "" : "s"} could not be synced yet.`,
+          );
         } else if (!silent) {
           toast.success("Offline queue is already up to date.");
         }

@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cefrLevelSchema } from "@/features/capture/schemas";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { ingestAndSaveMedia, listMediaLibrary } from "@/lib/media/store";
+import {
+  ingestAndSaveMedia,
+  listMediaLibrary,
+  MediaImportError,
+} from "@/lib/media/store";
 
 const mediaPostSchema = z
   .object({
@@ -72,10 +76,24 @@ export async function POST(request: Request) {
     );
   }
 
-  const item = await ingestAndSaveMedia({
-    userId: user.id,
-    ...parsed.data,
-  });
+  try {
+    const item = await ingestAndSaveMedia({
+      userId: user.id,
+      ...parsed.data,
+    });
 
-  return NextResponse.json({ item }, { status: 201 });
+    return NextResponse.json({ item }, { status: 201 });
+  } catch (error) {
+    if (error instanceof MediaImportError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+          reasonAr: error.reasonAr,
+        },
+        { status: error.status },
+      );
+    }
+    throw error;
+  }
 }

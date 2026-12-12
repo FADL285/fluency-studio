@@ -82,23 +82,49 @@ export async function POST(
     );
   }
 
-  let computedScore = parsed.data.quizScore;
-  if (
-    (computedScore === undefined || computedScore === null) &&
-    parsed.data.answers &&
-    existingUnit.quiz.length > 0
-  ) {
-    const correctCount = existingUnit.quiz.reduce((count, question) => {
-      const selected = parsed.data.answers?.[question.id];
-      return selected === question.correctIndex ? count + 1 : count;
-    }, 0);
-    computedScore = Math.round((correctCount / existingUnit.quiz.length) * 100);
+  const hasQuiz = existingUnit.quiz.length > 0;
+  let computedScore: number | null = parsed.data.quizScore ?? null;
+  let resolvedStatus = parsed.data.status;
+
+  if (hasQuiz) {
+    if (parsed.data.answers) {
+      const answeredCount = existingUnit.quiz.filter(
+        (question) => typeof parsed.data.answers?.[question.id] === "number",
+      ).length;
+      if (answeredCount < existingUnit.quiz.length) {
+        return NextResponse.json(
+          {
+            error: `Answer all ${existingUnit.quiz.length} mastery quiz questions before submitting.`,
+          },
+          { status: 400 },
+        );
+      }
+
+      const correctCount = existingUnit.quiz.reduce((count, question) => {
+        const selected = parsed.data.answers?.[question.id];
+        return selected === question.correctIndex ? count + 1 : count;
+      }, 0);
+      computedScore = Math.round((correctCount / existingUnit.quiz.length) * 100);
+      resolvedStatus = computedScore >= 60 ? "completed" : "in_progress";
+    } else if (parsed.data.status === "completed") {
+      return NextResponse.json(
+        {
+          error:
+            "Complete the End-of-Unit Mastery Quiz (60%+ required) before marking this unit completed.",
+        },
+        { status: 400 },
+      );
+    } else {
+      computedScore = null;
+      resolvedStatus =
+        parsed.data.status === "not_started" ? "not_started" : "in_progress";
+    }
   }
 
   const updated = await updateCurriculumProgressForUser({
     userId: user.id,
     unitId: existingUnit.id,
-    status: parsed.data.status,
+    status: resolvedStatus,
     quizScore: computedScore,
     percentComplete: parsed.data.percentComplete,
   });

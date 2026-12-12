@@ -697,6 +697,25 @@ export async function generateOrGetMediaQuiz(params: {
   };
 }
 
+export class MediaImportError extends Error {
+  readonly status: number;
+  readonly code: "FETCH_FAILED" | "NO_TRANSCRIPT" | "INVALID_URL";
+  readonly reasonAr: string;
+
+  constructor(
+    message: string,
+    status: number,
+    code: "FETCH_FAILED" | "NO_TRANSCRIPT" | "INVALID_URL",
+    reasonAr: string,
+  ) {
+    super(message);
+    this.name = "MediaImportError";
+    this.status = status;
+    this.code = code;
+    this.reasonAr = reasonAr;
+  }
+}
+
 export interface ImportMediaInput {
   userId: string;
   url?: string;
@@ -757,6 +776,15 @@ export async function ingestAndSaveMedia(
 
   if (sourceType === "youtube") {
     const parsedYt = input.url ? parseYouTubeUrl(input.url) : null;
+    if (!matchedChannel && input.url?.trim() && !parsedYt) {
+      throw new MediaImportError(
+        "Invalid YouTube URL.",
+        400,
+        "INVALID_URL",
+        "رابط اليوتيوب مش صحيح — اتأكد منه وجرب تاني.",
+      );
+    }
+
     const videoId =
       parsedYt?.videoId ?? matchedChannel?.sampleVideoId ?? "VGzoIww3B5w";
     const resolvedUrl =
@@ -769,6 +797,7 @@ export async function ingestAndSaveMedia(
         : "Imported YouTube Immersion Clip");
     let creatorName = matchedChannel?.name ?? "YouTube Creator";
     let segments: MediaTranscriptSegmentDto[] = [];
+    let usedSampleFallback = false;
 
     if (input.transcriptText?.trim()) {
       segments = annotateSegmentHighlights(
@@ -806,7 +835,7 @@ export async function ingestAndSaveMedia(
           );
         }
       } catch {
-        // Offline or captions disabled — handled by fallback below
+        // Offline or captions disabled — checked below
       }
     }
 
@@ -814,12 +843,25 @@ export async function ingestAndSaveMedia(
       const seedMatch = SEEDED_MEDIA_ITEMS.find(
         (item) => item.youtubeVideoId === videoId,
       );
-      segments = seedMatch
-        ? seedMatch.segments
-        : buildStarterListeningSegments({
-            title: resolvedTitle,
-            sourceLabel: creatorName,
-          });
+      if (seedMatch) {
+        segments = seedMatch.segments;
+      } else if (matchedChannel) {
+        usedSampleFallback = true;
+        resolvedTitle = resolvedTitle.startsWith("[Sample]")
+          ? resolvedTitle
+          : `[Sample] ${resolvedTitle}`;
+        segments = buildStarterListeningSegments({
+          title: resolvedTitle,
+          sourceLabel: creatorName,
+        });
+      } else {
+        throw new MediaImportError(
+          "Could not fetch English captions for this YouTube video. Paste the transcript text to import it instead.",
+          422,
+          "NO_TRANSCRIPT",
+          "معرفناش نجيب ترجمة إنجليزية للفيديو ده — الصق النص (transcript) مباشرة عشان نعملك التمرين.",
+        );
+      }
     }
 
     segments = await enrichSegmentsWithGemini({
@@ -840,7 +882,9 @@ export async function ingestAndSaveMedia(
       cefrLevel: input.cefrLevel ?? "B2",
       accent: input.accent ?? (matchedChannel?.accent === "UK" ? "UK" : "US"),
       creatorName,
-      tags: ["youtube", "imported", "listening-ladder"],
+      tags: usedSampleFallback
+        ? ["youtube", "sample-fallback", "listening-ladder"]
+        : ["youtube", "imported", "listening-ladder"],
       thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       segments,
       createdAt: nowIso,
@@ -861,6 +905,7 @@ export async function ingestAndSaveMedia(
     let durationSec: number | null = 300;
     let episodeText = input.transcriptText?.trim() || "";
     const creatorName = matchedFeed?.title ?? "Podcast RSS";
+    let usedSampleFallback = false;
 
     if (rssUrl && !episodeText) {
       try {
@@ -882,7 +927,23 @@ export async function ingestAndSaveMedia(
           }
         }
       } catch {
-        // Offline / RSS unreachable -> clean offline fallback below
+        // Offline / RSS unreachable -> checked below
+      }
+    }
+
+    if (!episodeText) {
+      if (matchedFeed) {
+        usedSampleFallback = true;
+        resolvedTitle = resolvedTitle.startsWith("[Sample]")
+          ? resolvedTitle
+          : `[Sample] ${resolvedTitle}`;
+      } else {
+        throw new MediaImportError(
+          "Could not fetch or parse this podcast RSS feed. Check the URL or paste episode transcript text directly.",
+          422,
+          "FETCH_FAILED",
+          "معرفناش نقرأ رابط الـ RSS ده — اتأكد من الرابط أو الصق نص الحلقة مباشرة.",
+        );
       }
     }
 
@@ -892,16 +953,6 @@ export async function ingestAndSaveMedia(
           title: resolvedTitle,
           sourceLabel: creatorName,
         });
-
-    if (segments.length < 2 && episodeText) {
-      segments = [
-        ...segments,
-        ...buildStarterListeningSegments({
-          title: resolvedTitle,
-          sourceLabel: creatorName,
-        }).slice(1),
-      ].map((seg, idx) => ({ ...seg, segmentIndex: idx }));
-    }
 
     segments = await enrichSegmentsWithGemini({
       title: resolvedTitle,
@@ -923,7 +974,9 @@ export async function ingestAndSaveMedia(
       cefrLevel: input.cefrLevel ?? "B2",
       accent,
       creatorName,
-      tags: ["podcast", "rss", "imported"],
+      tags: usedSampleFallback
+        ? ["podcast", "rss", "sample-fallback"]
+        : ["podcast", "rss", "imported"],
       thumbnailUrl: null,
       segments,
       createdAt: nowIso,
@@ -965,16 +1018,20 @@ export async function ingestAndSaveMedia(
         }
       }
     } catch {
-      // Offline / blocked -> graceful starter passage below
+      // Offline / blocked / invalid target -> handled below
     }
   }
 
-  let segments = articleBody
-    ? annotateSegmentHighlights(buildSegmentsFromText(articleBody))
-    : buildStarterListeningSegments({
-        title: articleTitle,
-        sourceLabel: creatorName,
-      });
+  if (!articleBody || articleBody.trim().length < 20) {
+    throw new MediaImportError(
+      "Could not fetch readable text from this URL. The host may be unreachable, blocked, or private — retry or paste the article text directly.",
+      422,
+      "FETCH_FAILED",
+      "معرفناش نسحب نص المقال من الرابط ده — جرب تاني أو الصق نص المقال مباشرة.",
+    );
+  }
+
+  let segments = annotateSegmentHighlights(buildSegmentsFromText(articleBody));
 
   segments = await enrichSegmentsWithGemini({
     title: articleTitle,

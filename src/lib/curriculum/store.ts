@@ -277,12 +277,20 @@ export async function updateCurriculumProgressForUser(params: {
       : null;
 
   const resolvedStatus: CurriculumStatus =
-    params.status ??
-    (normalizedScore !== null
-      ? normalizedScore >= 60
-        ? "completed"
-        : "in_progress"
-      : "in_progress");
+    seedUnit.quiz.length > 0
+      ? normalizedScore !== null
+        ? normalizedScore >= 60
+          ? "completed"
+          : "in_progress"
+        : params.status === "not_started"
+          ? "not_started"
+          : "in_progress"
+      : params.status ??
+        (normalizedScore !== null
+          ? normalizedScore >= 60
+            ? "completed"
+            : "in_progress"
+          : "in_progress");
 
   const resolvedPercent =
     resolvedStatus === "completed"

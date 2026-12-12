@@ -500,16 +500,16 @@ export function MediaHub({
           </div>
         </div>
 
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {podcastFeeds.map((feed) => {
             const isSubscribed = subscribedFeedIds.includes(feed.id);
             const isBusy = busySourceId === feed.id;
             return (
               <Card
                 key={feed.id}
-                className="flex flex-col justify-between p-4"
+                className="flex min-w-0 flex-col justify-between p-4"
               >
-                <div className="space-y-2">
+                <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <Badge variant="outline" className="font-mono text-[11px]">
                       {feed.accent} · {feed.cefrRange}
@@ -582,15 +582,15 @@ export function MediaHub({
           </div>
         </div>
 
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {youtubeChannels.map((channel) => {
             const isBusy = busySourceId === channel.id;
             return (
               <Card
                 key={channel.id}
-                className="flex flex-col justify-between p-4"
+                className="flex min-w-0 flex-col justify-between p-4"
               >
-                <div className="space-y-2">
+                <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <Badge variant="primary" className="font-mono text-[11px]">
                       {channel.accent} · {channel.cefrRange}

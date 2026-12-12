@@ -46,21 +46,30 @@ export async function POST(request: Request) {
 
   let syncedCount = 0;
   let skippedCount = 0;
+  const appliedIds: string[] = [];
+  const duplicateIds: string[] = [];
+  const unresolvedIds: string[] = [];
   const updatedCardMap = new Map<string, FsrsCardDto>();
+
+  const resolveEntryId = (entry: (typeof orderedReviews)[number]) =>
+    entry.id ?? `${entry.cardId}:${new Date(entry.reviewedAt).toISOString()}`;
 
   if (!isDatabaseConfigured()) {
     const store = getDemoStore();
 
     for (const entry of orderedReviews) {
+      const entryId = resolveEntryId(entry);
       const idempotencyKey = `${entry.cardId}:${new Date(entry.reviewedAt).toISOString()}`;
       if (store.syncedReviewKeys.has(idempotencyKey)) {
         skippedCount += 1;
+        duplicateIds.push(entryId);
         continue;
       }
 
       const cardIdx = store.cards.findIndex((c) => c.id === entry.cardId);
       if (cardIdx < 0) {
         skippedCount += 1;
+        unresolvedIds.push(entryId);
         continue;
       }
 
@@ -81,6 +90,7 @@ export async function POST(request: Request) {
       });
 
       updatedCardMap.set(nextCard.id, nextCard);
+      appliedIds.push(entryId);
       syncedCount += 1;
     }
 
@@ -88,6 +98,9 @@ export async function POST(request: Request) {
       {
         syncedCount,
         skippedCount,
+        appliedIds,
+        duplicateIds,
+        unresolvedIds,
         updatedCards: Array.from(updatedCardMap.values()),
       },
       { status: 200 },
@@ -98,6 +111,7 @@ export async function POST(request: Request) {
   const now = new Date();
 
   for (const entry of orderedReviews) {
+    const entryId = resolveEntryId(entry);
     const reviewDate = new Date(entry.reviewedAt);
 
     const [existingLog] = await db
@@ -114,6 +128,7 @@ export async function POST(request: Request) {
 
     if (existingLog) {
       skippedCount += 1;
+      duplicateIds.push(entryId);
       continue;
     }
 
@@ -130,6 +145,7 @@ export async function POST(request: Request) {
 
     if (!cardRow) {
       skippedCount += 1;
+      unresolvedIds.push(entryId);
       continue;
     }
 
@@ -178,6 +194,7 @@ export async function POST(request: Request) {
     ]);
 
     updatedCardMap.set(nextCard.id, nextCard);
+    appliedIds.push(entryId);
     syncedCount += 1;
   }
 
@@ -185,6 +202,9 @@ export async function POST(request: Request) {
     {
       syncedCount,
       skippedCount,
+      appliedIds,
+      duplicateIds,
+      unresolvedIds,
       updatedCards: Array.from(updatedCardMap.values()),
     },
     { status: 200 },
