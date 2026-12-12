@@ -635,6 +635,8 @@ function createSeededDemoStore(): DemoStoreState {
       preferredAccent: "US",
       ieltsTrack: "general",
       isDemoMode: true,
+      isOwner: false,
+      inviteOnlyMode: false,
     },
     stats: {
       streakCount: 6,

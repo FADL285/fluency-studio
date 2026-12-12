@@ -1,9 +1,11 @@
+import { isOwnerEmail, isInviteOnlyMode } from "@/lib/auth/invitations";
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cefrLevelSchema } from "@/features/capture/schemas";
 import { getAuth } from "@/lib/auth/auth";
 import {
+  activeUser,
   extractApiKeyToken,
   getCurrentUser,
   resolveRequestUser,
@@ -36,6 +38,7 @@ async function loadLiveProfile(
   user: NonNullable<Awaited<ReturnType<typeof resolveRequestUser>>>,
 ): Promise<UserProfileDto> {
   const db = getDb();
+  const access = { isOwner: isOwnerEmail(user.email), inviteOnlyMode: isInviteOnlyMode() };
   const [existing] = await db
     .select()
     .from(schema.userProfile)
@@ -52,6 +55,7 @@ async function loadLiveProfile(
       dailyGoalMinutes: existing.dailyGoalMinutes,
       preferredAccent: existing.preferredAccent,
       ieltsTrack: existing.ieltsTrack,
+      ...access,
       isDemoMode: false,
     };
   }
@@ -89,6 +93,7 @@ async function loadLiveProfile(
     dailyGoalMinutes: 30,
     preferredAccent: "US",
     ieltsTrack: "general",
+    ...access,
     isDemoMode: false,
   };
 }
@@ -309,33 +314,45 @@ export async function POST(request: Request) {
 
   const auth = getAuth();
   if (parsed.data.action === "create_api_key") {
+    let created;
     try {
-      const created = await auth.api.createApiKey({
+      created = await auth.api.createApiKey({
         body: {
           name: parsed.data.name,
           userId: user.id,
           prefix: "fs_live_",
         },
       });
-      return NextResponse.json(
-        {
-          apiKey: {
-            id: created.id,
-            name: created.name ?? parsed.data.name,
-            key: created.key,
-            start: created.start ?? "fs_live_",
-            enabled: created.enabled,
-            createdAt: created.createdAt.toISOString(),
-          },
-        },
-        { status: 201 },
-      );
     } catch {
       return NextResponse.json(
         { error: "Invalid API key parameters (name must be 1-32 characters)." },
         { status: 400 },
       );
     }
+
+    if (!(await activeUser(user.id))) {
+      await getDb().delete(schema.apikey).where(and(
+        eq(schema.apikey.id, created.id),
+        eq(schema.apikey.referenceId, user.id),
+      ));
+      return NextResponse.json(
+        { code: "ACCESS_SUSPENDED", error: "Workspace access suspended." },
+        { status: 403 },
+      );
+    }
+    return NextResponse.json(
+      {
+        apiKey: {
+          id: created.id,
+          name: created.name ?? parsed.data.name,
+          key: created.key,
+          start: created.start ?? "fs_live_",
+          enabled: created.enabled,
+          createdAt: created.createdAt.toISOString(),
+        },
+      },
+      { status: 201 },
+    );
   }
 
   const db = getDb();

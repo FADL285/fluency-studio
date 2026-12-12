@@ -135,6 +135,8 @@ export interface CaptureResponse {
 }
 
 export interface UserProfileDto {
+  isOwner: boolean;
+  inviteOnlyMode: boolean;
   userId: string;
   name: string;
   email: string;

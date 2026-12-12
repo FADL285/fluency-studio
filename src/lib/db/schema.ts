@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   doublePrecision,
@@ -31,11 +32,38 @@ export const users = pgTable("users", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
+  accessStatus: text("access_status").$type<"active" | "revoked">().notNull().default("active"),
+  revokedAt: timestamp("revoked_at"),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+export const accessInvitations = pgTable(
+  "access_invitations",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedByUserId: text("invited_by_user_id").notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    note: text("note"),
+    status: text("status").$type<"pending" | "accepted" | "revoked">().notNull().default("pending"),
+    expiresAt: timestamp("expires_at").notNull(),
+    acceptedByUserId: text("accepted_by_user_id")
+      .references(() => users.id, { onDelete: "set null" }),
+    acceptedAt: timestamp("accepted_at"),
+    revokedAt: timestamp("revoked_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("access_invitations_email_idx").on(t.email),
+    index("access_invitations_status_idx").on(t.status),
+    uniqueIndex("access_invitations_pending_email_uidx").on(t.email)
+      .where(sql`${t.status} = 'pending'`),
+  ],
+);
 
 export const sessions = pgTable(
   "sessions",

@@ -1,8 +1,15 @@
 import { apiKey } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
+import {
+  authorizeRegistration,
+  databaseHooks,
+  isInviteOnlyMode,
+  normalizeEmail,
+} from "./invitations";
 
 function createAuthInstance() {
   const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
@@ -22,7 +29,22 @@ function createAuthInstance() {
       },
       transaction: false,
     }),
+    user: {
+      additionalFields: {
+        accessStatus: { type: "string", input: false, returned: false },
+      },
+    },
+    databaseHooks,
+    hooks: {
+      // With autoSignIn off, Better Auth masks create-hook denials as synthetic success.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/sign-up/email" && isInviteOnlyMode() && typeof ctx.body?.email === "string") {
+          await authorizeRegistration(normalizeEmail(ctx.body.email), false, ctx.headers);
+        }
+      }),
+    },
     emailAndPassword: {
+      autoSignIn: !isInviteOnlyMode(),
       enabled: true,
     },
     ...(googleClientId && googleClientSecret

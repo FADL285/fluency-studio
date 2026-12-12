@@ -48,9 +48,11 @@ interface ApiKeySummary {
 function CopyableBlock({
   label,
   value,
+  copyLabel = "Copy",
 }: {
   label: string;
   value: string;
+  copyLabel?: string;
 }) {
   const [copied, setCopied] = React.useState(false);
 
@@ -79,7 +81,7 @@ function CopyableBlock({
           variant="outline"
           size="sm"
           onClick={() => void handleCopy()}
-          className="shrink-0 gap-1"
+          className="min-h-11 shrink-0 gap-1"
         >
           {copied ? (
             <>
@@ -89,7 +91,7 @@ function CopyableBlock({
           ) : (
             <>
               <Copy className="size-3.5" aria-hidden="true" />
-              Copy
+              {copyLabel}
             </>
           )}
         </Button>
@@ -99,7 +101,10 @@ function CopyableBlock({
 }
 
 export default function SettingsPage() {
-  const { refreshSession } = useStudioSession();
+  const { profile, refreshSession } = useStudioSession();
+  const [isOwner, setIsOwner] = React.useState(false);
+  const [loadFailed, setLoadFailed] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
 
   const [loading, setLoading] = React.useState(true);
   const [savingPrefs, setSavingPrefs] = React.useState(false);
@@ -129,8 +134,10 @@ export default function SettingsPage() {
   const keyNameId = React.useId();
 
   React.useEffect(() => {
-    let active = true;
-    void fetch("/api/profile")
+    const controller = new AbortController();
+    void fetch("/api/profile", {
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+    })
       .then(async (response) => {
         if (!response.ok) {
           throw new Error("Failed to load profile");
@@ -141,7 +148,8 @@ export default function SettingsPage() {
         };
       })
       .then((data) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
+        setIsOwner(data.profile.isOwner === true);
         setPreferredAccent(data.profile.preferredAccent);
         setIeltsTrack(data.profile.ieltsTrack);
         setDailyGoalMinutes(data.profile.dailyGoalMinutes);
@@ -151,14 +159,11 @@ export default function SettingsPage() {
         setLoading(false);
       })
       .catch(() => {
-        if (!active) return;
-        toast.error("Could not load settings.");
-        setLoading(false);
+        if (controller.signal.aborted) return;
+        setLoadFailed(true);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [attempt]);
 
   const handleSavePreferences = async (
     event: React.FormEvent<HTMLFormElement>,
@@ -167,6 +172,7 @@ export default function SettingsPage() {
     setSavingPrefs(true);
     try {
       const response = await fetch("/api/profile", {
+        signal: AbortSignal.timeout(15_000),
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -186,7 +192,7 @@ export default function SettingsPage() {
       }
 
       toast.success("Learning preferences saved!");
-      await refreshSession();
+      void refreshSession();
     } catch {
       toast.error("Network error while saving preferences.");
     } finally {
@@ -202,6 +208,7 @@ export default function SettingsPage() {
     setCreatingKey(true);
     try {
       const response = await fetch("/api/profile", {
+        signal: AbortSignal.timeout(15_000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "create_api_key", name: trimmed }),
@@ -222,7 +229,7 @@ export default function SettingsPage() {
       setApiKeys((prev) => [data.apiKey, ...prev]);
       toast.success("Personal API key created — copy it now!");
     } catch {
-      toast.error("Network error while creating API key.");
+      toast.error("Could not confirm key creation. Refresh and check your keys before trying again.");
     } finally {
       setCreatingKey(false);
     }
@@ -231,6 +238,7 @@ export default function SettingsPage() {
   const handleRevokeKey = async (id: string) => {
     try {
       const response = await fetch("/api/profile", {
+        signal: AbortSignal.timeout(15_000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "revoke_api_key", id }),
@@ -245,6 +253,20 @@ export default function SettingsPage() {
       toast.error("Network error while revoking API key.");
     }
   };
+
+  if (loadFailed) {
+    return (
+      <Card className="mx-auto max-w-md p-5 space-y-3">
+        <p role="alert">Could not load settings. Check your connection and try again.</p>
+        <Button variant="outline" onClick={() => {
+          setLoadFailed(false);
+          setAttempt((current) => current + 1);
+        }}>
+          Retry
+        </Button>
+      </Card>
+    );
+  }
 
   const mcpEndpoint = `${origin}/api/mcp`;
   const captureEndpoint = `${origin}/api/capture`;
@@ -264,6 +286,8 @@ export default function SettingsPage() {
           App Remote MCP server, and export your entire vault at any time.
         </p>
       </header>
+
+      {isOwner && profile?.isOwner !== false && <AccessPanel />}
 
       {/* 1. Learning Preferences */}
       <Card>
@@ -652,5 +676,226 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+interface AccessData {
+  invitations: {
+    id: string;
+    email: string;
+    note: string | null;
+    expiresAt: string;
+    status: "pending" | "accepted" | "revoked";
+  }[];
+  members: {
+    id: string;
+    name: string;
+    email: string;
+    isOwner: boolean;
+    accessStatus: "active" | "revoked";
+  }[];
+}
+
+function PersonalLabel({ text }: { text: string }) {
+  return /\p{Script=Arabic}/u.test(text) ? <ArText>{text}</ArText> : <EnText>{text}</EnText>;
+}
+
+function AccessPanel() {
+  const [data, setData] = React.useState<AccessData | null>(null);
+  const [link, setLink] = React.useState<{ id: string; url: string } | null>(null);
+  const [error, setError] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [denied, setDenied] = React.useState(false);
+
+  const load = React.useCallback((signal?: AbortSignal) => {
+    const timeout = AbortSignal.timeout(15_000);
+    return fetch("/api/admin/invitations", {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      cache: "no-store",
+    })
+      .then((response) => {
+        if (response.status === 401 || response.status === 403) {
+          if (!signal?.aborted) setDenied(true);
+        }
+        if (!response.ok) throw new Error();
+        return response.json();
+      })
+      .then((rows: AccessData) => {
+        if (signal?.aborted) return;
+        const now = Date.now();
+        setData({
+          ...rows,
+          invitations: rows.invitations.filter(
+            (row) => row.status === "pending" && Date.parse(row.expiresAt) > now,
+          ),
+        });
+        setError("");
+      })
+      .catch(() => {
+        if (signal?.aborted) return;
+        setData(null);
+        setError("Could not load workspace access. Please retry.");
+      });
+  }, []);
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  async function change(path: string, method: "POST" | "PATCH" | "DELETE", body?: object) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/" + path, {
+        signal: AbortSignal.timeout(15_000),
+        method,
+        ...(body !== undefined && {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      });
+      if (response.status === 401 || response.status === 403) {
+        setDenied(true);
+        return;
+      }
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        setError(result?.error || "Could not update access. Please retry.");
+        return;
+      }
+      if (method === "POST") {
+        const { invitation, inviteUrl } = await response.json();
+        setLink({ id: invitation.id, url: inviteUrl });
+      } else if (method === "DELETE" && path === "invitations/" + link?.id) {
+        setLink(null);
+      }
+      toast.success(method === "POST" ? "Invitation created" : "Workspace access updated");
+      await load();
+      return true;
+    } catch {
+      setData(null);
+      setError("Could not confirm the change. Retry loading access before making another change.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function invite(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const created = await change("invitations", "POST", {
+      email: fields.get("email"),
+      note: fields.get("note") || undefined,
+      expiresInDays: Number(fields.get("days")),
+    });
+    if (created) form.reset();
+  }
+
+  if (denied) return null;
+  const pending = data?.invitations;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Access &amp; Invitations (Owner)</CardTitle>
+        <CardDescription>
+          Each link works once for the specified email. Sending a new link replaces the previous one.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6 text-sm">
+        <form onSubmit={invite} className="grid items-end gap-3 sm:grid-cols-2">
+          <label className="space-y-1.5 font-medium">
+            Friend or family email
+            <Input type="email" name="email" required maxLength={255} autoComplete="off" spellCheck={false} />
+          </label>
+          <label className="space-y-1.5 font-medium">
+            Label (optional)
+            <Input name="note" placeholder="Brother, friend…" dir="auto" maxLength={120} autoComplete="off" />
+          </label>
+          <label className="space-y-1.5 font-medium">
+            Expires after
+            <select className="block min-h-11 w-full rounded-xl border border-border-strong bg-surface px-3" name="days">
+              <option value="7">7 days</option>
+              <option value="30">30 days</option>
+            </select>
+          </label>
+          <Button type="submit" disabled={busy || !data}>
+            <Plus className="size-4" aria-hidden="true" />
+            Create invitation
+          </Button>
+        </form>
+        {link && (
+          <div className="rounded-xl border border-primary/25 bg-primary-soft p-3">
+            <CopyableBlock key={link.id} label="One-time invite link" value={link.url} copyLabel="Copy Link" />
+            <p className="mt-2 text-xs text-ink-muted">Save this link now — it appears only once.</p>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="text-danger">
+            {error} {!data && (
+              <Button variant="outline" onClick={() => {
+                setError("");
+                void load();
+              }}>
+                Retry
+              </Button>
+            )}
+          </p>
+        )}
+        {!data && !error && <p role="status">Loading access…</p>}
+        {data && (
+          <>
+            <section className="space-y-3">
+              <h3 className="font-display text-base font-semibold">Pending Invitations</h3>
+              {!pending?.length && <p className="text-ink-muted">No pending invitations.</p>}
+              {pending?.map((row) => (
+                <div key={row.id} className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+                  <div className="min-w-0 flex-auto wrap-anywhere">
+                    <EnText as="p" className="font-medium">{row.email}</EnText>
+                    <p className="text-ink-muted">
+                      {row.note && <><PersonalLabel text={row.note} /> · </>}
+                      Expires {new Date(row.expiresAt).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <Badge variant="accent">Pending</Badge>
+                  <Button variant="outline" disabled={busy} onClick={() => void change("invitations/" + row.id, "DELETE")}>
+                    Revoke
+                  </Button>
+                </div>
+              ))}
+            </section>
+            <section className="space-y-3">
+              <h3 className="font-display text-base font-semibold">Workspace Members</h3>
+              {data.members.map((member) => {
+                const active = member.accessStatus === "active";
+                return (
+                  <div key={member.id} className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+                    <div className="min-w-0 flex-auto wrap-anywhere">
+                      <PersonalLabel text={member.name} />
+                      <EnText as="p" className="text-ink-muted">{member.email}</EnText>
+                    </div>
+                    <Badge variant={active ? "success" : "danger"}>{active ? "Active" : "Suspended"}</Badge>
+                    {member.isOwner ? <Badge variant="primary">Owner</Badge> : (
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void change("users/" + member.id, "PATCH", {
+                          accessStatus: active ? "revoked" : "active",
+                        })}
+                      >
+                        {active ? "Suspend" : "Restore"}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }

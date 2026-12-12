@@ -43,6 +43,12 @@ Full product & phase specifications live in `../english-platform-specs.md`. Cons
 4. **Local Demo Mode:** When `DATABASE_URL` or `GEMINI_API_KEY` is unset, gracefully serve the in-memory seeded store (`src/lib/demo/store.ts`) and deterministic Egyptian Arabic AI fallbacks so local dev, builds, and Playwright E2E checks run end-to-end without live secrets.
 5. **Vertical Slice Boundaries:** Place feature logic under `src/features/<module>/`, shared contracts in `src/lib/types/domain.ts`, and core infrastructure in `src/lib/{db,auth,ai,fsrs,tts,export}/`.
 
+## Owner and invitation access
+
+- Keep `OWNER_EMAIL` and `OWNER_BOOTSTRAP_SECRET` server-only. Require the secret only for initial password bootstrap. Preserve open registration with blank owner email and Local Demo Mode without a database.
+- Enforce invitations in Better Auth database hooks for both registration methods. Check active status for sessions and API keys. Only owner browser sessions may administer access.
+- Store only SHA-256 invitation digests. Use conditional writes and Neon HTTP batches. Test with synthetic credentials and isolated database doubles.
+
 ## Design System — Cairo Editorial Studio
 
 - **Palette:** Light mode uses alabaster `#FAF8F5`, ivory cards `#FFFFFF`, warm-stone borders `#E7E2D9`, ink `#1A1917`, Deep Nile Teal `#0F6E6E`, Warm Ochre `#C87A19`, Terracotta `#C2413B`. Dark mode uses obsidian `#111315`, charcoal `#191C20`, bone `#F2EFE9`, Seafoam Teal `#2DD4BF`, Soft Amber `#F59E0B`.
@@ -54,3 +60,8 @@ Full product & phase specifications live in `../english-platform-specs.md`. Cons
 - **Sub-Agent Model Tiers:** Assign `pro` to core architecture, DB/AI/Live Voice/RAG/IELTS engines, and flagship UI design; `inherit` to standard vertical slices; `flash` to TDD authoring, seed data compilation, and QA verification; `flash_lite` to trivial/bulk formatting.
 - **TDD First:** Write Vitest unit tests under `src/lib/__tests__/` before implementing core domain logic; verify RED -> GREEN.
 - **Required Phase Gate:** Every phase must pass `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, and Playwright MCP verification across mobile (`390×844`) and desktop (`1280×800`) viewports in both Light and Dark modes with zero console errors.
+
+## Git Branching & Pull Request Policy
+
+- **Branch Per Feature/Fix:** Never commit new features, bug fixes, refactors, or security changes directly to `main`. Always branch from the latest `main` using a clear prefix (`feat/<slug>`, `fix/<slug>`, `security/<slug>`, `chore/<slug>`).
+- **Pull Request Gate:** After all verification gates pass (`pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, and Playwright checks for UI changes), push the feature branch and open a Pull Request into `main` (for example via `gh pr create`) for review before merging.
