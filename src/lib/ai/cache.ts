@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 
+const DEFAULT_CACHE_MODEL =
+  process.env.GEMINI_PRIMARY_MODEL?.trim() || "gemini-4-hydrogen";
+
 function normalizeText(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
@@ -187,7 +190,7 @@ export function createRuntimeAiCacheStore(defaultTask = "general"): AiCacheStore
             id: crypto.randomUUID(),
             cacheKey: key,
             task: meta?.task ?? defaultTask,
-            model: meta?.model ?? "gemini-2.5-flash",
+            model: meta?.model ?? DEFAULT_CACHE_MODEL,
             response: value,
             hitCount: 0,
             createdAt: now,
@@ -196,7 +199,7 @@ export function createRuntimeAiCacheStore(defaultTask = "general"): AiCacheStore
           .onConflictDoUpdate({
             target: schema.aiCache.cacheKey,
             set: {
-              model: meta?.model ?? "gemini-2.5-flash",
+              model: meta?.model ?? DEFAULT_CACHE_MODEL,
               response: value,
               updatedAt: now,
             },

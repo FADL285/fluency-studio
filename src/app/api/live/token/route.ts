@@ -2,13 +2,12 @@ import { GoogleGenAI, Modality } from "@google/genai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { LIVE_GEMINI_MODEL } from "@/lib/ai/client";
 import { isDatabaseConfigured } from "@/lib/db";
 import { getPersonaById } from "@/lib/speaking/store";
 import type { AccentPreference } from "@/lib/types/domain";
 
 export const runtime = "nodejs";
-
-const LIVE_VOICE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
 
 const tokenRequestSchema = z
   .object({
@@ -72,7 +71,7 @@ export async function POST(request: Request) {
         expireTime,
         newSessionExpireTime,
         liveConnectConstraints: {
-          model: LIVE_VOICE_MODEL,
+          model: LIVE_GEMINI_MODEL,
           config: {
             responseModalities: [Modality.AUDIO],
             inputAudioTranscription: {},
@@ -92,7 +91,7 @@ export async function POST(request: Request) {
         mode: "live",
         available: true,
         token: token.name,
-        model: LIVE_VOICE_MODEL,
+        model: LIVE_GEMINI_MODEL,
         apiVersion: "v1alpha",
         expireTime: token.expireTime ?? expireTime,
       },

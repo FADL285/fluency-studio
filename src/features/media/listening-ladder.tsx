@@ -634,7 +634,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
       setQuizAnswers({});
       setQuizMeta({
         cached: Boolean(body.cached),
-        model: body.model ?? "gemini-2.5-flash",
+        model: body.model ?? "gemini-4-hydrogen",
       });
       toast.success(
         body.cached

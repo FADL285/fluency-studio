@@ -909,8 +909,7 @@ export function VoiceCoach({
         httpOptions: { apiVersion: "v1alpha" },
       });
 
-      const liveModel =
-        tokenBody.model || "gemini-2.5-flash-native-audio-preview-12-2025";
+      const liveModel = tokenBody.model || "gemini-4-live";
 
       const session = await ai.live.connect({
         model: liveModel,
