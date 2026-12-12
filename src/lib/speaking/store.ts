@@ -125,7 +125,7 @@ interface JournalMetaCache {
   keyTakeaways: JournalEntryDto["keyTakeaways"];
 }
 
-const WEAK_SOUND_PRESETS: Array<{
+export const WEAK_SOUND_PRESETS: Array<{
   matchTokens: string[];
   label: string;
   defaultMastery: number;
@@ -169,6 +169,26 @@ const WEAK_SOUND_PRESETS: Array<{
       "We need to figure it out before the rest of the team logs on.",
       "It's actually a comfortable setup once you get used to it.",
       "Let's pick it up right after we wrap up an early standup.",
+    ],
+  },
+  {
+    matchTokens: ["/v/", "v/ vs", "voiced v"],
+    label: "Voiced Labiodental V (/v/) vs /f/",
+    defaultMastery: 55,
+    drillSentences: [
+      "We verify every server invoice before we leave the office.",
+      "Very few visitors noticed five subtle visual improvements.",
+      "Review our valid environment variables on the live drive.",
+    ],
+  },
+  {
+    matchTokens: ["/æ/", "æ/ vs", "short a"],
+    label: "Open-Mid Front Vowel (/æ/) vs /e/",
+    defaultMastery: 57,
+    drillSentences: [
+      "Dan plans to send back a compact crash track sample.",
+      "Ten talented managers sat and chatted about exact test metrics.",
+      "Check whether the patched badge matches every active tab.",
     ],
   },
 ];
@@ -232,6 +252,30 @@ function createSeededWeakSounds(): WeakSoundRecordDto[] {
       errorCount: 3,
       masteryScore: 58,
       drillSentences: [...WEAK_SOUND_PRESETS[3].drillSentences],
+      lastPracticedAt: null,
+    },
+    {
+      id: "seed-ws-v-f",
+      phonemeOrPattern: "/v/ vs /f/",
+      label: "Voiced Labiodental V (/v/) vs /f/",
+      exampleWord: "verify / server / leave",
+      tipAr:
+        "خلّي سنانك اللي فوق تلمس شفتك اللي تحت وهزّ أحبالك الصوتية في /v/ (زي verify و five) عشان ما تطلعش /f/ ناشفة.",
+      errorCount: 3,
+      masteryScore: 55,
+      drillSentences: [...WEAK_SOUND_PRESETS[4].drillSentences],
+      lastPracticedAt: null,
+    },
+    {
+      id: "seed-ws-ae-e",
+      phonemeOrPattern: "/æ/ vs /e/",
+      label: "Open-Mid Front Vowel (/æ/) vs /e/",
+      exampleWord: "bad / bed, man / men",
+      tipAr:
+        "افتح بقك لتحت شوية مع صوت /æ/ (زي bad و track) واسحبه بالعرض خفيف مع /e/ (زي bed و test) عشان الكلمتين ما يتلخبطوش.",
+      errorCount: 2,
+      masteryScore: 57,
+      drillSentences: [...WEAK_SOUND_PRESETS[5].drillSentences],
       lastPracticedAt: null,
     },
   ];
@@ -331,7 +375,7 @@ function createSeededJournalEntries(): JournalEntryDto[] {
           phrase: "walked my team through",
           meaningAr: "شرحت للفريق خطوة بخطوة",
           explanationAr:
-            "أشيك وأطبيعي بكتير في الـ standups وdesign reviews من explained to.",
+            "أشيك وطبيعي أكتر بكتير في الـ standups وdesign reviews من explained to.",
         },
         {
           phrase: "at the same time",
@@ -485,11 +529,18 @@ export async function getWeakSoundsForUser(
     .where(eq(schema.pronunciationWeaknesses.userId, userId))
     .orderBy(desc(schema.pronunciationWeaknesses.errorCount));
 
-  if (rows.length === 0) {
-    const seeds = createSeededWeakSounds();
+  const seeds = createSeededWeakSounds();
+  const existingPatterns = new Set(
+    rows.map((row) => row.phonemeOrPattern.trim().toLowerCase()),
+  );
+  const missingSeeds = seeds.filter(
+    (seed) => !existingPatterns.has(seed.phonemeOrPattern.trim().toLowerCase()),
+  );
+
+  if (missingSeeds.length > 0) {
     const now = new Date();
     try {
-      for (const seed of seeds) {
+      for (const seed of missingSeeds) {
         const newId = crypto.randomUUID();
         await db.insert(schema.pronunciationWeaknesses).values({
           id: newId,
@@ -516,7 +567,9 @@ export async function getWeakSoundsForUser(
         .where(eq(schema.pronunciationWeaknesses.userId, userId))
         .orderBy(desc(schema.pronunciationWeaknesses.errorCount));
     } catch {
-      return seeds;
+      if (rows.length === 0) {
+        return seeds;
+      }
     }
   }
 

@@ -141,7 +141,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://learnenglish.britishcouncil.org/grammar/english-grammar-reference/present-simple",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "Dccagre5hVk",
     vocab: [
       {
         term: "commute",
@@ -232,7 +232,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.bbc.co.uk/learningenglish/english/features/pronunciation/voicelessth",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "VGzoIww3B5w",
     vocab: [
       {
         term: "neighborhood",
@@ -319,8 +319,8 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/grammar/practical-english-usage/countable-and-uncountable-nouns-1-basic-information",
       },
       {
-        label: "British Council — Some and any",
-        url: "https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/countable-uncountable-nouns-1",
+        label: "Cambridge — Some and any",
+        url: "https://dictionary.cambridge.org/grammar/british-grammar/some-and-any",
       },
     ],
     youtubeVideoId: "GiI3wjFWSXQ",
@@ -419,7 +419,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.bbc.co.uk/learningenglish/english/features/pronunciation/pastsimple",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "Dccagre5hVk",
     vocab: [
       {
         term: "wrap up",
@@ -514,7 +514,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/grammar/practical-english-usage/irregular-verbs",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "Dccagre5hVk",
     vocab: [
       {
         term: "power outage",
@@ -588,7 +588,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
     grammarExplanationAr:
       "لو مقرر الخطة من قبل كده أو شايف دليل قدامك استخدم 'be going to' ('I'm going to switch jobs next year'). لو أخدت القرار دلوقتي في لحظتها أو بتوعد حد استخدم 'will' ('I'll send you the link right now').",
     commonMistakesAr:
-      "ناس كتير بتستخدم 'will' في كل حاجة حتى الخطط المتخططة من زمان ❌، وناس تانية بتنسي الـ verb to be قبل going to ('I going to travel' ❌ الصح: 'I'm going to travel' ✅).",
+      "ناس كتير بتستخدم 'will' في كل حاجة حتى الخطط المتخططة من زمان ❌، وناس تانية بتنسى الـ verb to be قبل going to ('I going to travel' ❌ الصح: 'I'm going to travel' ✅).",
     ipaFocus: "Reduction: going to -> /ˈɡʌnə/ (gonna) in casual speech",
     sourceReferences: [
       {
@@ -600,7 +600,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/future-will-and-shall",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "VGzoIww3B5w",
     vocab: [
       {
         term: "set aside",
@@ -691,7 +691,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.bbc.co.uk/learningenglish/english/features/pronunciation/schwa",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "l69yZ5xabbo",
     vocab: [
       {
         term: "lightweight",
@@ -782,7 +782,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/grammar/practical-english-usage/present-perfect-and-past-simple",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "GiI3wjFWSXQ",
     vocab: [
       {
         term: "so far",
@@ -873,7 +873,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/must-or-have-to",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "dZGf8JY5_ck",
     vocab: [
       {
         term: "mandatory",
@@ -968,7 +968,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/past-perfect-simple-i-had-worked",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "GiI3wjFWSXQ",
     vocab: [
       {
         term: "since vs. for",
@@ -1059,7 +1059,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/unless",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "dZGf8JY5_ck",
     vocab: [
       {
         term: "unless",
@@ -1150,7 +1150,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/definition/english/record_1",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "l69yZ5xabbo",
     vocab: [
       {
         term: "deploy",
@@ -1163,7 +1163,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
       },
       {
         term: "process",
-        ipa: "/ˈprəʊses/ (n), /prəˈses/ (v)",
+        ipa: "/ˈprəʊses/ (UK) · /ˈprɑːses/ (US)",
         meaningAr: "عملية (اسم) / يعالج بيانات (فعل)",
         register: "work_safe",
         region: "Both",
@@ -1246,7 +1246,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/reported-speech-statements",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "1Zq4b2v8SZI",
     vocab: [
       {
         term: "clarify",
@@ -1342,7 +1342,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/used-to",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "VGzoIww3B5w",
     vocab: [
       {
         term: "bound to",
@@ -1428,11 +1428,11 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/conditionals-third-and-mixed",
       },
       {
-        label: "Cambridge — Mixed conditionals",
-        url: "https://dictionary.cambridge.org/grammar/british-grammar/conditionals-other-expressions-unless-should-as-long-as",
+        label: "Cambridge — Conditionals and wishes",
+        url: "https://dictionary.cambridge.org/grammar/british-grammar/conditionals-and-wishes",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "1Zq4b2v8SZI",
     vocab: [
       {
         term: "in hindsight",
@@ -1528,7 +1528,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/future-perfect-simple",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "dZGf8JY5_ck",
     vocab: [
       {
         term: "by the end of",
@@ -1624,7 +1624,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/need",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "VGzoIww3B5w",
     vocab: [
       {
         term: "overlook",
@@ -1720,7 +1720,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/cleft-sentences-it-was-in-june-we-got-married",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "4nrG6SHM-rY",
     vocab: [
       {
         term: "bottleneck",
@@ -1758,7 +1758,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
       },
       {
         sentenceEn: "What surprised the examiners most was how naturally she connected her ideas.",
-        meaningAr: "اللي فاجئ الممتحنين أكتر حاجة كان ربطها الطبيعي للأفكار.",
+        meaningAr: "اللي فاجأ الممتحنين أكتر حاجة كان ربطها الطبيعي للأفكار.",
         contextTag: "ielts",
       },
     ],
@@ -1816,7 +1816,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/verbs-followed-by-ing-or-to-infinitive-2",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "l69yZ5xabbo",
     vocab: [
       {
         term: "audit",
@@ -1916,7 +1916,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/inversion",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "4nrG6SHM-rY",
     vocab: [
       {
         term: "seldom",
@@ -2007,7 +2007,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/definition/english/arguably",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "1Zq4b2v8SZI",
     vocab: [
       {
         term: "arguably",
@@ -2089,7 +2089,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
       "هتتعلم صيغة الإلزام والاقتراح الرسمية (Mandative Subjunctive) زي 'insist that he be'، وكمان إزاي تختصر الجمل بحذف الكلمات المكررة (Ellipsis) عشان كلامك يبقى سريع وأنيق.",
     grammarFocus: "Mandative Subjunctive & Verb/Infinitive Ellipsis",
     grammarExplanationAr:
-      "بعد أفعال وتعاير التوصية والضرورة (insist, recommend, suggest, essential that) في الإنجليزي الرسمي والأمريكي بنحط مصدر من غير s ولا to ولا are: 'They recommended that the key be rotated', 'It is vital that she attend'. وفي الحوار بنختصر المكرر بـ 'to' أو الفعل المساعد بس: 'I'd help if I could, though I don't think I need to'.",
+      "بعد أفعال وتعابير التوصية والضرورة (insist, recommend, suggest, essential that) في الإنجليزي الرسمي والأمريكي بنحط مصدر من غير s ولا to ولا are: 'They recommended that the key be rotated', 'It is vital that she attend'. وفي الحوار بنختصر المكرر بـ 'to' أو الفعل المساعد بس: 'I'd help if I could, though I don't think I need to'.",
     commonMistakesAr:
       "خلط 'suggest' بـ to: 'I suggest you to check' ❌ دي غلطة كلاسيكية! الصح: 'I suggest (that) you check' أو 'I suggest checking' ✅.",
     ipaFocus: "Unreduced final auxiliary in ellipsis: 'Yes, I WILL' / 'I'd love TO'",
@@ -2195,11 +2195,11 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/definition/english/albeit",
       },
       {
-        label: "Cambridge — Linking words and expressions",
-        url: "https://dictionary.cambridge.org/grammar/british-grammar/discourse-markers-so-right-okay",
+        label: "Cambridge — In spite of and despite",
+        url: "https://dictionary.cambridge.org/grammar/british-grammar/in-spite-of-and-despite",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "4nrG6SHM-rY",
     vocab: [
       {
         term: "albeit",
@@ -2286,11 +2286,11 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/definition/english/collocation",
       },
       {
-        label: "British Council — Register and style",
-        url: "https://learnenglish.britishcouncil.org/grammar/c1-grammar",
+        label: "Cambridge — Formal and informal language",
+        url: "https://dictionary.cambridge.org/grammar/british-grammar/formal-and-informal-language",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "1Zq4b2v8SZI",
     vocab: [
       {
         term: "mitigate a risk",
@@ -2385,7 +2385,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.bbc.co.uk/learningenglish/english/features/english-at-work",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "1Zq4b2v8SZI",
     vocab: [
       {
         term: "not inconsiderable",
@@ -2481,7 +2481,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/grammar/practical-english-usage/participle-clauses",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "4nrG6SHM-rY",
     vocab: [
       {
         term: "all things considered",
@@ -2573,11 +2573,11 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/definition/english/metaphor",
       },
       {
-        label: "Cambridge Dictionary — Idioms",
-        url: "https://dictionary.cambridge.org/dictionary/english/",
+        label: "Cambridge Dictionary — double-edged sword",
+        url: "https://dictionary.cambridge.org/dictionary/english/double-edged-sword",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "NMujsEzXjtA",
     vocab: [
       {
         term: "move the needle",
@@ -2673,7 +2673,7 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/dictionary/english/discuss",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "l69yZ5xabbo",
     vocab: [
       {
         term: "continual vs. continuous",
@@ -2760,11 +2760,11 @@ export const CURRICULUM_GENERAL_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/nominalisation",
       },
       {
-        label: "British Council — Agreeing and disagreeing",
-        url: "https://learnenglish.britishcouncil.org/skills/speaking/c1-speaking",
+        label: "Cambridge — Although or though (concession)",
+        url: "https://dictionary.cambridge.org/grammar/british-grammar/although-or-though",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "4nrG6SHM-rY",
     vocab: [
       {
         term: "granted",
@@ -2863,7 +2863,7 @@ export const BUSINESS_TECH_UNITS: CurriculumUnitDto[] = [
         url: "https://www.bbc.co.uk/learningenglish/english/features/english-at-work",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "VGzoIww3B5w",
     vocab: [
       {
         term: "blocked on",
@@ -2968,7 +2968,7 @@ export const BUSINESS_TECH_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/definition/english/nitpick",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "l69yZ5xabbo",
     vocab: [
       {
         term: "nit (nitpick)",
@@ -3073,7 +3073,7 @@ export const BUSINESS_TECH_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/grammar/british-grammar/whereas",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "1Zq4b2v8SZI",
     vocab: [
       {
         term: "decouple",
@@ -3178,7 +3178,7 @@ export const BUSINESS_TECH_UNITS: CurriculumUnitDto[] = [
         url: "https://www.bbc.co.uk/learningenglish/english/features/english-at-work",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "dZGf8JY5_ck",
     vocab: [
       {
         term: "scope creep",
@@ -3385,10 +3385,10 @@ export const BUSINESS_TECH_UNITS: CurriculumUnitDto[] = [
       },
       {
         label: "British Council — Job interview English",
-        url: "https://learnenglish.britishcouncil.org/business-english/english-for-emails",
+        url: "https://learnenglish.britishcouncil.org/business-english/english-work/job-interviews",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "4nrG6SHM-rY",
     vocab: [
       {
         term: "spearhead",
@@ -3488,7 +3488,7 @@ export const BUSINESS_TECH_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/dictionary/english/negotiate",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "1Zq4b2v8SZI",
     vocab: [
       {
         term: "total compensation",
@@ -3635,7 +3635,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/definition/english/kind-of",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "NMujsEzXjtA",
     vocab: [
       {
         term: "kind of / kinda",
@@ -3739,7 +3739,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/dictionary/english/on-someone-s-radar",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "VGzoIww3B5w",
     vocab: [
       {
         term: "touch base",
@@ -3848,7 +3848,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/definition/english/figure-out",
       },
     ],
-    youtubeVideoId: "rQN4-l5AXE0",
+    youtubeVideoId: "dZGf8JY5_ck",
     vocab: [
       {
         term: "figure out",
@@ -3957,7 +3957,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
         url: "https://www.oxfordlearnersdictionaries.com/definition/english/gonna",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "Dccagre5hVk",
     vocab: [
       {
         term: "didja (did you)",
@@ -4052,7 +4052,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
       "هتفهم وتربط أشهر التعبيرات اليومية في أمريكا قصاد بريطانيا — من غير ترجمة حرفية، بالمعنى المقابل اللي بنقوله في شوارع مصر!",
     grammarFocus: "Regional Lexical Equivalents (US vs UK Colloquial Register)",
     grammarExplanationAr:
-      "كتير من المصريين بيتعاملوا مع تيمات في أمريكا وأوروبا/لندن في نفس الوقت. تعرف إيه المقابل بيخليك تفهم النكتة والانطباع فوراً: الأمريكي يقول 'I'm beat' والبريطاني يقول 'I'm knackered' (الاتنين = مفشوخ/تعبان جداً)؛ الأمريكي يقول 'sketchy' والبريطاني يقول 'dodgy' (= مش مريح/مريب).",
+      "كتير من المصريين بيتعاملوا مع تيمات في أمريكا وأوروبا/لندن في نفس الوقت. تعرف إيه المقابل بيخليك تفهم النكتة والانطباع فوراً: الأمريكي يقول 'I'm beat' والبريطاني يقول 'I'm knackered' (الاتنين = هلكان / مضغوط ع الآخر)؛ الأمريكي يقول 'sketchy' والبريطاني يقول 'dodgy' (= مش مريح/مريب).",
     commonMistakesAr:
       "ترجمة التعبيرات دي حرفياً! 'Cheers mate' مش معناها 'نخبك' هنا، دي معناها 'تسلم يا صاحبي / شكراً'! و 'bloody' في بريطانيا توكيد عامي مينفعش في الشغل.",
     ipaFocus: "US rhotic /r/ in 'for sure' vs UK non-rhotic 'cheers mate' /tʃɪəz meɪt/",
@@ -4066,7 +4066,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/dictionary/english/dodgy",
       },
     ],
-    youtubeVideoId: "GiI3wjFWSXQ",
+    youtubeVideoId: "NMujsEzXjtA",
     vocab: [
       {
         term: "No biggie / Cheers mate",
@@ -4081,7 +4081,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
       {
         term: "I'm beat / I'm knackered",
         ipa: "/aɪm biːt/ vs /aɪm ˈnækərd/",
-        meaningAr: "أنا ميت من التعب / مفشوخ حرفياً",
+        meaningAr: "أنا ميت من التعب / هلكان حرفياً",
         register: "casual_only",
         region: "Both",
         formalContrastEn: "Textbook: I am extremely fatigued. -> US: I'm beat. / UK: I'm knackered.",
@@ -4175,7 +4175,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
         url: "https://dictionary.cambridge.org/dictionary/english/ballpark-figure",
       },
     ],
-    youtubeVideoId: "_Mv7fBqauvc",
+    youtubeVideoId: "l69yZ5xabbo",
     vocab: [
       {
         term: "go down a rabbit hole",

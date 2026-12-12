@@ -666,7 +666,7 @@ export function buildFallbackSessionReport(params: {
 
   const summaryAr =
     corrections.length > 0
-      ? `عاش جداً إنك اتكلمت بثقة! لقطتلك ${corrections.length} تحسينات عملية هيخلّوا كلامك أطبيعي بكتير زي أهل اللغة — تقدر تحفظ أي جملة منهم في الـ FSRS بكبسة واحدة.`
+      ? `عاش جداً إنك اتكلمت بثقة! لقطتلك ${corrections.length} تحسينات عملية هيخلّوا كلامك طبيعي أكتر بكتير زي أهل اللغة — تقدر تحفظ أي جملة منهم في الـ FSRS بكبسة واحدة.`
       : `أداء ممتاز وتدفق طبيعي جداً! جملك واضحة ومظبوطة، وركّزنا لك على أهم مخارج الحروف اللي تحافظ على نغمة ${params.accent === "UK" ? "بريطانية" : "أمريكية"} سلسة.`;
 
   return speakingSessionReportSchema.parse({

@@ -53,7 +53,7 @@ function createSeededDemoStore(): DemoStoreState {
   const twoDaysAgo = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
   const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString();
   const fiveDaysAgo = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000).toISOString();
-  const inTenMinutes = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
+  const fiveMinutesAgo = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
 
   const vocab: VocabItemDto[] = [
     {
@@ -90,7 +90,7 @@ function createSeededDemoStore(): DemoStoreState {
         },
       ],
       nuanceAr:
-        "أسهل وأطبيعي في الكلام من determine أو ascertain. استخدمها في الـ standups والإيميلات العادية عادي جداً.",
+        "أسهل وطبيعي أكتر في الكلام من determine أو ascertain. استخدمها في الـ standups والإيميلات العادية عادي جداً.",
       mnemonicAr: "تخيل نفسك بتحسب figures (أرقام) على ورقة لحد ما يطلع (out) الحل!",
       examples: [
         {
@@ -173,7 +173,7 @@ function createSeededDemoStore(): DemoStoreState {
       cefrLevel: "B2",
       tags: ["work", "ielts", "speaking"],
       sourceType: "youtube",
-      sourceUrl: "https://www.youtube.com/watch?v=demo1",
+      sourceUrl: "https://www.youtube.com/watch?v=VGzoIww3B5w",
       sourceContexts: [
         {
           sentence: "I'd love to grab coffee, but I'm swamped until Friday.",
@@ -494,7 +494,7 @@ function createSeededDemoStore(): DemoStoreState {
           contextTag: "ielts",
         },
       ],
-      youtubeVideoId: "rQN4-l5AXE0",
+      youtubeVideoId: "1Zq4b2v8SZI",
       miniQuiz: [
         {
           id: "dm-q1",
@@ -547,7 +547,7 @@ function createSeededDemoStore(): DemoStoreState {
           contextTag: "ielts",
         },
       ],
-      youtubeVideoId: "_Mv7fBqauvc",
+      youtubeVideoId: "l69yZ5xabbo",
       miniQuiz: [
         {
           id: "mc-q1",
@@ -588,7 +588,7 @@ function createSeededDemoStore(): DemoStoreState {
       itemType: "vocab" as const,
       itemId: item.id,
       state: idx % 2 === 0 ? 0 : 2,
-      due: idx === 0 ? oneHourAgo : inTenMinutes,
+      due: idx === 0 ? oneHourAgo : fiveMinutesAgo,
       stability: idx % 2 === 0 ? 0 : 3.2,
       difficulty: idx % 2 === 0 ? 0 : 4.5,
       elapsedDays: idx % 2 === 0 ? 0 : 1,
@@ -603,7 +603,7 @@ function createSeededDemoStore(): DemoStoreState {
       itemType: "grammar",
       itemId: grammar[0].id,
       state: 0,
-      due: inTenMinutes,
+      due: fiveMinutesAgo,
       stability: 0,
       difficulty: 0,
       elapsedDays: 0,
