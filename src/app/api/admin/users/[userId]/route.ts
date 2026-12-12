@@ -33,14 +33,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ userI
   const update = db.update(users).set({
     accessStatus, revokedAt: accessStatus === "revoked" ? now : null, updatedAt: now,
   }).where(eq(users.id, userId));
-  if (accessStatus === "revoked") {
-    await db.batch([
-      update,
-      db.delete(sessions).where(eq(sessions.userId, userId)),
-      db.delete(apikey).where(eq(apikey.referenceId, userId)),
-    ]);
-  } else {
-    await update;
-  }
+  // Also purge credentials issued by an in-flight request during suspension.
+  await db.batch([
+    update,
+    db.delete(sessions).where(eq(sessions.userId, userId)),
+    db.delete(apikey).where(eq(apikey.referenceId, userId)),
+  ]);
   return Response.json({ success: true, accessStatus }, { headers: { "Cache-Control": "no-store" } });
 }

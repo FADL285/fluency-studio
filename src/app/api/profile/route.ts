@@ -5,6 +5,7 @@ import { z } from "zod";
 import { cefrLevelSchema } from "@/features/capture/schemas";
 import { getAuth } from "@/lib/auth/auth";
 import {
+  activeUser,
   extractApiKeyToken,
   getCurrentUser,
   resolveRequestUser,
@@ -313,33 +314,45 @@ export async function POST(request: Request) {
 
   const auth = getAuth();
   if (parsed.data.action === "create_api_key") {
+    let created;
     try {
-      const created = await auth.api.createApiKey({
+      created = await auth.api.createApiKey({
         body: {
           name: parsed.data.name,
           userId: user.id,
           prefix: "fs_live_",
         },
       });
-      return NextResponse.json(
-        {
-          apiKey: {
-            id: created.id,
-            name: created.name ?? parsed.data.name,
-            key: created.key,
-            start: created.start ?? "fs_live_",
-            enabled: created.enabled,
-            createdAt: created.createdAt.toISOString(),
-          },
-        },
-        { status: 201 },
-      );
     } catch {
       return NextResponse.json(
         { error: "Invalid API key parameters (name must be 1-32 characters)." },
         { status: 400 },
       );
     }
+
+    if (!(await activeUser(user.id))) {
+      await getDb().delete(schema.apikey).where(and(
+        eq(schema.apikey.id, created.id),
+        eq(schema.apikey.referenceId, user.id),
+      ));
+      return NextResponse.json(
+        { code: "ACCESS_SUSPENDED", error: "Workspace access suspended." },
+        { status: 403 },
+      );
+    }
+    return NextResponse.json(
+      {
+        apiKey: {
+          id: created.id,
+          name: created.name ?? parsed.data.name,
+          key: created.key,
+          start: created.start ?? "fs_live_",
+          enabled: created.enabled,
+          createdAt: created.createdAt.toISOString(),
+        },
+      },
+      { status: 201 },
+    );
   }
 
   const db = getDb();

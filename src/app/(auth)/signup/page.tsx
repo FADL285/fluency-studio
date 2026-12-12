@@ -53,12 +53,13 @@ function SignupForm({ token }: { token: string | null }) {
   const router = useRouter();
   const [access, setAccess] = React.useState<Access | null>(null);
   const [failed, setFailed] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     const controller = new AbortController();
     const query = token ? "?token=" + encodeURIComponent(token) : "";
     fetch("/api/invitations/verify" + query, {
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
       cache: "no-store",
       referrerPolicy: "no-referrer",
     })
@@ -66,12 +67,14 @@ function SignupForm({ token }: { token: string | null }) {
         if (!response.ok) throw new Error();
         return response.json();
       })
-      .then(setAccess)
+      .then((result: Access) => {
+        if (!controller.signal.aborted) setAccess(result);
+      })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [token]);
+  }, [token, attempt]);
 
   const bootstrap = access?.inviteOnlyMode && token === null;
   const unavailable = access?.inviteOnlyMode && !access.valid && token !== null;
@@ -126,7 +129,7 @@ function SignupForm({ token }: { token: string | null }) {
         email: trimmedEmail,
         password,
         callbackURL: "/",
-      }, { headers });
+      }, { headers, signal: AbortSignal.timeout(15_000) });
 
       if (result.error) {
         const msg =
@@ -138,7 +141,10 @@ function SignupForm({ token }: { token: string | null }) {
       }
 
       if (!result.data.token) {
-        const login = await signIn.email({ email: trimmedEmail, password });
+        const login = await signIn.email(
+          { email: trimmedEmail, password },
+          { signal: AbortSignal.timeout(15_000) },
+        );
         if (login.error) {
           setErrorMessage("Could not complete signup. Check your invitation or owner credentials, or sign in if you already have an account.");
           return;
@@ -150,7 +156,7 @@ function SignupForm({ token }: { token: string | null }) {
       router.refresh();
     } catch {
       const msg =
-        "Could not reach the sign-up service. Please try again.";
+        "Could not confirm signup. Try signing in before submitting again.";
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -165,7 +171,7 @@ function SignupForm({ token }: { token: string | null }) {
       const result = await signIn.social({
         provider: "google",
         callbackURL: "/",
-      });
+      }, { signal: AbortSignal.timeout(15_000) });
       if (result?.error) {
         const msg =
           result.error.message ||
@@ -176,7 +182,7 @@ function SignupForm({ token }: { token: string | null }) {
       }
     } catch {
       const msg =
-        "Google OAuth is unavailable here. Try email signup or Local Demo Mode.";
+        "Could not start Google signup. Try again or use email.";
       setErrorMessage(msg);
       toast.error(msg);
       setGoogleLoading(false);
@@ -286,7 +292,6 @@ function SignupForm({ token }: { token: string | null }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Create a strong password"
-              aria-invalid={Boolean(errorMessage)}
               aria-describedby={
                 errorMessage ? `${hintId} ${errorId}` : hintId
               }
@@ -422,7 +427,15 @@ function SignupForm({ token }: { token: string | null }) {
 
           <CardContent className="space-y-4">
             {failed ? (
-              <p role="alert">Could not check workspace access. Reload to try again.</p>
+              <div className="space-y-3">
+                <p role="alert">Could not check workspace access. Check your connection and try again.</p>
+                <Button variant="outline" onClick={() => {
+                  setFailed(false);
+                  setAttempt((current) => current + 1);
+                }}>
+                  Retry
+                </Button>
+              </div>
             ) : !access ? (
               <p role="status">Checking workspace access…</p>
             ) : unavailable ? (

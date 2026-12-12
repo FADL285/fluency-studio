@@ -66,6 +66,23 @@ export async function authorizeRegistration(email: string, google: boolean, head
   return invite.id;
 }
 
+async function requireActiveSessionUser(userId: string, sessionId?: string) {
+  const db = getDb();
+  const { users, sessions } = schema;
+  const [user] = await db.select({ accessStatus: users.accessStatus })
+    .from(users).where(eq(users.id, userId)).limit(1);
+  if (user?.accessStatus === "active") return;
+
+  // Suspension may have deleted the user's other sessions just before this insert.
+  if (sessionId) {
+    await db.delete(sessions).where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)));
+  }
+  throw new APIError("FORBIDDEN", {
+    code: "ACCESS_SUSPENDED",
+    message: "Your access has been suspended by the workspace owner.",
+  });
+}
+
 // Pin the exact invite to Better Auth's endpoint context across the two create hooks.
 const claims = new WeakMap<object, string>();
 
@@ -123,15 +140,10 @@ export const databaseHooks: BetterAuthOptions["databaseHooks"] = {
   session: {
     create: {
       async before(session) {
-        const { users } = schema;
-        const [user] = await getDb().select({ email: users.email, accessStatus: users.accessStatus })
-          .from(users).where(eq(users.id, session.userId)).limit(1);
-        if (!user || (user.accessStatus !== "active" && !isOwnerEmail(user.email))) {
-          throw new APIError("FORBIDDEN", {
-            code: "ACCESS_SUSPENDED",
-            message: "Your access has been suspended by the workspace owner.",
-          });
-        }
+        await requireActiveSessionUser(session.userId);
+      },
+      async after(session) {
+        await requireActiveSessionUser(session.userId, session.id);
       },
     },
   },

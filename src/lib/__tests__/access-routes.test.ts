@@ -5,14 +5,16 @@ import { GET as verify } from "@/app/api/invitations/verify/route";
 import { GET as list, POST as create } from "@/app/api/admin/invitations/route";
 import { DELETE as revoke } from "@/app/api/admin/invitations/[id]/route";
 import { PATCH as update } from "@/app/api/admin/users/[userId]/route";
-import { GET as profile } from "@/app/api/profile/route";
+import { GET as profile, POST as manageKey } from "@/app/api/profile/route";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getCurrentUser, verifyApiKeyHeader } from "@/lib/auth/session";
 
-const { query, transaction, getSession } = vi.hoisted(() => ({
+const { query, transaction, getSession, createApiKey, verifyApiKey } = vi.hoisted(() => ({
   query: vi.fn(),
   transaction: vi.fn((queries: unknown[]) => Promise.all(queries)),
   getSession: vi.fn(),
+  createApiKey: vi.fn(),
+  verifyApiKey: vi.fn(),
 }));
 vi.mock("@neondatabase/serverless", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@neondatabase/serverless")>()),
@@ -23,7 +25,8 @@ vi.mock("@/lib/auth/auth", () => ({
   getAuth: () => ({
     api: {
       getSession,
-      verifyApiKey: async () => ({ valid: true, key: { referenceId: "friend" } }),
+      verifyApiKey,
+      createApiKey,
     },
   }),
 }));
@@ -33,14 +36,15 @@ const friend = ["friend", "Friend", "friend@example.org", "active"];
 const revoked = [...friend.slice(0, 3), "revoked"];
 const rows = (...rows: unknown[][]) => query.mockResolvedValueOnce({ rows });
 const origin = "https://studio.example.org";
-const request = (headers: Record<string, string> = {}, body?: unknown) =>
-  new Request(origin, { method: body ? "POST" : "GET", headers, body: JSON.stringify(body) });
+const request = (headers: Record<string, string> = {}, body?: unknown, method = body ? "POST" : "GET") =>
+  new Request(origin, { method, headers: { origin, ...headers }, body: JSON.stringify(body) });
 
 beforeEach(() => {
   vi.stubEnv("DATABASE_URL", "postgres://invalid.test/test");
   vi.stubEnv("BETTER_AUTH_URL", origin);
   vi.stubEnv("OWNER_EMAIL", " OWNER@example.org ");
-  getSession.mockResolvedValue({ user: { id: "friend", email: owner[2] } });
+  getSession.mockResolvedValue({ user: { id: "owner", email: owner[2] } });
+  verifyApiKey.mockResolvedValue({ valid: true, key: { referenceId: "friend" } });
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -48,6 +52,7 @@ afterEach(() => {
 });
 
 it("refuses a suspended member despite cached browser or API-key credentials", async () => {
+  getSession.mockResolvedValue({ user: { id: "friend", email: owner[2] } });
   rows(revoked);
   expect(await getCurrentUser()).toBeNull();
   rows(revoked);
@@ -67,6 +72,7 @@ for (const [method, route] of Object.entries({
   it(`${method} rejects anonymous, member, API-key and mixed callers`, async () => {
     getSession.mockResolvedValueOnce(null);
     expect((await route(request())).status).toBe(401);
+    getSession.mockResolvedValue({ user: { id: "friend" } });
     rows(friend);
     expect((await route(request())).status).toBe(403);
     getSession.mockResolvedValue({ user: { id: "owner" } });
@@ -102,7 +108,8 @@ it("lists member roles and excludes credentials", async () => {
   rows(owner);
   rows();
   rows([...owner, null, new Date()], [...friend, null, new Date()], [...revoked, null, new Date()]);
-  const response = await list(request());
+  const response = await list(new Request(origin));
+  expect(response.status).toBe(200);
   expect((await response.json()).members.map((m: { isOwner: boolean }) => m.isOwner)).toEqual([true,false]);
   expect(JSON.stringify(query.mock.calls)).not.toContain("token_hash");
 });
@@ -128,14 +135,17 @@ it("enforces strict expiry, status and hashed lookup, returning one generic fail
   expect(sql).toContain('"expires_at" >');
   expect(params).toContain("pending");
   expect(params).toContain(createHash("sha256").update(token).digest("hex"));
-  rows([friend[2], new Date(), null]);
-  expect(await (await verify(req)).json()).toMatchObject({ valid: true, email: friend[2] });
+  rows([friend[2], new Date(), "private label"]);
+  const payload = await (await verify(req)).json();
+  expect(payload).toMatchObject({ valid: true, email: friend[2] });
+  expect(payload).not.toHaveProperty("note");
+  expect(sql).not.toContain('"note"');
 });
 
 it("only revokes pending invitations", async () => {
   rows(owner);
   rows(["id"]);
-  const response = await revoke(request(), invite);
+  const response = await revoke(new Request(origin, { method: "DELETE", headers: { origin } }), invite);
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(query.mock.calls[1][1]).toContain("pending");
@@ -143,33 +153,36 @@ it("only revokes pending invitations", async () => {
     rows(owner);
     rows();
     query.mockResolvedValueOnce({ rows: records });
-    expect((await revoke(request(), invite)).status).toBe(code);
+    expect((await revoke(request({}, undefined, "DELETE"), invite)).status).toBe(code);
   }
 });
 
-it("suspends with one scoped credential purge and restores without recreating keys", async () => {
-  rows(owner);
-  rows([friend[2]]);
-  rows(["friend"]);
-  rows();
-  rows();
-  const result = await update(request({}, { accessStatus: "revoked" }), member);
-  expect(result.status).toBe(200);
-  expect(result.headers.get("cache-control")).toBe("no-store");
-  expect(transaction).toHaveBeenCalledTimes(1);
-  expect(query.mock.calls[3][0]).toContain('delete from "sessions"');
-  expect(query.mock.calls[4][0]).toContain('delete from "apikey"');
-  for (const [,params] of query.mock.calls.slice(2)) expect(params).toContain("friend");
-  rows(owner);
-  rows([friend[2]]);
-  rows(["friend"]);
-  expect((await update(request({}, { accessStatus: "active" }), member)).status).toBe(200);
-  expect(transaction).toHaveBeenCalledTimes(1);
+it("purges scoped sessions and keys atomically on both suspension and restoration", async () => {
+  for (const accessStatus of ["revoked", "active"] as const) {
+    query.mockClear();
+    transaction.mockClear();
+    rows(owner);
+    rows(accessStatus === "revoked"
+      ? [friend[2], "active", null]
+      : [friend[2], "revoked", new Date("2026-01-01")]);
+    rows();
+    rows();
+    rows();
+    const response = await update(request({}, { accessStatus }, "PATCH"), member);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(transaction.mock.calls[0][0]).toHaveLength(3);
+    expect(query.mock.calls[2][1]).toContain(accessStatus);
+    expect(query.mock.calls[3][0]).toMatch(/delete from "sessions" where .*"user_id"/);
+    expect(query.mock.calls[4][0]).toMatch(/delete from "apikey" where .*"reference_id"/);
+    for (const [, params] of query.mock.calls.slice(2)) expect(params).toContain("friend");
+  }
 });
 
 it("never suspends the owner", async () => {
   rows(owner);
-  expect((await update(request({}, { accessStatus: "revoked" }), {
+  expect((await update(request({}, { accessStatus: "revoked" }, "PATCH"), {
     params: Promise.resolve({ userId: "owner" }),
   })).status).toBe(400);
 });
@@ -193,11 +206,12 @@ it("blocks suspended keys at MCP and Capture, including mixed credentials", asyn
 it("prevents restoring an account whose invitation never completed", async () => {
   rows(owner);
   rows([friend[2], "revoked", null]);
-  expect((await update(request({}, { accessStatus: "active" }), member)).status).toBe(409);
+  expect((await update(request({}, { accessStatus: "active" }, "PATCH"), member)).status).toBe(409);
 });
 
 it("exposes the owner flag only for the current database identity", async () => {
   for (const user of [owner, friend]) {
+    getSession.mockResolvedValue({ user: { id: user[0] } });
     rows(user);
     rows(["id", user[0]]);
     rows();
@@ -264,3 +278,89 @@ it("scopes vault data and curriculum progress to each caller, including the owne
     expect(query.mock.calls[2][0]).toContain('or "grammar_notes"."user_id" is null');
   }
 });
+
+it("deletes only the freshly minted key when suspension races key creation", async () => {
+  getSession.mockResolvedValue({ user: { id: "friend" } });
+  rows(friend);
+  createApiKey.mockResolvedValue({
+    id: "fresh-key", key: "secret-material", createdAt: new Date(), enabled: true,
+  });
+  rows(revoked);
+  rows();
+  const response = await manageKey(request({}, { action: "create_api_key", name: "Capture" }));
+  expect(createApiKey).toHaveBeenCalledOnce();
+  expect(response.status).toBe(403);
+  const payload = await response.json();
+  expect(payload).toMatchObject({ code: "ACCESS_SUSPENDED" });
+  expect(JSON.stringify(payload)).not.toContain("secret-material");
+  const [sql, params] = query.mock.calls[2];
+  expect(sql).toMatch(/delete from "apikey" where .*"id" = \$1 and .*"reference_id" = \$2/);
+  expect(params).toEqual(["fresh-key", "friend"]);
+});
+
+it("returns the fresh key when the member is still active", async () => {
+  getSession.mockResolvedValue({ user: { id: "friend" } });
+  rows(friend);
+  createApiKey.mockResolvedValue({
+    id: "fresh-key", key: "secret-material", createdAt: new Date(), enabled: true,
+  });
+  rows(friend);
+  const response = await manageKey(request({}, { action: "create_api_key", name: "Capture" }));
+  expect(response.status).toBe(201);
+  expect((await response.json()).apiKey.key).toBe("secret-material");
+  expect(query).toHaveBeenCalledTimes(2);
+});
+
+it("denies revoked owners access through both the session and the API key", async () => {
+  const suspendedOwner = [...owner.slice(0, 3), "revoked"];
+  rows(suspendedOwner);
+  expect(await getCurrentUser()).toBeNull();
+  rows(suspendedOwner);
+  verifyApiKey.mockResolvedValue({ valid: true, key: { referenceId: "owner" } });
+  expect((await verifyApiKeyHeader(request({ "x-api-key": "key" }))).valid).toBe(false);
+});
+
+it("rejects non-HTTPS production origins before issuing invitations", async () => {
+  const insecure = "http://studio.example.org";
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("BETTER_AUTH_URL", insecure);
+  rows(owner);
+  const response = await create(request({ origin: insecure }, { email: friend[2] }));
+  expect(response.status).toBe(500);
+  expect(transaction).not.toHaveBeenCalled();
+});
+
+it("uses verified owner identity for profile and key metadata without granting admin access", async () => {
+  verifyApiKey.mockResolvedValue({
+    valid: true, key: { referenceId: "owner", name: "Automation" },
+  });
+  getSession.mockResolvedValue(null);
+  rows(owner);
+  rows(["id", "owner"]);
+  rows(["key-id", "Automation", "prefix", true, new Date()]);
+  const req = request({ "x-api-key": "key" });
+  const result = await profile(req);
+  expect(result.status).toBe(200);
+  const payload = await result.json();
+  expect(payload.profile).toMatchObject({
+    isOwner: true, inviteOnlyMode: true, userId: owner[0], name: owner[1], email: owner[2],
+  });
+  expect(payload.apiKeys[0]).toMatchObject({ id: "key-id", name: "Automation" });
+  expect(payload.apiKeys[0]).not.toHaveProperty("key");
+  expect(query.mock.calls[2][1]).toEqual(["owner"]);
+  expect((await list(req)).status).toBe(403);
+});
+
+for (const [method, handler] of Object.entries({
+  POST: create,
+  PATCH: (req: Request) => update(req, member),
+  DELETE: (req: Request) => revoke(req, invite),
+})) {
+  it(`requires a matching Origin for admin ${method}`, async () => {
+    query.mockResolvedValue({ rows: [owner] });
+    for (const headers of [new Headers(), new Headers({ origin: "null" }), new Headers({ origin: "https://other.example" })]) {
+      expect((await handler(new Request(origin, { method, headers }))).status).toBe(403);
+    }
+    expect(transaction).not.toHaveBeenCalled();
+  });
+}

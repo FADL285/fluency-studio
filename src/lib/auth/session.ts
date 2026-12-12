@@ -17,6 +17,7 @@ export interface ApiKeyVerificationResult {
   valid: boolean;
   userId?: string | null;
   keyName?: string;
+  user?: AuthenticatedUser;
 }
 
 export const DEMO_USER: AuthenticatedUser = {
@@ -26,14 +27,14 @@ export const DEMO_USER: AuthenticatedUser = {
   isDemoMode: true,
 };
 
-async function activeUser(id: string): Promise<AuthenticatedUser | null> {
+export async function activeUser(id: string): Promise<AuthenticatedUser | null> {
   const { users } = schema;
   const [user] = await getDb()
     .select({ id: users.id, name: users.name, email: users.email, accessStatus: users.accessStatus })
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
-  if (!user || (user.accessStatus !== "active" && !isOwnerEmail(user.email))) return null;
+  if (user?.accessStatus !== "active") return null;
   return { id: user.id, name: user.name, email: user.email, isDemoMode: false };
 }
 
@@ -106,12 +107,14 @@ export async function verifyApiKeyHeader(
     if (!verified.valid || !verified.key) {
       return { valid: false };
     }
-    if (!(await activeUser(verified.key.referenceId))) {
+    const user = await activeUser(verified.key.referenceId);
+    if (!user) {
       return { valid: false, userId: null };
     }
     return {
       valid: true,
-      userId: verified.key.referenceId,
+      user,
+      userId: user.id,
       keyName: verified.key.name ?? undefined,
     };
   } catch {
@@ -129,15 +132,7 @@ export async function resolveRequestUser(
   if (hasApiKeyHeader) {
     const apiKeyResult = await verifyApiKeyHeader(request);
     if (apiKeyResult.valid && apiKeyResult.userId) {
-      if (!isDatabaseConfigured()) {
-        return DEMO_USER;
-      }
-      return {
-        id: apiKeyResult.userId,
-        name: apiKeyResult.keyName ?? "API Client",
-        email: "",
-        isDemoMode: false,
-      };
+      return isDatabaseConfigured() ? apiKeyResult.user ?? null : DEMO_USER;
     }
     if (isDatabaseConfigured()) {
       return null;
@@ -161,9 +156,13 @@ export async function requireOwnerSession(request: Request) {
   if (!URL.canParse(base) || !/^https?:\/\//i.test(base)) {
     return Response.json({ error: "Configure BETTER_AUTH_URL" }, { status: 500 });
   }
-  const origin = new URL(base).origin;
+  const { origin, protocol } = new URL(base);
+  if (process.env.NODE_ENV === "production" && protocol !== "https:") {
+    return Response.json({ error: "BETTER_AUTH_URL requires HTTPS in production" }, { status: 500 });
+  }
   const suppliedOrigin = request.headers.get("origin");
-  if (suppliedOrigin !== null && suppliedOrigin !== origin) {
+  const readOnly = request.method === "GET" || request.method === "HEAD";
+  if (suppliedOrigin !== origin && !(readOnly && suppliedOrigin === null)) {
     return Response.json({ error: "Invalid origin" }, { status: 403 });
   }
   return { ...user, origin };

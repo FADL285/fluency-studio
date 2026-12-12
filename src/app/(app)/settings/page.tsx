@@ -102,6 +102,9 @@ function CopyableBlock({
 
 export default function SettingsPage() {
   const { profile, refreshSession } = useStudioSession();
+  const [isOwner, setIsOwner] = React.useState(false);
+  const [loadFailed, setLoadFailed] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
 
   const [loading, setLoading] = React.useState(true);
   const [savingPrefs, setSavingPrefs] = React.useState(false);
@@ -131,8 +134,10 @@ export default function SettingsPage() {
   const keyNameId = React.useId();
 
   React.useEffect(() => {
-    let active = true;
-    void fetch("/api/profile")
+    const controller = new AbortController();
+    void fetch("/api/profile", {
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+    })
       .then(async (response) => {
         if (!response.ok) {
           throw new Error("Failed to load profile");
@@ -143,7 +148,8 @@ export default function SettingsPage() {
         };
       })
       .then((data) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
+        setIsOwner(data.profile.isOwner === true);
         setPreferredAccent(data.profile.preferredAccent);
         setIeltsTrack(data.profile.ieltsTrack);
         setDailyGoalMinutes(data.profile.dailyGoalMinutes);
@@ -153,14 +159,11 @@ export default function SettingsPage() {
         setLoading(false);
       })
       .catch(() => {
-        if (!active) return;
-        toast.error("Could not load settings.");
-        setLoading(false);
+        if (controller.signal.aborted) return;
+        setLoadFailed(true);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [attempt]);
 
   const handleSavePreferences = async (
     event: React.FormEvent<HTMLFormElement>,
@@ -169,6 +172,7 @@ export default function SettingsPage() {
     setSavingPrefs(true);
     try {
       const response = await fetch("/api/profile", {
+        signal: AbortSignal.timeout(15_000),
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -188,7 +192,7 @@ export default function SettingsPage() {
       }
 
       toast.success("Learning preferences saved!");
-      await refreshSession();
+      void refreshSession();
     } catch {
       toast.error("Network error while saving preferences.");
     } finally {
@@ -204,6 +208,7 @@ export default function SettingsPage() {
     setCreatingKey(true);
     try {
       const response = await fetch("/api/profile", {
+        signal: AbortSignal.timeout(15_000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "create_api_key", name: trimmed }),
@@ -224,7 +229,7 @@ export default function SettingsPage() {
       setApiKeys((prev) => [data.apiKey, ...prev]);
       toast.success("Personal API key created — copy it now!");
     } catch {
-      toast.error("Network error while creating API key.");
+      toast.error("Could not confirm key creation. Refresh and check your keys before trying again.");
     } finally {
       setCreatingKey(false);
     }
@@ -233,6 +238,7 @@ export default function SettingsPage() {
   const handleRevokeKey = async (id: string) => {
     try {
       const response = await fetch("/api/profile", {
+        signal: AbortSignal.timeout(15_000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "revoke_api_key", id }),
@@ -247,6 +253,20 @@ export default function SettingsPage() {
       toast.error("Network error while revoking API key.");
     }
   };
+
+  if (loadFailed) {
+    return (
+      <Card className="mx-auto max-w-md p-5 space-y-3">
+        <p role="alert">Could not load settings. Check your connection and try again.</p>
+        <Button variant="outline" onClick={() => {
+          setLoadFailed(false);
+          setAttempt((current) => current + 1);
+        }}>
+          Retry
+        </Button>
+      </Card>
+    );
+  }
 
   const mcpEndpoint = `${origin}/api/mcp`;
   const captureEndpoint = `${origin}/api/capture`;
@@ -267,7 +287,7 @@ export default function SettingsPage() {
         </p>
       </header>
 
-      {profile?.isOwner === true && <AccessPanel />}
+      {isOwner && profile?.isOwner !== false && <AccessPanel />}
 
       {/* 1. Learning Preferences */}
       <Card>
@@ -685,10 +705,18 @@ function AccessPanel() {
   const [link, setLink] = React.useState<{ id: string; url: string } | null>(null);
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [denied, setDenied] = React.useState(false);
 
   const load = React.useCallback((signal?: AbortSignal) => {
-    return fetch("/api/admin/invitations", { signal, cache: "no-store" })
+    const timeout = AbortSignal.timeout(15_000);
+    return fetch("/api/admin/invitations", {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      cache: "no-store",
+    })
       .then((response) => {
+        if (response.status === 401 || response.status === 403) {
+          if (!signal?.aborted) setDenied(true);
+        }
         if (!response.ok) throw new Error();
         return response.json();
       })
@@ -721,12 +749,17 @@ function AccessPanel() {
     setError("");
     try {
       const response = await fetch("/api/admin/" + path, {
+        signal: AbortSignal.timeout(15_000),
         method,
         ...(body !== undefined && {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         }),
       });
+      if (response.status === 401 || response.status === 403) {
+        setDenied(true);
+        return;
+      }
       if (!response.ok) {
         const result = await response.json().catch(() => null);
         setError(result?.error || "Could not update access. Please retry.");
@@ -742,7 +775,8 @@ function AccessPanel() {
       await load();
       return true;
     } catch {
-      setError("Could not update access. Check your connection and try again.");
+      setData(null);
+      setError("Could not confirm the change. Retry loading access before making another change.");
     } finally {
       setBusy(false);
     }
@@ -760,6 +794,7 @@ function AccessPanel() {
     if (created) form.reset();
   }
 
+  if (denied) return null;
   const pending = data?.invitations;
 
   return (
@@ -800,7 +835,14 @@ function AccessPanel() {
         )}
         {error && (
           <p role="alert" className="text-danger">
-            {error} {!data && <Button variant="outline" onClick={() => void load()}>Retry</Button>}
+            {error} {!data && (
+              <Button variant="outline" onClick={() => {
+                setError("");
+                void load();
+              }}>
+                Retry
+              </Button>
+            )}
           </p>
         )}
         {!data && !error && <p role="status">Loading access…</p>}

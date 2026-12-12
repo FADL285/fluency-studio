@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   if (mode.inviteOnlyMode && token) {
     const t = schema.accessInvitations;
     const [invite] = await getDb()
-      .select({ email: t.email, expiresAt: t.expiresAt, note: t.note })
+      .select({ email: t.email, expiresAt: t.expiresAt })
       .from(t)
       .where(and(eq(t.tokenHash, hashInviteToken(token)), eq(t.status, "pending"), gt(t.expiresAt, new Date())))
       .limit(1);
