@@ -388,7 +388,25 @@ export const PLACEMENT_QUESTIONS: BenchmarkQuestionItem[] = [
 export const EFSET_QUICK_QUESTIONS: BenchmarkQuestionItem[] = [
   PLACEMENT_QUESTIONS[0], // A2 grammar
   PLACEMENT_QUESTIONS[1], // B1 vocab
-  PLACEMENT_QUESTIONS[2], // B2 grammar
+  {
+    id: "efq-b1-listening",
+    skill: "listening",
+    weight: 1.1,
+    cefrBand: "B1",
+    passageOrAudio:
+      "Hi everyone, our weekly sprint sync was originally set for room 302 at ten o'clock, but since maintenance started painting that floor, please meet on the second-floor terrace at ten fifteen instead.",
+    prompt: "Listen to the announcement. Where and when is the meeting now?",
+    options: [
+      "Room 302 at 10:00 AM",
+      "The second-floor terrace at 10:15 AM",
+      "The third-floor terrace at 10:15 AM",
+      "Room 302 at 10:15 AM",
+    ],
+    correctIndex: 1,
+    topicLabel: "B1 listening self-correction & schedule change",
+    explanationAr:
+      "أوضة 302 والساعة 10:00 كانت في الخطة القديمة (originally)، لكن الإجابة الجديدة هي الدور التاني الساعة 10:15.",
+  },
   PLACEMENT_QUESTIONS[3], // B2 listening
   PLACEMENT_QUESTIONS[4], // B2 reading
   PLACEMENT_QUESTIONS[5], // C1 grammar

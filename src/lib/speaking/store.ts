@@ -529,11 +529,18 @@ export async function getWeakSoundsForUser(
     .where(eq(schema.pronunciationWeaknesses.userId, userId))
     .orderBy(desc(schema.pronunciationWeaknesses.errorCount));
 
-  if (rows.length === 0) {
-    const seeds = createSeededWeakSounds();
+  const seeds = createSeededWeakSounds();
+  const existingPatterns = new Set(
+    rows.map((row) => row.phonemeOrPattern.trim().toLowerCase()),
+  );
+  const missingSeeds = seeds.filter(
+    (seed) => !existingPatterns.has(seed.phonemeOrPattern.trim().toLowerCase()),
+  );
+
+  if (missingSeeds.length > 0) {
     const now = new Date();
     try {
-      for (const seed of seeds) {
+      for (const seed of missingSeeds) {
         const newId = crypto.randomUUID();
         await db.insert(schema.pronunciationWeaknesses).values({
           id: newId,
@@ -560,7 +567,9 @@ export async function getWeakSoundsForUser(
         .where(eq(schema.pronunciationWeaknesses.userId, userId))
         .orderBy(desc(schema.pronunciationWeaknesses.errorCount));
     } catch {
-      return seeds;
+      if (rows.length === 0) {
+        return seeds;
+      }
     }
   }
 

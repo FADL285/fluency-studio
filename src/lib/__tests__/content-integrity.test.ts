@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ALL_SEED_UNITS } from "@/lib/db/seed-data";
 import { getDemoStore } from "@/lib/demo/store";
 import {
@@ -17,6 +17,20 @@ import {
 import { WEAK_SOUND_PRESETS, getWeakSoundsForUser } from "@/lib/speaking/store";
 
 describe("Base Content & Resource Integrity", () => {
+  const originalDbUrl = process.env.DATABASE_URL;
+
+  beforeEach(() => {
+    delete process.env.DATABASE_URL;
+  });
+
+  afterEach(() => {
+    if (originalDbUrl !== undefined) {
+      process.env.DATABASE_URL = originalDbUrl;
+    } else {
+      delete process.env.DATABASE_URL;
+    }
+  });
+
   it("validates all 43 curriculum units have valid quizzes, HTTPS refs, and curated YouTube videos", () => {
     expect(ALL_SEED_UNITS).toHaveLength(43);
 
@@ -71,7 +85,6 @@ describe("Base Content & Resource Integrity", () => {
     expect(seedText).not.toContain("بتنسي");
     expect(seedText).not.toContain("مفشوخ");
 
-    delete process.env.DATABASE_URL;
     const demoStore = getDemoStore();
     const demoText = JSON.stringify(demoStore);
     expect(demoText).not.toContain("demo1");
@@ -85,12 +98,20 @@ describe("Base Content & Resource Integrity", () => {
   });
 
   it("stratifies Quick EF SET across A2-C2 and keeps IELTS Reading/Listening/Writing drills valid", () => {
-    const bands = new Set(EFSET_QUICK_QUESTIONS.map((q) => q.cefrBand));
-    expect(bands.has("A2")).toBe(true);
-    expect(bands.has("B1")).toBe(true);
-    expect(bands.has("B2")).toBe(true);
-    expect(bands.has("C1")).toBe(true);
-    expect(bands.has("C2")).toBe(true);
+    const bandCounts = EFSET_QUICK_QUESTIONS.reduce<Record<string, number>>(
+      (acc, q) => {
+        acc[q.cefrBand] = (acc[q.cefrBand] ?? 0) + 1;
+        return acc;
+      },
+      {},
+    );
+    expect(bandCounts).toEqual({
+      A2: 1,
+      B1: 2,
+      B2: 2,
+      C1: 2,
+      C2: 1,
+    });
 
     expect(IELTS_READING_DRILLS.length).toBeGreaterThanOrEqual(4);
     for (const drill of IELTS_READING_DRILLS) {
@@ -133,6 +154,11 @@ describe("Base Content & Resource Integrity", () => {
       for (const check of item.comprehensionCheck ?? []) {
         expect(check.correctIndex).toBeGreaterThanOrEqual(0);
         expect(check.correctIndex).toBeLessThan(check.options.length);
+      }
+      if (item.id.startsWith("media-bridge-")) {
+        expect(item.youtubeVideoId).toBeNull();
+        const lastEndSec = item.segments[item.segments.length - 1]?.endSec;
+        expect(item.durationSec).toBe(lastEndSec);
       }
     }
 
