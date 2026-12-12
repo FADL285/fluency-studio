@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { ArText } from "@/components/layout/bidi-text";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -41,8 +41,9 @@ export default function SignupPage() {
 type Access = {
   inviteOnlyMode: boolean;
   googleEnabled: boolean;
+  ownerBootstrapSecretEnabled: boolean;
   isDemoMode: boolean;
-} & ({ valid: true; email: string; expiresAt: string } | { valid: false });
+} & ({ valid: true; email: string; expiresAt: string; isOwnerSetup?: boolean } | { valid: false });
 
 function SignupAccess() {
   const token = useSearchParams().get("invite");
@@ -76,7 +77,9 @@ function SignupForm({ token }: { token: string | null }) {
     return () => controller.abort();
   }, [token, attempt]);
 
-  const bootstrap = access?.inviteOnlyMode && token === null;
+  const privateSignup = access?.inviteOnlyMode && token === null;
+  const bootstrap = privateSignup && access.ownerBootstrapSecretEnabled;
+  const ownerSetup = access?.valid && access.isOwnerSetup;
   const unavailable = access?.inviteOnlyMode && !access.valid && token !== null;
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = React.useSyncExternalStore(
@@ -134,7 +137,7 @@ function SignupForm({ token }: { token: string | null }) {
       if (result.error) {
         const msg =
           result.error.message ||
-          "Could not create account. You can continue in Local Demo Mode.";
+          "Could not create an account. Please try again.";
         setErrorMessage(msg);
         toast.error(msg);
         return;
@@ -182,42 +185,45 @@ function SignupForm({ token }: { token: string | null }) {
       }
     } catch {
       const msg =
-        "Could not start Google signup. Try again or use email.";
+        "Could not start Google signup. Please try again.";
       setErrorMessage(msg);
       toast.error(msg);
       setGoogleLoading(false);
     }
   };
 
+  const googleButton = access?.googleEnabled && !ownerSetup && (
+    <Button
+      type="button"
+      variant="outline"
+      size="lg"
+      onClick={handleGoogleSignUp}
+      disabled={googleLoading || submitting}
+      className="w-full justify-center gap-2.5"
+    >
+      {googleLoading ? (
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+      ) : (
+        <svg
+          viewBox="0 0 24 24"
+          className="size-4"
+          aria-hidden="true"
+        >
+          <path
+            fill="#EA4335"
+            d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12Z"
+          />
+        </svg>
+      )}
+      Sign up with Google
+    </Button>
+  );
+
   const registration = (
     <div className="space-y-4">
-      {access?.googleEnabled && (
+      {!privateSignup && googleButton && (
         <>
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            onClick={handleGoogleSignUp}
-            disabled={googleLoading || submitting}
-            className="w-full justify-center gap-2.5"
-          >
-            {googleLoading ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <svg
-                viewBox="0 0 24 24"
-                className="size-4"
-                aria-hidden="true"
-              >
-                <path
-                  fill="#EA4335"
-                  d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12Z"
-                />
-              </svg>
-            )}
-            Sign up with Google
-          </Button>
-
+          {googleButton}
           <div className="relative flex items-center py-1">
             <div className="flex-grow border-t border-border" />
             <span className="mx-3 shrink-0 text-xs font-medium uppercase tracking-wider text-ink-muted">
@@ -321,7 +327,7 @@ function SignupForm({ token }: { token: string | null }) {
           </label>
         )}
 
-        {errorMessage ? (
+        {errorMessage && !privateSignup ? (
           <p
             id={errorId}
             role="alert"
@@ -411,17 +417,25 @@ function SignupForm({ token }: { token: string | null }) {
           <CardHeader>
             <Badge variant="primary" className="w-fit gap-1">
               <Sparkles className="size-3" aria-hidden="true" />
-              Create Account
+              {privateSignup || unavailable || !access ? "Workspace access" : "Create Account"}
             </Badge>
             <CardTitle className="mt-1 text-2xl">
-              {unavailable ? "Invitation unavailable" : bootstrap ? "Invite-Only Workspace" : "Start your Fluency Studio"}
+              {unavailable
+                ? "Invitation unavailable"
+                : privateSignup
+                  ? "Invite-Only Workspace"
+                  : ownerSetup
+                    ? "Set up your Owner account"
+                    : "Start your Fluency Studio"}
             </CardTitle>
             <CardDescription>
               {unavailable
                 ? "Ask the workspace owner for a new invitation link."
-                : bootstrap
-                  ? "Open your invitation link to join, or sign in if you already have an account."
-                  : "Sync your FSRS vault, YouTube notes, and voice feedback across devices."}
+                : privateSignup
+                  ? "This workspace is private. Open your personal invitation link to join, or sign in."
+                  : ownerSetup
+                    ? "Choose a password to manage this workspace and invite members."
+                    : "Sync your FSRS vault, YouTube notes, and voice feedback across devices."}
             </CardDescription>
           </CardHeader>
 
@@ -442,18 +456,31 @@ function SignupForm({ token }: { token: string | null }) {
               <Link href="/signup" className="inline-flex min-h-11 items-center text-primary">
                 Return to signup
               </Link>
-            ) : bootstrap ? (
-              <details>
-                <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-primary">
-                  Owner first-time bootstrap
-                </summary>
-                {registration}
-              </details>
+            ) : privateSignup ? (
+              <>
+                {googleButton}
+                {errorMessage && (
+                  <p id={errorId} role="alert" className="text-sm text-danger">{errorMessage}</p>
+                )}
+                <Link href="/login" className={buttonVariants({ size: "lg", className: "w-full" })}>
+                  Sign In
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+                {bootstrap && (
+                  <details>
+                    <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-primary">
+                      Owner first-time bootstrap
+                    </summary>
+                    {registration}
+                  </details>
+                )}
+              </>
             ) : (
               <>
                 {access.valid && (
-                  <Badge variant="success">
-                    Invited until {new Date(access.expiresAt).toLocaleString()}
+                  <Badge variant="success" className="whitespace-normal">
+                    {ownerSetup ? "One-time owner setup link · expires" : "Invited until"}{" "}
+                    {new Date(access.expiresAt).toLocaleString()}
                   </Badge>
                 )}
                 {registration}
@@ -461,27 +488,29 @@ function SignupForm({ token }: { token: string | null }) {
             )}
           </CardContent>
 
-          <CardFooter className="flex-col items-stretch gap-3">
-            {access?.isDemoMode && (
-              <Link
-                href="/"
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/25 bg-primary-soft px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/15"
-              >
-                Continue in Local Demo Mode
-                <ArrowRight className="size-4" aria-hidden="true" />
-              </Link>
-            )}
+          {!privateSignup && (
+            <CardFooter className="flex-col items-stretch gap-3">
+              {access?.isDemoMode && (
+                <Link
+                  href="/"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/25 bg-primary-soft px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/15"
+                >
+                  Continue in Local Demo Mode
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              )}
 
-            <p className="text-center text-sm text-ink-muted">
-              Already have an account?{" "}
-              <Link
-                href="/login"
-                className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
-              >
-                Sign in
-              </Link>
-            </p>
-          </CardFooter>
+              <p className="text-center text-sm text-ink-muted">
+                Already have an account?{" "}
+                <Link
+                  href="/login"
+                  className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
+                >
+                  Sign in
+                </Link>
+              </p>
+            </CardFooter>
+          )}
         </Card>
       </div>
     </div>
