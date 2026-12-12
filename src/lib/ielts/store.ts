@@ -386,7 +386,14 @@ export const PLACEMENT_QUESTIONS: BenchmarkQuestionItem[] = [
 ];
 
 export const EFSET_QUICK_QUESTIONS: BenchmarkQuestionItem[] = [
-  ...PLACEMENT_QUESTIONS.slice(1, 9),
+  PLACEMENT_QUESTIONS[0], // A2 grammar
+  PLACEMENT_QUESTIONS[1], // B1 vocab
+  PLACEMENT_QUESTIONS[2], // B2 grammar
+  PLACEMENT_QUESTIONS[3], // B2 listening
+  PLACEMENT_QUESTIONS[4], // B2 reading
+  PLACEMENT_QUESTIONS[5], // C1 grammar
+  PLACEMENT_QUESTIONS[7], // C1 listening
+  PLACEMENT_QUESTIONS[9], // C2 grammar
 ];
 
 export const EFSET_FULL_QUESTIONS: BenchmarkQuestionItem[] = [
@@ -617,7 +624,7 @@ export const IELTS_WRITING_PROMPTS: IeltsWritingPromptDto[] = [
       "The grouped bar chart compares the proportions of software engineers working in fully remote, hybrid, and on-site arrangements in 2020, 2023, and 2025.\n\nOverall, hybrid work surged to become the dominant model by the end of the period, overtaking fully remote work, whereas on-site attendance remained consistently low throughout.\n\nIn 2020, fully remote roles accounted for the clear majority at 62%, more than double the share of hybrid arrangements (24%). However, by 2023 this pattern reversed noticeably: remote work fell to 38%, while hybrid schedules climbed to 46%.\n\nBy 2025, hybrid work continued its upward trajectory to reach just over half of all engineers at 52%, compared with 34% working exclusively remotely. In contrast, on-site employment stayed virtually flat across all three years, edging slightly from 14% in 2020 to 16% in 2023 before returning to 14% in 2025.",
   },
   {
-    id: "ac-t1-energy-share",
+    id: "ac-t1-urban-transit",
     track: "academic",
     section: "writing_t1",
     title: "Academic Task 1 — Urban Transit Ridership (Millions / Year)",
@@ -837,6 +844,98 @@ export const IELTS_READING_DRILLS: IeltsReadingDrillDto[] = [
       },
     ],
   },
+  {
+    id: "read-coastal-beacons",
+    title: "Historic Harbor Beacons & Structural Evolution",
+    cefrLevel: "C1",
+    recommendedMinutes: 12,
+    passage: `Standing along exposed Atlantic headlands since the nineteenth century, stone coastal beacons were rarely designed for visual elegance alone; architects had to reconcile wind resistance with optical range. Opened in 1884 on a granite shoal twelve nautical miles offshore, the Greycliff Beacon was originally fitted with an oil-burning Fresnel lens rotating on a mercury bath.\n\nAlthough harbor records at 1420 Wharf Lane catalog three storm-damage repairs between 1902 and 1914, the masonry tower itself remained structurally intact until the lantern room was automated in 1968—an uninterrupted manual watch spanning eighty-four years. Curators sometimes joke that Greycliff has a quiet twin farther north: the St. Anne Point tower shares its octagonal limestone stair geometry, even though St. Anne stands forty meters inland on a cliffside terrace.\n\nWhy did coastal engineers eventually replace heavy revolving brass assemblies with compact LED arrays in the early 2000s? Far from merely trimming maintenance budgets, solid-state optics eliminated mercury contamination hazards while holding steady visibility across dense coastal fog.`,
+    questions: [
+      {
+        id: "r3-q1",
+        type: "tfng",
+        prompt: "True / False / Not Given: The Greycliff Beacon operated under continuous manual staffing for 84 years before automation.",
+        options: ["True", "False", "Not Given"],
+        correctAnswer: "True",
+        explanationAr:
+          "بدأ التشغيل سنة 1884 واتحول للأتمتة سنة 1968 (1968 - 1884 = 84 سنة)، والنص صرّح بـ 'uninterrupted manual watch spanning eighty-four years' -> True.",
+      },
+      {
+        id: "r3-q2",
+        type: "matching_headings",
+        prompt: "What does the phrase 'a quiet twin' refer to in Paragraph 2?",
+        options: [
+          "The St. Anne Point tower sharing the same interior stair geometry",
+          "The architect's younger sibling who lived at 1420 Wharf Lane",
+          "Two identical mercury baths inside the same lantern room",
+          "A pair of automated foghorns installed in 1968",
+        ],
+        correctAnswer: "The St. Anne Point tower sharing the same interior stair geometry",
+        explanationAr:
+          "في الامتحانات المتقدمة خد بالك من الاستعارة: 'quiet twin' المقصود بيها برج St. Anne المشابه في التصميم الهندسي مش شخص حقيقي، و1420 مجرد رقم عنوان الشارع!",
+      },
+      {
+        id: "r3-q3",
+        type: "summary_completion",
+        prompt: "Engineers switched to LED optics not only to cut upkeep costs, but also to remove _____ risks.",
+        options: [
+          "mercury contamination",
+          "granite erosion",
+          "cliffside flooding",
+          "optical brightness",
+        ],
+        correctAnswer: "mercury contamination",
+        explanationAr:
+          "الفقرة الأخيرة بتوضح إن الهدف ماكانش تقليل التكلفة وبس، لكن كمان 'eliminated mercury contamination hazards'.",
+      },
+    ],
+  },
+  {
+    id: "read-community-notices",
+    title: "Workplace Wellness & Skill-Share Notices",
+    cefrLevel: "B2",
+    recommendedMinutes: 9,
+    passage: `Notice A — Riverbank Ergonomics Clinic: Book a 25-minute workstation posture review with a licensed physical therapist. Note that dental and eye checkups are handled separately by HR benefits.\n\nNotice B — Clear Plate Dietary Counseling: Looking for practical guidance on what you should and should not eat during long sprint cycles? Certified dietitians offer personalized meal frameworks every Wednesday afternoon.\n\nNotice C — Harbour Optical Center: Annual vision screenings are open for staff dependents every October. Bring last year's prescription slip to waive the initial frame fitting fee.\n\nNotice D — North Quay Bike Workshop: Free seasonal brake tuning and tire inflation on the first Tuesday of every month—no registration required for commuters riding in before 9:00 AM.`,
+    questions: [
+      {
+        id: "r4-q1",
+        type: "matching_headings",
+        prompt: "Which notice fits someone seeking professional advice on daily food choices and nutrition?",
+        options: [
+          "Notice A — Riverbank Ergonomics Clinic",
+          "Notice B — Clear Plate Dietary Counseling",
+          "Notice C — Harbour Optical Center",
+          "Notice D — North Quay Bike Workshop",
+        ],
+        correctAnswer: "Notice B — Clear Plate Dietary Counseling",
+        explanationAr:
+          "العبارة 'advice on daily food choices' بتترادف مع 'guidance on what you should and should not eat' و 'dietary counseling' -> Notice B.",
+      },
+      {
+        id: "r4-q2",
+        type: "matching_headings",
+        prompt: "Which notice describes an annual eyesight examination?",
+        options: [
+          "Notice A — Riverbank Ergonomics Clinic",
+          "Notice B — Clear Plate Dietary Counseling",
+          "Notice C — Harbour Optical Center",
+          "Notice D — North Quay Bike Workshop",
+        ],
+        correctAnswer: "Notice C — Harbour Optical Center",
+        explanationAr:
+          "'Annual vision screenings' هي المرادف المباشر لـ 'annual eyesight examination' -> Notice C.",
+      },
+      {
+        id: "r4-q3",
+        type: "tfng",
+        prompt: "True / False / Not Given: Employees must book online in advance to get brake tuning before 9:00 AM on the first Tuesday.",
+        options: ["True", "False", "Not Given"],
+        correctAnswer: "False",
+        explanationAr:
+          "في Notice D مكتوب بوضوح 'no registration required for commuters riding in before 9:00 AM' -> False.",
+      },
+    ],
+  },
 ];
 
 export const IELTS_LISTENING_DRILLS: IeltsListeningDrillDto[] = [
@@ -919,6 +1018,93 @@ export const IELTS_LISTENING_DRILLS: IeltsListeningDrillDto[] = [
         correctAnswer: "24%",
         explanationAr:
           "ركز مع النسب في IELTS Listening: 72 كانت ساعات، والنتيجة بعد أسبوعين كانت twenty-four percent.",
+      },
+    ],
+  },
+  {
+    id: "list-museum-gallery-tour",
+    title: "B1→B2 Bridge — City Maritime Museum Visitor Briefing",
+    cefrLevel: "B1",
+    accent: "UK",
+    recommendedMinutes: 7,
+    audioScript:
+      "Hello visitors, and thank you for joining our morning briefing at the City Maritime Museum. We'd originally planned to start the guided tour in Hall C where the historic navigation maps are kept, however the restoration team is still varnishing the display tables there, so we'll gather by the main harbor model in Hall B instead. Audio headsets are normally four pounds each, though student badge holders and anyone visiting before eleven o'clock can borrow one completely free of charge. Finally, please note that photography without flash is welcome across the ground floor, whereas the rare manuscript room upstairs strictly prohibits cameras altogether.",
+    questions: [
+      {
+        id: "l3-q1",
+        type: "mcq",
+        prompt: "Where will the guided tour actually begin?",
+        options: [
+          "Hall C near the navigation maps",
+          "Hall B by the main harbor model",
+          "The rare manuscript room upstairs",
+          "The museum ticket desk",
+        ],
+        correctAnswer: "Hall B by the main harbor model",
+        explanationAr:
+          "Hall C كان التخطيط الأصلي (originally planned)، بس كلمة however حوّلت التجمع إلى Hall B.",
+      },
+      {
+        id: "l3-q2",
+        type: "summary_completion",
+        prompt: "Audio headsets cost nothing if you hold a student badge or arrive before _____.",
+        options: ["11:00 AM", "4:00 PM", "9:00 AM", "10:30 AM"],
+        correctAnswer: "11:00 AM",
+        explanationAr:
+          "قال بوضوح: 'anyone visiting before eleven o'clock can borrow one completely free of charge'.",
+      },
+      {
+        id: "l3-q3",
+        type: "mcq",
+        prompt: "What is the photography rule on the ground floor?",
+        options: [
+          "No cameras are allowed anywhere on the ground floor",
+          "Flash photography is encouraged in every gallery",
+          "Photos are allowed as long as flash is turned off",
+          "Only museum staff may take photographs",
+        ],
+        correctAnswer: "Photos are allowed as long as flash is turned off",
+        explanationAr:
+          "الدور الأرضي مسموح فيه بالتصوير بدون فلاش (photography without flash)، عكس الدور العلوي.",
+      },
+    ],
+  },
+  {
+    id: "list-sprint-postmortem",
+    title: "B1→B2 Bridge — Fast Incident Review & Next Steps",
+    cefrLevel: "B2",
+    accent: "US",
+    recommendedMinutes: 8,
+    audioScript:
+      "Thanks for hopping on early, everyone. Let's quickly align on yesterday's checkout slowdown so we don't repeat the same mistake. At first, telemetry pointed toward the payment webhook queue, yet when Priya checked the database logs, she spotted an unindexed lookup running three times per cart update. Because traffic peaked around forty-five hundred active shoppers at noon, CPU hit ninety-two percent before auto-scaling kicked in. Going forward, Marcus is gonna roll out a migration index by Wednesday morning, and we'll hold off on launching the promo banner until Thursday afternoon once load tests clear cleanly.",
+    questions: [
+      {
+        id: "l4-q1",
+        type: "mcq",
+        prompt: "What turned out to be the real root cause of yesterday's slowdown?",
+        options: [
+          "A stalled payment webhook queue",
+          "An unindexed database lookup triggered repeatedly per cart update",
+          "Launching the promo banner at noon",
+          "Auto-scaling failing to spin up",
+        ],
+        correctAnswer: "An unindexed database lookup triggered repeatedly per cart update",
+        explanationAr:
+          "الأول شكوا في الـ payment webhook (مشتت 'At first')، بس السبب الحقيقي كان unindexed lookup.",
+      },
+      {
+        id: "l4-q2",
+        type: "mcq",
+        prompt: "When will the promo banner go live?",
+        options: [
+          "Wednesday morning right before the index migration",
+          "Tuesday afternoon during peak traffic",
+          "Thursday afternoon after load tests pass",
+          "Friday evening without load testing",
+        ],
+        correctAnswer: "Thursday afternoon after load tests pass",
+        explanationAr:
+          "المتحدث قال إن الـ index هينزل الأربعاء، بس البانر هيتأجل لحد الخميس الضهر بعد نجاح اختبار الحمل.",
       },
     ],
   },

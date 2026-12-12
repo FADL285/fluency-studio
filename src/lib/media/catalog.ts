@@ -11,7 +11,15 @@ export const CURATED_PODCAST_FEEDS: PodcastFeedSource[] = [
     accent: "UK",
     cefrRange: "A2–B2",
     focus: "Graded British storytelling for effortless listening without subtitles",
-    rssUrl: "https://feeds.megaphone.fm/easy-stories-in-english",
+    rssUrl: "https://feeds.megaphone.fm/GLSS2276105381",
+  },
+  {
+    id: "feed-culips",
+    title: "Culips English Podcast",
+    accent: "US/CA",
+    cefrRange: "B1–B2",
+    focus: "Natural everyday North American conversations slowed just enough for B1–B2 bridges",
+    rssUrl: "https://esl.culips.com/feed/podcast/",
   },
   {
     id: "feed-bbc-6-minute",
@@ -176,7 +184,7 @@ export const SEEDED_MEDIA_ITEMS: MediaItemDto[] = [
     durationSec: 210,
     cefrLevel: "B2",
     accent: "US",
-    creatorName: "Rachel's English",
+    creatorName: "Fluency Studio Practice Drill (Rachel's English style)",
     tags: ["connected-speech", "reductions", "movies", "us-accent"],
     thumbnailUrl: "https://i.ytimg.com/vi/VGzoIww3B5w/hqdefault.jpg",
     createdAt: SEED_CREATED_AT,
@@ -298,7 +306,7 @@ export const SEEDED_MEDIA_ITEMS: MediaItemDto[] = [
     durationSec: 360,
     cefrLevel: "B2",
     accent: "UK",
-    creatorName: "BBC Learning English",
+    creatorName: "Fluency Studio Practice Drill (BBC 6 Minute style)",
     tags: ["bbc", "uk-accent", "psychology", "ielts-listening"],
     thumbnailUrl: null,
     createdAt: SEED_CREATED_AT,
@@ -409,7 +417,7 @@ export const SEEDED_MEDIA_ITEMS: MediaItemDto[] = [
     durationSec: 285,
     cefrLevel: "C1",
     accent: "US",
-    creatorName: "Syntax.fm",
+    creatorName: "Fluency Studio Practice Drill (Syntax.fm style)",
     tags: ["tech", "frontend", "standup", "c1-banter"],
     thumbnailUrl: null,
     createdAt: SEED_CREATED_AT,
@@ -520,7 +528,7 @@ export const SEEDED_MEDIA_ITEMS: MediaItemDto[] = [
     durationSec: 240,
     cefrLevel: "B2",
     accent: "UK",
-    creatorName: "British Council LearnEnglish",
+    creatorName: "Fluency Studio Practice Drill (British Council essay style)",
     tags: ["article", "ielts-reading", "workplace", "resilience"],
     thumbnailUrl: null,
     createdAt: SEED_CREATED_AT,
@@ -618,6 +626,306 @@ export const SEEDED_MEDIA_ITEMS: MediaItemDto[] = [
         correctIndex: 0,
         explanationAr:
           "كلمة Barring هنا معناها 'ما لم تحدث أعطال غير متوقعة' وهي تعبير C1 ممتاز.",
+      },
+    ],
+  },
+  {
+    id: "media-bridge-a2-easy-stories",
+    title: "A2–B1 Listening Bridge — The Missed Train & Spare Ticket",
+    sourceType: "podcast",
+    sourceUrl: "https://www.easystoriesinenglish.com/",
+    youtubeVideoId: null,
+    audioUrl: null,
+    durationSec: 220,
+    cefrLevel: "A2",
+    accent: "UK",
+    creatorName: "Fluency Studio Practice Drill (Easy Stories style)",
+    tags: ["a2-bridge", "listening-bridge", "storytelling", "uk-accent"],
+    thumbnailUrl: null,
+    createdAt: SEED_CREATED_AT,
+    segments: [
+      {
+        id: "bridge-a2-seg-1",
+        segmentIndex: 0,
+        startSec: 0,
+        endSec: 15,
+        textEn:
+          "Last Friday morning, Nora arrived at Paddington Station at eight fifteen, hoping to catch the quiet early train to Bristol.",
+        translationAr:
+          "يوم الجمعة الصبح اللي فات، نورا وصلت محطة بادينجتون الساعة 8:15، وكانت بتتمنى تلحق القطر الهادي البدري المتجه لبريستول.",
+        vocabHighlights: ["catch the train", "early"],
+      },
+      {
+        id: "bridge-a2-seg-2",
+        segmentIndex: 1,
+        startSec: 15,
+        endSec: 30,
+        textEn:
+          "However, when she looked up at the departure board, a bright red notice explained that Platform Four was closed for track repairs.",
+        translationAr:
+          "بس لما بصت لفوق على لوحة المغادرة، تنبيه أحمر واضح شرح إن رصيف 4 مقفول عشان تصليحات في القضبان.",
+        vocabHighlights: ["departure board", "track repairs"],
+      },
+      {
+        id: "bridge-a2-seg-3",
+        segmentIndex: 2,
+        startSec: 30,
+        endSec: 46,
+        textEn:
+          "Instead of panicking, she asked the station attendant if her regular ticket was still valid on the eight forty-five express.",
+        translationAr:
+          "بدل ما تتوتر وتفزع، سألت موظف المحطة لو تذكرتها العادية لسه سارية على القطر السريع بتاع 8:45.",
+        vocabHighlights: ["instead of", "valid"],
+      },
+      {
+        id: "bridge-a2-seg-4",
+        segmentIndex: 3,
+        startSec: 46,
+        endSec: 62,
+        textEn:
+          "He smiled, stamped the back of her pass, and pointed toward Platform Nine, where passengers were already boarding calmly.",
+        translationAr:
+          "ابتسم، وختم ضهر التذكرة بتاعتها، وشاور ناحية رصيف 9، حيث الركاب كانوا بالفعل بيركبوا بهدوء.",
+        vocabHighlights: ["stamped", "boarding"],
+      },
+    ],
+    comprehensionCheck: [
+      {
+        id: "bridge-a2-q1",
+        type: "comprehension",
+        question: "Why couldn't Nora board at Platform Four?",
+        options: [
+          "Her ticket had expired the week before.",
+          "The platform was closed for track repairs.",
+          "The express train only stopped in London.",
+          "There were too many passengers on Platform Nine.",
+        ],
+        correctIndex: 1,
+        explanationAr:
+          "اللوحة وضحت إن Platform Four مقفول عشان track repairs (تصليحات القضبان).",
+      },
+      {
+        id: "bridge-a2-q2",
+        type: "gap_fill",
+        question: "Complete the sentence: 'She asked whether her ticket remained _____ on the later express train.'",
+        options: ["valid", "closed", "crowded", "noisy"],
+        correctIndex: 0,
+        explanationAr:
+          "كلمة valid معناها 'سارية / صالحة للاستخدام' للتذاكر والوثائق.",
+      },
+      {
+        id: "bridge-a2-q3",
+        type: "vocab",
+        question: "What does 'instead of panicking' tell us about Nora?",
+        options: [
+          "She shouted at the station attendant.",
+          "She stayed calm and looked for a solution.",
+          "She went back home immediately.",
+          "She bought two brand-new tickets.",
+        ],
+        correctIndex: 1,
+        explanationAr:
+          "instead of panicking يعني بدل ما تتوتر وتهلع، اتصرفت بهدوء وسألت الموظف.",
+      },
+    ],
+  },
+  {
+    id: "media-bridge-b1-culips-cafe",
+    title: "B1 Listening Bridge — Ordering & Catching Up in Fast Casual Speech",
+    sourceType: "podcast",
+    sourceUrl: "https://esl.culips.com/",
+    youtubeVideoId: null,
+    audioUrl: null,
+    durationSec: 260,
+    cefrLevel: "B1",
+    accent: "US",
+    creatorName: "Fluency Studio Practice Drill (Culips Everyday English)",
+    tags: ["b1-bridge", "listening-bridge", "connected-speech", "us-accent"],
+    thumbnailUrl: null,
+    createdAt: SEED_CREATED_AT,
+    segments: [
+      {
+        id: "bridge-b1c-seg-1",
+        segmentIndex: 0,
+        startSec: 0,
+        endSec: 15,
+        textEn:
+          "Hey Sam, I'm gonna grab an iced coffee before our call — do you wanna come with me or should I pick one up for you?",
+        translationAr:
+          "يا سام، هروح أجيب قهوة مثلجة قبل المكالمة — عايز تيجي معايا ولا أجيبلك واحدة في طريقي؟",
+        vocabHighlights: ["gonna", "wanna", "pick up"],
+      },
+      {
+        id: "bridge-b1c-seg-2",
+        segmentIndex: 1,
+        startSec: 15,
+        endSec: 30,
+        textEn:
+          "Thanks for asking! Actually, I just made tea at my desk, though could you ask them whether they still have blueberry muffins?",
+        translationAr:
+          "تسلم إنك سألت! في الحقيقة أنا لسه عامل شاي على مكتبي، بس ممكن تسألهم لو لسه عندهم مافن بالتوت؟",
+        vocabHighlights: ["actually", "whether"],
+      },
+      {
+        id: "bridge-b1c-seg-3",
+        segmentIndex: 2,
+        startSec: 30,
+        endSec: 46,
+        textEn:
+          "For sure, and don't worry about paying me back right now — we can settle up after we wrap up the afternoon demo.",
+        translationAr:
+          "أكيد طبعاً، وما تشغلش بالك بالفلوس دلوقتي — نبقى نتحاسب بعد ما نخلص عرض الضهر.",
+        vocabHighlights: ["for sure", "settle up", "wrap up"],
+      },
+      {
+        id: "bridge-b1c-seg-4",
+        segmentIndex: 3,
+        startSec: 46,
+        endSec: 60,
+        textEn:
+          "Sounds like a plan. Oh, and remind me to send you those three client notes right after you get back.",
+        translationAr:
+          "تمام جداً. آه، وفكرني أبعتلك تلات ملاحظات عن العميل أول ما ترجع.",
+        vocabHighlights: ["sounds like a plan", "get back"],
+      },
+    ],
+    comprehensionCheck: [
+      {
+        id: "bridge-b1c-q1",
+        type: "comprehension",
+        question: "What does Sam ask the speaker to check at the café?",
+        options: [
+          "Whether the iced coffee is on discount",
+          "Whether blueberry muffins are still available",
+          "Whether the afternoon demo was postponed",
+          "Whether they accept mobile wallets",
+        ],
+        correctIndex: 1,
+        explanationAr:
+          "سام عنده شاي أصلاً، فطلب يتأكد لو لسه فيه blueberry muffins.",
+      },
+      {
+        id: "bridge-b1c-q2",
+        type: "vocab",
+        question: "What does 'we can settle up after we wrap up' mean?",
+        options: [
+          "We can pay each other back once we finish.",
+          "We should cancel the café order.",
+          "We need to stay late at the office.",
+          "We should brew tea together.",
+        ],
+        correctIndex: 0,
+        explanationAr:
+          "settle up معناها يتحاسبوا في الفلوس بعد ما يخلصوا (wrap up).",
+      },
+      {
+        id: "bridge-b1c-q3",
+        type: "gap_fill",
+        question: "Which spoken reduction stands for 'going to' in segment 1?",
+        options: ["gonna", "wanna", "kinda", "sorta"],
+        correctIndex: 0,
+        explanationAr:
+          "في الكلام السريع الأمريكان بيختصروا going to لـ gonna، و want to لـ wanna.",
+      },
+    ],
+  },
+  {
+    id: "media-bridge-b1-workplace-voicemail",
+    title: "B1 Listening Bridge — Client Schedule Update & Detail Traps",
+    sourceType: "youtube",
+    sourceUrl: "https://www.youtube.com/watch?v=Dccagre5hVk",
+    youtubeVideoId: "Dccagre5hVk",
+    audioUrl: null,
+    durationSec: 195,
+    cefrLevel: "B1",
+    accent: "US",
+    creatorName: "Fluency Studio Practice Drill (A2–B1 Bridge)",
+    tags: ["b1-bridge", "listening-bridge", "efset-listening", "detail-traps"],
+    thumbnailUrl: "https://i.ytimg.com/vi/Dccagre5hVk/hqdefault.jpg",
+    createdAt: SEED_CREATED_AT,
+    segments: [
+      {
+        id: "bridge-b1v-seg-1",
+        segmentIndex: 0,
+        startSec: 0,
+        endSec: 16,
+        textEn:
+          "Hi Tariq, this is Claire from Northbridge Design calling about Thursday's workshop.",
+        translationAr:
+          "أهلاً طارق، معاك كلير من Northbridge Design بتكلم بخصوص ورشة يوم الخميس.",
+        vocabHighlights: ["calling about", "workshop"],
+      },
+      {
+        id: "bridge-b1v-seg-2",
+        segmentIndex: 1,
+        startSec: 16,
+        endSec: 32,
+        textEn:
+          "Our agenda originally listed Room 204 at ten o'clock, but because twelve extra engineers joined, we've moved to the main auditorium on Floor Three.",
+        translationAr:
+          "الجدول في الأول كان كاتب أوضة 204 الساعة عشرة، بس عشان 12 مهندس زيادة انضموا، نقلنا للقاعة الرئيسية في الدور التالت.",
+        vocabHighlights: ["originally", "auditorium"],
+      },
+      {
+        id: "bridge-b1v-seg-3",
+        segmentIndex: 2,
+        startSec: 32,
+        endSec: 48,
+        textEn:
+          "Also, we're keeping the same ten o'clock start, though coffee and laptops setup opens twenty minutes earlier at nine forty.",
+        translationAr:
+          "وكمان ميعاد البداية الساعة 10 زي ما هو، بس القهوة وتجهيز اللابتوبات هيفتحوا بدري عشرين دقيقة الساعة 9:40.",
+        vocabHighlights: ["earlier", "setup"],
+      },
+      {
+        id: "bridge-b1v-seg-4",
+        segmentIndex: 3,
+        startSec: 48,
+        endSec: 64,
+        textEn:
+          "Please bring your badge for front-desk check-in, and feel free to call my extension, four-two-zero, if you get stuck in traffic.",
+        translationAr:
+          "يا ريت تجيب الكارنيه بتاعك لتسجيل الدخول في الاستقبال، وكلمني على تحويلة 420 لو علقت في الزحمة.",
+        vocabHighlights: ["check-in", "stuck in traffic"],
+      },
+    ],
+    comprehensionCheck: [
+      {
+        id: "bridge-b1v-q1",
+        type: "comprehension",
+        question: "Where will Thursday's workshop actually take place?",
+        options: [
+          "Room 204 on Floor Two",
+          "The main auditorium on Floor Three",
+          "The front-desk café",
+          "Claire's private office",
+        ],
+        correctIndex: 1,
+        explanationAr:
+          "أوضة 204 كانت في الجدول القديم (originally)، لكن المكان الجديد هو main auditorium on Floor Three.",
+      },
+      {
+        id: "bridge-b1v-q2",
+        type: "comprehension",
+        question: "At what time do coffee and laptop setup open?",
+        options: ["9:20 AM", "9:40 AM", "10:00 AM", "10:20 AM"],
+        correctIndex: 1,
+        explanationAr:
+          "الورشة بتبدأ 10:00، والتجهيز بيفتح بدري عشرين دقيقة يعني 9:40.",
+      },
+      {
+        id: "bridge-b1v-q3",
+        type: "vocab",
+        question: "What should Tariq bring to check in at the front desk?",
+        options: [
+          "Twelve printed agendas",
+          "His badge",
+          "A spare projector",
+          "Room 204 keys",
+        ],
+        correctIndex: 1,
+        explanationAr:
+          "قالت 'Please bring your badge for front-desk check-in'.",
       },
     ],
   },
