@@ -22,6 +22,7 @@ vi.mock("@neondatabase/serverless", async (importOriginal) => ({
 }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth/auth", () => ({
+  authOrigin: () => origin,
   getAuth: () => ({
     api: {
       getSession,
@@ -243,17 +244,18 @@ it("purges scoped sessions and keys atomically on both suspension and restoratio
     rows(accessStatus === "revoked"
       ? [friend[2], "active", null]
       : [friend[2], "revoked", new Date("2026-01-01")]);
-    rows();
-    rows();
-    rows();
+    for (let i = 0; i < 6; i++) rows();
     const response = await update(request({}, { accessStatus }, "PATCH"), member);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(transaction).toHaveBeenCalledTimes(1);
-    expect(transaction.mock.calls[0][0]).toHaveLength(3);
+    expect(transaction.mock.calls[0][0]).toHaveLength(6);
     expect(query.mock.calls[2][1]).toContain(accessStatus);
     expect(query.mock.calls[3][0]).toMatch(/delete from "sessions" where .*"user_id"/);
     expect(query.mock.calls[4][0]).toMatch(/delete from "apikey" where .*"reference_id"/);
+    for (const [i, table] of ["oauth_access_token", "oauth_refresh_token", "oauth_consent"].entries()) {
+      expect(query.mock.calls[5 + i][0]).toMatch(new RegExp(`delete from "${table}" where .*"user_id"`));
+    }
     for (const [, params] of query.mock.calls.slice(2)) expect(params).toContain("friend");
   }
 });
@@ -272,6 +274,18 @@ it("disables owner privileges and avoids DB access in demo", async () => {
     isOwner: false, inviteOnlyMode: false,
   });
   expect(query).not.toHaveBeenCalled();
+});
+
+it("accepts active personal keys in either MCP header", async () => {
+  for (const header of ["authorization", "x-api-key"]) {
+    rows(friend);
+    const response = await mcp(request({
+      [header]: header === "authorization" ? "Bearer fs_live_test" : "fs_live_test",
+      accept: "application/json, text/event-stream", "content-type": "application/json",
+    }, { jsonrpc: "2.0", id: 1, method: "tools/list" }));
+    expect(response.status).toBe(200);
+    expect(verifyApiKey).toHaveBeenCalledWith({ body: { key: "fs_live_test" } });
+  }
 });
 
 it("blocks suspended keys at MCP and Capture, including mixed credentials", async () => {

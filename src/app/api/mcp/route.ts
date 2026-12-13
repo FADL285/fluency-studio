@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { desc, eq } from "drizzle-orm";
+import { and, arrayContains, desc, eq, lte } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import {
   captureAndSchedule,
@@ -9,29 +9,13 @@ import {
   searchStudyNotesForUser,
 } from "@/features/capture/capture-service";
 import { mcpToolSchemas } from "@/features/capture/schemas";
-import { DEMO_USER, verifyApiKeyHeader } from "@/lib/auth/session";
+import { requireMcpAuth } from "@better-auth/mcp";
+import { authOrigin, getAuth } from "@/lib/auth/auth";
+import { activeUser, DEMO_USER, extractApiKeyToken, verifyApiKeyHeader } from "@/lib/auth/session";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
 
 export const runtime = "nodejs";
-
-async function authenticateMcpRequest(
-  request: Request,
-): Promise<{ userId: string } | null> {
-  const apiKeyResult = await verifyApiKeyHeader(request);
-  if (apiKeyResult.valid && apiKeyResult.userId) {
-    return { userId: apiKeyResult.userId };
-  }
-
-  if (!isDatabaseConfigured()) {
-    const hasDemoHeader = Boolean(request.headers.get("x-demo-mcp")?.trim());
-    if (hasDemoHeader) {
-      return { userId: DEMO_USER.id };
-    }
-  }
-
-  return null;
-}
 
 function createFluencyMcpServer(userId: string): McpServer {
   const server = new McpServer({
@@ -322,18 +306,42 @@ function createFluencyMcpServer(userId: string): McpServer {
 }
 
 async function handleMcpRequest(request: Request): Promise<Response> {
-  const auth = await authenticateMcpRequest(request);
-  if (!auth) {
-    return NextResponse.json(
-      {
-        error:
-          "Unauthorized. Supply Authorization: Bearer <API_KEY> or x-api-key.",
-      },
-      { status: 401 },
-    );
+  const live = isDatabaseConfigured();
+  const origin = live ? authOrigin() : new URL(request.url).origin;
+  const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, {
+    status: 401,
+    headers: { "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` },
+  });
+  const token = extractApiKeyToken(request);
+  if (!live || request.headers.has("x-api-key") || (token && !token.includes("."))) {
+    const key = await verifyApiKeyHeader(request);
+    if (key.valid && key.userId) return serve(request, key.userId);
+    if (!live && request.headers.get("x-demo-mcp")?.trim()) return serve(request, DEMO_USER.id);
+    return unauthorized();
   }
+  if (!token && !request.headers.has("authorization")) return unauthorized();
 
-  const server = createFluencyMcpServer(auth.userId);
+  return requireMcpAuth(getAuth(), async (req, { sub, azp, iat }) => {
+    if (!sub || typeof azp !== "string" || typeof iat !== "number" || !await activeUser(sub)) {
+      return unauthorized();
+    }
+    // Offline refresh can omit sid. Require a grant from no later than the JWT's
+    // issuance second (accounting for sub-second truncation in integer `iat`),
+    // so deleting consent also invalidates stateless tokens after restoration.
+    const { oauthConsent } = schema;
+    const [grant] = await getDb().select({ id: oauthConsent.id }).from(oauthConsent)
+      .where(and(
+        eq(oauthConsent.userId, sub),
+        eq(oauthConsent.clientId, azp),
+        arrayContains(oauthConsent.scopes, ["mcp:tools"]),
+        lte(oauthConsent.createdAt, new Date(iat * 1000 + 999)),
+      )).limit(1);
+    return grant ? serve(req, sub) : unauthorized();
+  }, { issuer: origin, resource: `${origin}/api/mcp`, requiredScopes: ["mcp:tools"] })(request);
+}
+
+async function serve(request: Request, userId: string) {
+  const server = createFluencyMcpServer(userId);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

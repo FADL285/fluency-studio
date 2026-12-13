@@ -30,6 +30,14 @@ import { signIn } from "@/lib/auth/client";
 
 import type { authMode } from "@/lib/auth/mode";
 
+function returnPath() {
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (!next?.startsWith("/") || next.startsWith("//") || next.includes("\\")) return "/";
+  const url = new URL(next, window.location.origin);
+  return url.origin === window.location.origin && !url.pathname.startsWith("//")
+    ? url.pathname + url.search : "/";
+}
+
 const emptySubscribe = () => () => {};
 
 export default function LoginClient({
@@ -71,7 +79,6 @@ export default function LoginClient({
       const result = await signIn.email({
         email: trimmedEmail,
         password,
-        callbackURL: "/",
       });
 
       if (result.error) {
@@ -84,7 +91,11 @@ export default function LoginClient({
       }
 
       toast.success("Welcome back to Fluency Studio!");
-      router.push("/");
+      if (result.data?.redirect && result.data.url) {
+        window.location.assign(result.data.url);
+        return;
+      }
+      router.push(returnPath());
       router.refresh();
     } catch {
       const msg =
@@ -102,7 +113,7 @@ export default function LoginClient({
     try {
       const result = await signIn.social({
         provider: "google",
-        callbackURL: "/",
+        callbackURL: returnPath(),
       });
       if (result?.error) {
         const msg =
