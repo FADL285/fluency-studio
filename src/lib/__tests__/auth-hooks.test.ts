@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryAdapter, type MemoryDB } from "better-auth/adapters/memory";
+import { tokenKind } from "@/lib/auth/invitations";
 import { getAuth } from "@/lib/auth/auth";
 
 const records: MemoryDB = {};
@@ -15,6 +16,9 @@ vi.mock("@neondatabase/serverless", () => ({
 
 const owner = "owner@example.com";
 const friend = "friend+1@example.com";
+const ownerToken = "0c".repeat(32);
+const setupId = "random-verification-id";
+const setupIdentifier = "owner-setup:owner@example.com";
 const secret = "a".repeat(64);
 const password = "test-password";
 const signup = (email: string, headers: Record<string, string> = {}) =>
@@ -33,7 +37,7 @@ function expectInviteLookup([sql, params]: unknown[], token?: string) {
 
 describe("Workspace registration", () => {
   beforeEach(() => {
-    query.mockReset();
+    query.mockReset().mockResolvedValue({ rows: [] });
     vi.stubEnv("GOOGLE_CLIENT_ID", "test");
     vi.stubEnv("GOOGLE_CLIENT_SECRET", "test");
     vi.stubEnv("DATABASE_URL", "postgresql://localhost/test");
@@ -47,6 +51,74 @@ describe("Workspace registration", () => {
   afterEach(() => {
     Reflect.deleteProperty(globalThis, "__fluencyStudioAuth");
     vi.unstubAllEnvs();
+  });
+
+  it("distinguishes strict owner and member tokens", () => {
+    expect(tokenKind(ownerToken)).toBe("owner");
+    expect(tokenKind("-_".repeat(16))).toBe("member");
+    for (const malformed of ["", " ", ownerToken.toUpperCase(), ownerToken.slice(1), "x".repeat(33),
+      "x".repeat(31) + "/", "x".repeat(31) + "=", ownerToken + " "]) {
+      expect(tokenKind(malformed)).toBeNull();
+    }
+  });
+
+  it.each(["", " ", "invalid", "a".repeat(32), ownerToken.toUpperCase(), ownerToken])(
+    "never falls back to a valid bootstrap secret when an invite header is supplied (%s)",
+    async (token) => {
+      await expect(signup(owner, { "x-invite-token": token, "x-owner-bootstrap-secret": secret }))
+        .rejects.toMatchObject({ statusCode: 403 });
+      expect(records.user).toHaveLength(0);
+      if (token !== ownerToken) expect(query).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([ownerToken, "x", "x".repeat(33)])("rejects non-member tokens without a lookup (%s)", async (token) => {
+    await expect(signup(friend, { "x-invite-token": token })).rejects.toMatchObject({ statusCode: 403 });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  function mockOwnerSetup() {
+    // Both the endpoint preflight and the create hook check the email and token.
+    for (let i = 0; i < 2; i++) {
+      query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [[setupId]] });
+    }
+  }
+
+  it("claims a valid owner setup link without a bootstrap secret", async () => {
+    vi.stubEnv("OWNER_BOOTSTRAP_SECRET", undefined);
+    mockOwnerSetup();
+    query.mockResolvedValueOnce({ rows: [[setupId]] }).mockResolvedValueOnce({ rows: [["user"]] });
+    const result = await signup(owner.toUpperCase(), { "x-invite-token": ownerToken });
+    expect(result.token).toBeNull();
+    expect(records.user[0].accessStatus).toBe("revoked");
+    const digest = createHash("sha256").update(ownerToken).digest("hex");
+    expect(JSON.stringify(query.mock.calls)).not.toContain(ownerToken);
+    const [lookup, lookupArgs] = query.mock.calls[1];
+    expect(lookup).toContain('"expires_at" > now()');
+    expect(lookupArgs).toEqual([setupIdentifier, digest, 1]);
+    const [claim, params] = query.mock.calls[4];
+    expect(claim).toContain('update "verifications"');
+    expect(claim).toContain('"expires_at" > now()');
+    expect(claim).toContain('exists (select "id" from "accounts"');
+    expect(claim).toContain('exists (select "id" from "users"');
+    expect(params).toEqual(expect.arrayContaining([setupIdentifier, setupId, digest, records.user[0].id]));
+    const [activate, activationArgs] = query.mock.calls[5];
+    expect(activate).toContain('update "users"');
+    expect(activate).toContain('"revoked_at" is null');
+    expect(activationArgs).toEqual(expect.arrayContaining([setupIdentifier, setupId, "claimed:" + records.user[0].id]));
+    const [cleanup, cleanupArgs] = query.mock.calls[6];
+    expect(cleanup).toContain('delete from "verifications"');
+    expect(cleanupArgs).toContain(setupIdentifier);
+  });
+
+  it("fails closed if an owner link expires or gets replaced after validation", async () => {
+    mockOwnerSetup();
+    await expect(signup(owner, { "x-invite-token": ownerToken })).rejects.toMatchObject({ statusCode: 403 });
+    const [cleanup, params] = query.mock.calls.at(-1)!;
+    expect(cleanup).toContain('delete from "users"');
+    expect(cleanup).toContain('"revoked_at" is null');
+    expect(params).toEqual([records.user[0].id, "revoked"]);
+    expect(records.session).toHaveLength(0);
   });
 
   it("denies password bootstrap without the secret", async () => {
@@ -64,6 +136,12 @@ describe("Workspace registration", () => {
   it("allows owner login after removing the bootstrap secret", async () => {
     query.mockResolvedValue({ rows: [] });
     await signup(owner.toUpperCase(), { "x-owner-bootstrap-secret": secret });
+    const [cleanup, params] = query.mock.calls.at(-2)!;
+    const [orphanCleanup] = query.mock.calls.at(-1)!;
+    expect(cleanup).toContain('delete from "verifications"');
+    expect(params).toContain(setupIdentifier);
+    expect(orphanCleanup).toContain('delete from "users"');
+    expect(orphanCleanup).toContain('not exists (select "id" from "accounts"');
     vi.stubEnv("OWNER_BOOTSTRAP_SECRET", undefined);
     query.mockResolvedValue({ rows: [["active"]] });
     const login = await getAuth().api.signInEmail({ body: { email: owner, password } });
@@ -170,10 +248,17 @@ describe("Workspace registration", () => {
       expect(records.session).toHaveLength(0);
     });
 
-  it("allows verified Google owner bootstrap without a secret", async () => {
+  it("allows verified Google owner bootstrap without a secret and cleans up unlinked orphans", async () => {
     vi.stubEnv("OWNER_BOOTSTRAP_SECRET", undefined);
     query.mockResolvedValue({ rows: [["active"]] });
     await googleCallback(owner, true);
+    const [cleanup, params] = query.mock.calls[0];
+    expect(cleanup).toContain('delete from "verifications"');
+    expect(params).toContain(setupIdentifier);
+    const [orphanCleanup, orphanParams] = query.mock.calls[1];
+    expect(orphanCleanup).toContain('delete from "users"');
+    expect(orphanCleanup).toContain('not exists (select "id" from "accounts"');
+    expect(orphanParams).toContain("active");
     expect(records.session).toHaveLength(1);
   });
 

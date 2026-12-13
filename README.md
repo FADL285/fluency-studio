@@ -104,7 +104,7 @@ All supported variables are listed in `.env.example`:
 | `BETTER_AUTH_SECRET` | Required in Live Mode | Random 32+ character secret used by Better Auth to sign sessions. |
 | `BETTER_AUTH_URL` | Required in Live Mode | Base app URL (e.g. `http://localhost:3000` locally or your Vercel URL in production). |
 | `OWNER_EMAIL` | Optional | Restrict new registrations to this address and invited members. |
-| `OWNER_BOOTSTRAP_SECRET` | Initial owner password signup only | Server-only secret. Remove after creating the owner. |
+| `OWNER_BOOTSTRAP_SECRET` | Optional headless/CI fallback | Server-only bootstrap secret. Remove after creating the owner. |
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth client ID for social sign-in. |
 | `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth client secret for social sign-in. |
 | `R2_ACCOUNT_ID` | Optional | Cloudflare R2 account ID for optional media/certificate storage. |
@@ -178,6 +178,21 @@ Export your entire vocabulary and grammar vault from `/settings` or directly via
 
 Leaving `OWNER_EMAIL` blank keeps signup open. Without `DATABASE_URL`, Local Demo Mode ignores both owner variables.
 
+### Choose an owner setup method
+
+Set `OWNER_EMAIL` to an address you control. Existing owners can sign in normally. For a new owner, complete the controlled cutover below and use one of these methods.
+
+1. **Google Sign-In.** Configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and register the app’s `/api/auth/callback/google` URL with Google. Choose **Continue with Google** on `/login` using the verified account matching `OWNER_EMAIL`. No setup link or bootstrap secret is required.
+2. **One-time password setup link.** From a trusted terminal in the app directory, confirm that `DATABASE_URL`, `OWNER_EMAIL` and `BETTER_AUTH_URL` target the intended deployment. Run the following command privately.
+
+   ```bash
+   pnpm owner:link
+   ```
+
+   Open the printed URL yourself. Check the locked owner email, enter your name and choose a password. The link expires after 30 minutes. Generating a replacement invalidates the previous link. Successful setup deletes the verification record. Only a digest of the token is stored. Do not share the URL, capture terminal output in CI logs or log query strings.
+
+**Optional headless/CI fallback.** If needed, generate a secret with `openssl rand -hex 32` and configure `OWNER_BOOTSTRAP_SECRET` on the server. Send it as `x-owner-bootstrap-secret` during owner password registration or use **Owner first-time bootstrap** on `/signup`. Remove the secret and redeploy immediately afterward. Never expose it in a URL or client environment variable.
+
 ### Controlled cutover
 
 - [ ] Before migration, temporarily restrict public traffic to every deployment sharing the production database, including older deployment URLs. Drain in-flight signups. An older instance can still create active accounts without an invitation.
@@ -188,8 +203,8 @@ Leaving `OWNER_EMAIL` blank keeps signup open. Without `DATABASE_URL`, Local Dem
 
 1. Before deploying, verify the intended owner controls any existing account at that email. Existing accounts remain active after the schema update. Review them in Settings and suspend anyone who should lose access.
 2. After review approval, confirm the database target, back up the database, run `pnpm db:push` from the app directory and inspect the schema diff before applying it. Expect two new user columns and the invitations table with its indexes and references. Stop on unexpected destructive changes.
-3. In Vercel Project Settings, open Environment Variables. Set `OWNER_EMAIL` for Production and confirm `BETTER_AUTH_URL` matches the HTTPS app origin. Keep preview databases separate. For a new password owner, generate a private secret with `openssl rand -hex 32` and set `OWNER_BOOTSTRAP_SECRET`. Redeploy.
-4. Existing owners sign in normally. New owners can sign up with verified Google or use **Owner first-time bootstrap** on `/signup` with the configured email and secret. Remove the secret and redeploy immediately after signup. Never put it in a URL, client environment variable or support ticket.
+3. In Vercel Project Settings, open Environment Variables. Set `OWNER_EMAIL` for Production and confirm `BETTER_AUTH_URL` matches the HTTPS app origin. Keep preview databases separate. Redeploy.
+4. Sign in or complete one of the owner setup methods above. Confirm that only the intended owner has access to member management.
 5. Open **Settings → Access & Invitations (Owner)**. Create an invitation and copy the link before leaving the page. Share it privately. Password registration requires the link and matching email. Google registration requires a verified matching address with a pending invitation. Reissuing an invitation invalidates the previous link. Avoid logging query strings for signup and invitation verification.
 6. Test with an invited account. Confirm it cannot see owner controls. Suspension and restoration both delete sessions and personal API keys. After restoration the member must sign in again and create new keys.
 

@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "owner:link": "tsx scripts/create-owner-link.ts"
   },
   "dependencies": {
     "@better-auth/api-key": "^1.7.30",

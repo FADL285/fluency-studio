@@ -42,6 +42,7 @@ const request = (headers: Record<string, string> = {}, body?: unknown, method = 
 beforeEach(() => {
   vi.stubEnv("DATABASE_URL", "postgres://invalid.test/test");
   vi.stubEnv("BETTER_AUTH_URL", origin);
+  vi.stubEnv("GOOGLE_CLIENT_ID", "");
   vi.stubEnv("OWNER_EMAIL", " OWNER@example.org ");
   getSession.mockResolvedValue({ user: { id: "owner", email: owner[2] } });
   verifyApiKey.mockResolvedValue({ valid: true, key: { referenceId: "friend" } });
@@ -124,22 +125,99 @@ it("rejects invalid invite targets and expiry", async () => {
   expect((await create(request({}, { email: friend[2] }))).status).toBe(409);
 });
 
-it("enforces strict expiry, status and hashed lookup, returning one generic failure", async () => {
+const verification = (token?: string) => verify(new Request(
+  origin + "/api/invitations/verify" + (token === undefined ? "" : "?token=" + encodeURIComponent(token)),
+));
+
+it("skips DB queries for absent/malformed tokens and keeps constant failure shape for unknown tokens", async () => {
+  vi.stubEnv("OWNER_BOOTSTRAP_SECRET", "  ");
+  query.mockResolvedValue({ rows: [] });
+  const failure = await (await verification()).json();
+  expect(failure).toEqual({
+    valid: false, inviteOnlyMode: true, isDemoMode: false,
+    googleEnabled: false, ownerBootstrapSecretEnabled: false,
+  });
+  for (const token of ["", " ", "invalid", "x".repeat(500)]) {
+    expect(await (await verification(token)).json()).toEqual(failure);
+  }
+  expect(transaction).not.toHaveBeenCalled();
+  expect(query).not.toHaveBeenCalled();
+
+  for (const token of ["a".repeat(32), "b".repeat(64)]) {
+    expect(await (await verification(token)).json()).toEqual(failure);
+  }
+  expect(transaction).toHaveBeenCalledTimes(2);
+  expect(query).toHaveBeenCalledTimes(6);
+  for (let i = 3; i < 6; i++) expect(query.mock.calls[i][0]).toBe(query.mock.calls[i % 3][0]);
+});
+
+it("keeps member labels private and requires a pending unexpired token digest", async () => {
   const token = "a".repeat(32);
-  const req = new Request(origin + "/api/invitations/verify?token=" + token);
+  rows([friend[2], new Date(), "private label"]);
   rows();
-  const failure = await (await verify(req)).json();
-  expect(failure).toEqual(await (await verify(request())).json());
-  expect(failure).toMatchObject({ valid: false, inviteOnlyMode: true });
+  rows();
+  const payload = await (await verification(token)).json();
   const [sql, params] = query.mock.calls[0];
-  expect(sql).toContain('"expires_at" >');
+  expect(sql).toContain('"expires_at" > now()');
   expect(params).toContain("pending");
   expect(params).toContain(createHash("sha256").update(token).digest("hex"));
-  rows([friend[2], new Date(), "private label"]);
-  const payload = await (await verify(req)).json();
   expect(payload).toMatchObject({ valid: true, email: friend[2] });
   expect(payload).not.toHaveProperty("note");
   expect(sql).not.toContain('"note"');
+});
+
+it("shows a one-time setup link only until an owner exists", async () => {
+  vi.stubEnv("OWNER_BOOTSTRAP_SECRET", "configured");
+  const token = "b".repeat(64);
+  const expires = new Date(Date.now() + 60000);
+  rows();
+  rows([expires]);
+  rows();
+  const res = await verification(token);
+  expect(res.headers.get("cache-control")).toBe("no-store");
+  expect(await res.json()).toMatchObject({
+    valid: true, isOwnerSetup: true, email: owner[2], expiresAt: expires.toISOString(),
+    ownerBootstrapSecretEnabled: true,
+  });
+  const [sql, params] = query.mock.calls[1];
+  expect(sql).toContain('"expires_at" > now()');
+  expect(params).toContain("owner-setup:" + owner[2]);
+  expect(params).toContain(createHash("sha256").update(token).digest("hex"));
+  expect(query.mock.calls[2][0]).toContain('lower(trim("users"."email"))');
+  rows();
+  rows([expires]);
+  rows(["existing"]);
+  query.mockResolvedValue({ rows: [] });
+  expect(await (await verification(token)).json()).toEqual(await (await verification()).json());
+  expect(JSON.stringify(query.mock.calls)).not.toContain(token);
+});
+
+it("reports a temporary verification outage cleanly without exposing database errors", async () => {
+  const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  query.mockRejectedValueOnce(new Error("private details")).mockResolvedValue({ rows: [] });
+  const res = await verification("f".repeat(64));
+  expect(res.status).toBe(503);
+  expect(await res.text()).not.toContain("private details");
+  expect(errSpy).toHaveBeenCalledWith("[invitations/verify] database query failed");
+  errSpy.mockRestore();
+});
+
+it.each([
+  ["", "owner@example.org", "secret", true, false, false],
+  ["postgres://invalid.test/db", " ", "secret", false, false, true],
+  ["postgres://invalid.test/db", owner[2], " ", false, true, false],
+  ["postgres://invalid.test/db", owner[2], "secret", false, true, true],
+] as const)("renders login mode flags on the server (%s, %s, %s)", async (
+  database, email, googleSecret, isDemoMode, inviteOnlyMode, googleEnabled,
+) => {
+  vi.stubEnv("DATABASE_URL", database);
+  vi.stubEnv("OWNER_EMAIL", email);
+  vi.stubEnv("GOOGLE_CLIENT_ID", "configured");
+  vi.stubEnv("GOOGLE_CLIENT_SECRET", googleSecret);
+  const login = await import("@/app/(auth)/login/page");
+  expect(login.dynamic).toBe("force-dynamic");
+  expect(login.default().props).toEqual({ isDemoMode, inviteOnlyMode, googleEnabled });
+  expect(query).not.toHaveBeenCalled();
 });
 
 it("only revokes pending invitations", async () => {
