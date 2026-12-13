@@ -136,9 +136,12 @@ describe("Workspace registration", () => {
   it("allows owner login after removing the bootstrap secret", async () => {
     query.mockResolvedValue({ rows: [] });
     await signup(owner.toUpperCase(), { "x-owner-bootstrap-secret": secret });
-    const [cleanup, params] = query.mock.calls.at(-1)!;
+    const [cleanup, params] = query.mock.calls.at(-2)!;
+    const [orphanCleanup] = query.mock.calls.at(-1)!;
     expect(cleanup).toContain('delete from "verifications"');
     expect(params).toContain(setupIdentifier);
+    expect(orphanCleanup).toContain('delete from "users"');
+    expect(orphanCleanup).toContain('not exists (select "id" from "accounts"');
     vi.stubEnv("OWNER_BOOTSTRAP_SECRET", undefined);
     query.mockResolvedValue({ rows: [["active"]] });
     const login = await getAuth().api.signInEmail({ body: { email: owner, password } });
@@ -245,13 +248,17 @@ describe("Workspace registration", () => {
       expect(records.session).toHaveLength(0);
     });
 
-  it("allows verified Google owner bootstrap without a secret", async () => {
+  it("allows verified Google owner bootstrap without a secret and cleans up unlinked orphans", async () => {
     vi.stubEnv("OWNER_BOOTSTRAP_SECRET", undefined);
     query.mockResolvedValue({ rows: [["active"]] });
     await googleCallback(owner, true);
     const [cleanup, params] = query.mock.calls[0];
     expect(cleanup).toContain('delete from "verifications"');
     expect(params).toContain(setupIdentifier);
+    const [orphanCleanup, orphanParams] = query.mock.calls[1];
+    expect(orphanCleanup).toContain('delete from "users"');
+    expect(orphanCleanup).toContain('not exists (select "id" from "accounts"');
+    expect(orphanParams).toContain("active");
     expect(records.session).toHaveLength(1);
   });
 

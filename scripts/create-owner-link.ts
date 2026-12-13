@@ -24,12 +24,13 @@ async function main() {
   }
 
   const configured = normalizeEmail(process.env.OWNER_EMAIL ?? "");
-  const ownerEmail = normalizeEmail(readFlag("email") ?? configured);
-  if (configured && configured !== ownerEmail) {
-    return fail("--email must match the configured OWNER_EMAIL.");
+  if (!configured || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configured)) {
+    return fail("OWNER_EMAIL is missing or invalid. Set OWNER_EMAIL in .env.local or your environment.");
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {
-    return fail("OWNER_EMAIL is missing or invalid. Set OWNER_EMAIL in .env.local or pass --email=you@domain.com.");
+  const flagEmail = readFlag("email");
+  const ownerEmail = normalizeEmail(flagEmail ?? configured);
+  if (configured !== ownerEmail) {
+    return fail("--email must match the configured OWNER_EMAIL.");
   }
 
   const rawUrl = (readFlag("url") ?? process.env.BETTER_AUTH_URL ?? "http://localhost:3000").trim();
@@ -71,9 +72,19 @@ async function main() {
       .onConflictDoUpdate({ target: verifications.id, set: link }),
   ]);
 
-  if (await ownerExists()) {
+  const [[existingAfter], [stored]] = await db.batch([
+    db.select({ id: users.id }).from(users)
+      .where(eq(sql`lower(trim(${users.email}))`, ownerEmail)).limit(1),
+    db.select({ value: verifications.value }).from(verifications)
+      .where(eq(verifications.id, id)).limit(1),
+  ]);
+  if (existingAfter) {
     await db.delete(verifications).where(and(eq(verifications.id, id), eq(verifications.value, link.value)));
+    console.log(`Owner account already exists. Sign in at ${url.origin}/login`);
     return;
+  }
+  if (stored?.value !== link.value) {
+    return fail("Another owner setup link was issued concurrently. Run the command again if needed.");
   }
 
   const setupUrl = `${url.origin}/signup?invite=${rawToken}`;

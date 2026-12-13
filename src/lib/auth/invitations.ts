@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
-import { and, eq, exists, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, not, sql } from "drizzle-orm";
 import { getDb, schema, isDatabaseConfigured } from "@/lib/db";
 
 export function normalizeEmail(email: string) {
@@ -160,8 +160,17 @@ export const databaseHooks: BetterAuthOptions["databaseHooks"] = {
             ))),
           ));
           if (!setup) {
-            // Google or bootstrap secret registration also retires outstanding links.
-            await clearSetup;
+            // Google or bootstrap secret registration retires outstanding setup links
+            // and removes an unlinked orphan row if account linking failed mid-signup.
+            await db.batch([
+              clearSetup,
+              db.delete(users).where(and(
+                eq(users.id, user.id),
+                eq(users.accessStatus, "active"),
+                isNull(users.revokedAt),
+                not(linked),
+              )),
+            ]);
             return;
           }
           const claimedValue = `claimed:${user.id}`;

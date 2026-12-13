@@ -18,8 +18,9 @@ export async function GET(request: Request) {
   const tokens = new URL(request.url).searchParams.getAll("token");
   const token = tokens.length === 1 ? tokens[0] : "";
   const kind = tokenKind(token);
-  // Keep the same database round trip for absent, malformed and unusable links.
-  const digest = hashInviteToken(kind ? token : "");
+  // Avoid unnecessary database quota on normal /signup visits or malformed tokens.
+  if (!kind) return invalid();
+  const digest = hashInviteToken(token);
   try {
     const db = getDb();
     const { accessInvitations: t, verifications: v, users } = schema;
@@ -46,6 +47,7 @@ export async function GET(request: Request) {
     }
     return invalid();
   } catch {
+    console.error("[invitations/verify] database query failed");
     return Response.json({ error: "Could not verify invitation." }, { status: 503, headers });
   }
 }

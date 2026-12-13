@@ -16,6 +16,8 @@ const originalArgs = process.argv;
 const exitCode = process.exitCode;
 const start = new Date("2026-04-10T01:00:00Z");
 
+let lastInsertedDigest: string | null = null;
+
 beforeEach(() => {
   vi.stubEnv("DATABASE_URL", "postgres://unreachable.invalid/test");
   vi.stubEnv("OWNER_EMAIL", " Owner@Example.org ");
@@ -24,7 +26,17 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(start);
-  query.mockResolvedValue({ rows: [] });
+  lastInsertedDigest = null;
+  query.mockImplementation(async (sql: string, params: unknown[]) => {
+    if (sql.includes('insert into "verifications"')) {
+      lastInsertedDigest = String(params[2] ?? "");
+      return { rows: [] };
+    }
+    if (sql.includes('from "verifications"') && lastInsertedDigest) {
+      return { rows: [[lastInsertedDigest]] };
+    }
+    return { rows: [] };
+  });
 });
 
 afterEach(() => {
@@ -50,7 +62,7 @@ it("stores only the digest for 30 minutes, rotating one owner row and removing l
   const digest = createHash("sha256").update(token!).digest("hex");
   expect(JSON.stringify(query.mock.calls)).not.toContain(token);
   const [, [remove, removed], [insert, values]] = query.mock.calls;
-  expect(transaction).toHaveBeenCalledTimes(1);
+  expect(transaction).toHaveBeenCalledTimes(2);
   expect(remove).toMatch(/delete from "verifications".*"identifier" = .*"id" <>/);
   expect(removed).toContain("owner-setup:owner@example.org");
   expect(insert).toContain('on conflict ("id") do update');
@@ -77,11 +89,30 @@ it.each([
   expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("secret");
 });
 
-it("permits an explicit email and loopback HTTP in development", async () => {
+it("rejects --email when OWNER_EMAIL is unset before DB access", async () => {
   vi.stubEnv("OWNER_EMAIL", "");
+  await run("--email=me@example.org", "--url=https://studio.example.org");
+  expect(process.exitCode).toBe(1);
+  expect(query).not.toHaveBeenCalled();
+});
+
+it("permits loopback HTTP in development when OWNER_EMAIL is configured", async () => {
+  vi.stubEnv("OWNER_EMAIL", "me@example.org");
   vi.stubEnv("NODE_ENV", "development");
   expect(await run("--email=me@example.org", "--url=http://localhost:3000"))
     .toContain("http://localhost:3000/signup?invite=");
+});
+
+it("suppresses printing if a concurrent issuance replaced the verification digest", async () => {
+  query.mockImplementation(async (sql: string) => {
+    if (sql.includes('from "verifications"')) {
+      return { rows: [["replaced-by-concurrent-run"]] };
+    }
+    return { rows: [] };
+  });
+  const output = await run();
+  expect(process.exitCode).toBe(1);
+  expect(output).not.toContain("?invite=");
 });
 
 it("rejects loopback HTTP in production", async () => {

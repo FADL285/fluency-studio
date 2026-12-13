@@ -129,7 +129,7 @@ const verification = (token?: string) => verify(new Request(
   origin + "/api/invitations/verify" + (token === undefined ? "" : "?token=" + encodeURIComponent(token)),
 ));
 
-it("checks both kinds of invitation and owner existence with the same failure shape", async () => {
+it("skips DB queries for absent/malformed tokens and keeps constant failure shape for unknown tokens", async () => {
   vi.stubEnv("OWNER_BOOTSTRAP_SECRET", "  ");
   query.mockResolvedValue({ rows: [] });
   const failure = await (await verification()).json();
@@ -137,12 +137,18 @@ it("checks both kinds of invitation and owner existence with the same failure sh
     valid: false, inviteOnlyMode: true, isDemoMode: false,
     googleEnabled: false, ownerBootstrapSecretEnabled: false,
   });
-  for (const token of ["", " ", "invalid", "x".repeat(500), "a".repeat(32), "b".repeat(64)]) {
+  for (const token of ["", " ", "invalid", "x".repeat(500)]) {
     expect(await (await verification(token)).json()).toEqual(failure);
   }
-  expect(transaction).toHaveBeenCalledTimes(7);
-  expect(query).toHaveBeenCalledTimes(21);
-  for (let i = 3; i < 21; i++) expect(query.mock.calls[i][0]).toBe(query.mock.calls[i % 3][0]);
+  expect(transaction).not.toHaveBeenCalled();
+  expect(query).not.toHaveBeenCalled();
+
+  for (const token of ["a".repeat(32), "b".repeat(64)]) {
+    expect(await (await verification(token)).json()).toEqual(failure);
+  }
+  expect(transaction).toHaveBeenCalledTimes(2);
+  expect(query).toHaveBeenCalledTimes(6);
+  for (let i = 3; i < 6; i++) expect(query.mock.calls[i][0]).toBe(query.mock.calls[i % 3][0]);
 });
 
 it("keeps member labels private and requires a pending unexpired token digest", async () => {
@@ -186,11 +192,14 @@ it("shows a one-time setup link only until an owner exists", async () => {
   expect(JSON.stringify(query.mock.calls)).not.toContain(token);
 });
 
-it("reports a temporary verification outage without exposing database errors", async () => {
+it("reports a temporary verification outage cleanly without exposing database errors", async () => {
+  const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   query.mockRejectedValueOnce(new Error("private details")).mockResolvedValue({ rows: [] });
   const res = await verification("f".repeat(64));
   expect(res.status).toBe(503);
   expect(await res.text()).not.toContain("private details");
+  expect(errSpy).toHaveBeenCalledWith("[invitations/verify] database query failed");
+  errSpy.mockRestore();
 });
 
 it.each([
