@@ -3,7 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { signOut } from "@/lib/auth/client";
+import { ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { CefrLevel } from "@/lib/types/domain";
@@ -12,6 +15,10 @@ export interface TopBarProps {
   overallCefr?: CefrLevel;
   estimatedIeltsBand?: number;
   targetIeltsBand?: number;
+  userName?: string;
+  userEmail?: string;
+  isOwner?: boolean;
+  isLoadingSession?: boolean;
   isDemoMode?: boolean;
   onOpenTutor?: () => void;
 }
@@ -22,9 +29,10 @@ export function TopBar({
   overallCefr = "B2",
   estimatedIeltsBand = 7.0,
   targetIeltsBand = 8.0,
-  isDemoMode = false,
   onOpenTutor,
+  ...account
 }: TopBarProps) {
+  const { isDemoMode } = account;
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = React.useSyncExternalStore(
     emptySubscribe,
@@ -39,12 +47,12 @@ export function TopBar({
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-canvas/88 backdrop-blur-md">
+    <header className="sticky top-0 z-50 border-b border-border bg-canvas/88 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/"
-            className="group flex items-center gap-2.5 rounded-xl py-1 pr-2 text-ink transition-colors hover:text-primary"
+            className="group flex min-w-0 items-center gap-2.5 rounded-xl py-1 pr-2 text-ink transition-colors hover:text-primary"
           >
             <span
               aria-hidden="true"
@@ -72,7 +80,7 @@ export function TopBar({
 
           <Badge
             variant="mono"
-            className="hidden sm:inline-flex border-border bg-surface px-3 py-1 text-[11px] font-medium"
+            className="hidden lg:inline-flex border-border bg-surface px-3 py-1 text-[11px] font-medium"
           >
             {overallCefr} · IELTS {estimatedIeltsBand.toFixed(1)} →{" "}
             {targetIeltsBand.toFixed(1)}
@@ -103,7 +111,7 @@ export function TopBar({
               size="sm"
               onClick={onOpenTutor}
               aria-label="Ask AI Tutor"
-              className="min-h-10 gap-1.5 rounded-xl px-2.5 sm:px-3"
+              className="min-h-11 gap-1.5 rounded-xl px-2.5 sm:px-3"
             >
               <Bot className="size-4 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Ask AI Tutor</span>
@@ -130,15 +138,132 @@ export function TopBar({
             )}
           </Button>
 
-          <Link
-            href="/settings"
-            aria-label="Settings"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
-          >
-            <Settings className="size-5" aria-hidden="true" />
-          </Link>
+          <AccountMenu {...account} />
         </div>
       </div>
     </header>
+  );
+}
+
+const itemClass = "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium hover:bg-surface-muted focus-visible:bg-primary-soft";
+
+function AccountMenu({
+  userName, userEmail, isOwner, isDemoMode, isLoadingSession,
+}: TopBarProps) {
+  const router = useRouter();
+  const [open, setOpen] = React.useState(false);
+  const [pending, setPending] = React.useState(false);
+  const root = React.useRef<HTMLDivElement>(null);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const startLast = React.useRef(false);
+  const menuId = React.useId();
+  const names = userName?.trim().split(/\s+/) ?? [];
+  const initials = names.slice(0, 2).map(name => Array.from(name)[0]).join("").toUpperCase();
+
+  React.useEffect(() => {
+    if (!open) return;
+    const items = root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)');
+    items?.[startLast.current ? items.length - 1 : 0]?.focus();
+    startLast.current = false;
+    function closeOutside(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [open]);
+
+  function handleKey(event: React.KeyboardEvent) {
+    if (event.key === "Escape" && open) {
+      setOpen(false);
+      trigger.current?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    if (!open) {
+      startLast.current = event.key === "ArrowUp" || event.key === "End";
+      setOpen(true);
+      return;
+    }
+    const items = Array.from(root.current!.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'));
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const step = event.key === "ArrowUp" ? -1 : 1;
+    const index = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+      : (current + step + items.length) % items.length;
+    items[index]?.focus();
+  }
+
+  async function handleSignOut() {
+    setPending(true);
+    try {
+      const result = await signOut();
+      if (result.error) throw new Error();
+      setOpen(false);
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      toast.error("Could not sign out. Please try again.");
+      setPending(false);
+    }
+  }
+
+  return (
+    <div
+      ref={root}
+      className="relative"
+      onKeyDown={handleKey}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-label="Account menu"
+        aria-haspopup="menu"
+        aria-controls={menuId}
+        aria-expanded={open}
+        disabled={isLoadingSession}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-11 items-center gap-2 rounded-full px-1 text-sm font-semibold text-ink hover:bg-surface-muted sm:w-40"
+      >
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+          {initials || <User size={18} aria-hidden />}
+        </span>
+        <span className="hidden max-w-[9rem] truncate sm:inline">{names[0] || "Account"}</span>
+        <ChevronDown className="ml-auto size-4 shrink-0 text-ink-muted" aria-hidden />
+      </button>
+      <div
+        hidden={!open}
+        className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-surface p-2 text-ink shadow-lg"
+      >
+        <div className="mb-1 border-b border-border px-3 py-3 wrap-anywhere">
+          <p className="font-display font-semibold">{userName || "Account"}</p>
+          <p className="mb-2 text-sm text-ink-muted">{userEmail}</p>
+          <Badge variant="primary">{isDemoMode ? "Demo Mode" : isOwner ? "Owner" : "Member"}</Badge>
+        </div>
+        <div id={menuId} role="menu" aria-label="Account">
+          <Link
+            role="menuitem"
+            tabIndex={-1}
+            href="/settings"
+            className={itemClass}
+            onClick={() => setOpen(false)}
+          >
+            <Settings size={18} aria-hidden /> Settings &amp; Preferences
+          </Link>
+          {isDemoMode ? (
+            <Link role="menuitem" tabIndex={-1} href="/login" className={itemClass} onClick={() => setOpen(false)}>
+              <LogIn size={18} aria-hidden /> Sign In
+            </Link>
+          ) : (
+            <button type="button" role="menuitem" tabIndex={-1} className={itemClass}
+              disabled={pending} onClick={handleSignOut}>
+              <LogOut size={18} aria-hidden /> {pending ? "Signing out…" : "Sign Out"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

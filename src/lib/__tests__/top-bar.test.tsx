@@ -1,0 +1,24 @@
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import { TopBar } from "@/components/layout/top-bar";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
+vi.mock("@/lib/auth/client", () => ({ signOut: vi.fn() }));
+
+it.each([
+  [false, true, "Owner", "Sign Out"],
+  [false, false, "Member", "Sign Out"],
+  [true, false, "Demo Mode", "Sign In"],
+] as const)("renders account actions for demo=%s owner=%s", (isDemoMode, isOwner, role, action) => {
+  const html = renderToStaticMarkup(
+    <TopBar userName="Mona Ali" userEmail="mona@example.org" isDemoMode={isDemoMode} isOwner={isOwner} />,
+  );
+  expect(html).toContain('aria-haspopup="menu"');
+  expect(html).toContain('aria-expanded="false"');
+  for (const label of ["MA", "Mona Ali", "mona@example.org", role, action]) {
+    expect(html).toContain(label);
+  }
+  expect(html).toContain('href="/settings"');
+  expect(html).not.toContain(isDemoMode ? "Sign Out" : "Sign In");
+});

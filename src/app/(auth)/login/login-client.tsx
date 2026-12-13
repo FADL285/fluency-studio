@@ -33,8 +33,8 @@ import type { authMode } from "@/lib/auth/mode";
 const emptySubscribe = () => () => {};
 
 export default function LoginClient({
-  isDemoMode, inviteOnlyMode, googleEnabled,
-}: ReturnType<typeof authMode>) {
+  isDemoMode, inviteOnlyMode, googleEnabled, nextPath,
+}: ReturnType<typeof authMode> & { nextPath: string }) {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = React.useSyncExternalStore(
@@ -71,7 +71,7 @@ export default function LoginClient({
       const result = await signIn.email({
         email: trimmedEmail,
         password,
-        callbackURL: "/",
+        callbackURL: nextPath,
       });
 
       if (result.error) {
@@ -84,7 +84,7 @@ export default function LoginClient({
       }
 
       toast.success("Welcome back to Fluency Studio!");
-      router.push("/");
+      router.replace(nextPath);
       router.refresh();
     } catch {
       const msg =
@@ -102,7 +102,7 @@ export default function LoginClient({
     try {
       const result = await signIn.social({
         provider: "google",
-        callbackURL: "/",
+        callbackURL: nextPath,
       });
       if (result?.error) {
         const msg =

@@ -134,6 +134,10 @@ export function AppShell({ children }: AppShellProps) {
       </a>
 
       <TopBar
+        userName={profile?.name}
+        userEmail={profile?.email}
+        isOwner={profile?.isOwner}
+        isLoadingSession={isLoadingSession}
         overallCefr={overallCefr}
         estimatedIeltsBand={estimatedIeltsBand}
         targetIeltsBand={targetIeltsBand}
