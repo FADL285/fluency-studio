@@ -63,6 +63,10 @@ const RATING_BUTTONS: Array<{
   },
 ];
 
+export function isSelfFsrsUpdateEvent(event: Event): boolean {
+  return (event as CustomEvent<{ source?: string }>).detail?.source === "fsrs-player";
+}
+
 export interface FsrsPlayerProps {
   onReviewCompleted?: () => void;
 }
@@ -205,7 +209,8 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
     const handleOffline = () => {
       setIsOnline(false);
     };
-    const handleVocabUpdated = () => {
+    const handleVocabUpdated = (event: Event) => {
+      if (isSelfFsrsUpdateEvent(event)) return;
       void loadCards(false);
     };
 
@@ -282,7 +287,9 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
 
       onReviewCompleted?.();
       if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+        window.dispatchEvent(
+          new CustomEvent("fluency:vocab-updated", { detail: { source: "fsrs-player" } }),
+        );
       }
       setSubmitting(false);
     },

@@ -31,13 +31,13 @@ export const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
           checked={checked}
           disabled={disabled}
           onChange={(event) => onCheckedChange(event.target.checked)}
-          className="peer visually-hidden"
+          className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
           {...props}
         />
         <span
           aria-hidden="true"
           className={cn(
-            "relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border-2 transition-colors duration-150",
+            "pointer-events-none relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border-2 transition-colors duration-150",
             "border-border-strong bg-surface-muted",
             "peer-checked:border-primary peer-checked:bg-primary",
             "peer-focus-visible:outline-2 peer-focus-visible:outline-primary peer-focus-visible:outline-offset-2",
