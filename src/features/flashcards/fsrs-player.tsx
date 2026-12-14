@@ -160,7 +160,11 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
             `Synced ${result.syncedCount} review${result.syncedCount === 1 ? "" : "s"}, but ${result.failedCount} could not be resolved and stayed queued.`,
           );
           if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+            window.dispatchEvent(
+              new CustomEvent("fluency:vocab-updated", {
+                detail: { source: "fsrs-player" },
+              }),
+            );
           }
           await loadCards(practiceAllMode);
         } else if (result.syncedCount > 0) {
@@ -168,7 +172,11 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
             `Synced ${result.syncedCount} offline review${result.syncedCount === 1 ? "" : "s"}.`,
           );
           if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+            window.dispatchEvent(
+              new CustomEvent("fluency:vocab-updated", {
+                detail: { source: "fsrs-player" },
+              }),
+            );
           }
           await loadCards(practiceAllMode);
         } else if (!silent && result.failedCount > 0) {
