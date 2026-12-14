@@ -217,7 +217,8 @@ it.each([
   vi.stubEnv("GOOGLE_CLIENT_SECRET", googleSecret);
   const login = await import("@/app/(auth)/login/page");
   expect(login.dynamic).toBe("force-dynamic");
-  expect(login.default().props).toEqual({ isDemoMode, inviteOnlyMode, googleEnabled });
+  getSession.mockResolvedValue(null);
+  expect((await login.default({})).props).toEqual({ nextPath: "/", isDemoMode, inviteOnlyMode, googleEnabled });
   expect(query).not.toHaveBeenCalled();
 });
 
@@ -458,3 +459,56 @@ for (const [method, handler] of Object.entries({
     expect(transaction).not.toHaveBeenCalled();
   });
 }
+
+it("accepts only single internal destinations outside auth routes", async () => {
+  const { resolveSafeNext } = await import("@/lib/auth/mode");
+  for (const path of ["/vault", "/learn/gen-b2-1?tab=quiz", "/login-help"]) {
+    expect(resolveSafeNext(path)).toBe(path);
+  }
+  expect(resolveSafeNext("/capture?title=عربي")).toBe("/capture?title=%D8%B9%D8%B1%D8%A8%D9%8A");
+  for (const path of [
+    undefined, null, "", ["/vault"], "vault", "https://evil.com", "//evil.com",
+    "/\\evil", "/\t/evil", "/login", "/signup", "/login?next=/vault",
+    "/signup?invite=test", "/login/a", "/signup/a", "/login#x", "/a/../signup",
+    "/a/..//evil.com",
+  ]) expect(resolveSafeNext(path)).toBe("/");
+});
+
+it("preserves share target search params across proxy login redirect", async () => {
+  const { NextRequest } = await import("next/server");
+  const { proxy } = await import("@/proxy");
+  const response = proxy(new NextRequest("https://studio.example/capture?title=hello&text=world"));
+  expect(response.headers.get("location")).toBe(
+    "https://studio.example/login?next=%2Fcapture%3Ftitle%3Dhello%26text%3Dworld",
+  );
+});
+
+it.each([undefined, "/vault", "//evil.com"])("redirects active login with next %s", async (next) => {
+  const { default: login } = await import("@/app/(auth)/login/page");
+  rows(owner);
+  await expect(login({ searchParams: Promise.resolve({ next }) })).rejects.toMatchObject({
+    digest: `NEXT_REDIRECT;replace;${next === "/vault" ? next : "/"};307;`,
+  });
+});
+
+it("redirects active signup to home", async () => {
+  const signup = await import("@/app/(auth)/signup/page");
+  expect(signup.dynamic).toBe("force-dynamic");
+  rows(owner);
+  await expect(signup.default()).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/;307;" });
+});
+
+it.each(["demo", "stale", "revoked", "error"])("renders both auth pages for %s", async (mode) => {
+  const { default: login } = await import("@/app/(auth)/login/page");
+  const { default: signup } = await import("@/app/(auth)/signup/page");
+  if (mode === "demo") vi.stubEnv("DATABASE_URL", undefined);
+  if (mode === "stale") getSession.mockResolvedValue(null);
+  if (mode === "error") getSession.mockRejectedValue(new Error("offline"));
+  if (mode === "revoked") {
+    getSession.mockResolvedValue({ user: { id: "friend" } });
+    query.mockResolvedValue({ rows: [revoked] });
+  }
+  expect((await login({ searchParams: Promise.resolve({ next: "/vault" }) })).props.nextPath).toBe("/vault");
+  expect((await signup()).type).toBeDefined();
+  if (mode === "demo") expect(getSession).not.toHaveBeenCalled();
+});

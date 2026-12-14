@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { QuickCaptureSheet } from "@/components/layout/quick-capture-sheet";
@@ -39,25 +40,36 @@ export function useStudioSession(): StudioSessionState {
 
 export interface AppShellProps {
   children: React.ReactNode;
+  initialDemoMode?: boolean;
 }
 
-export function AppShell({ children }: AppShellProps) {
+export function AppShell({ children, initialDemoMode = false }: AppShellProps) {
+  const router = useRouter();
   const [captureOpen, setCaptureOpen] = React.useState(false);
   const [tutorOpen, setTutorOpen] = React.useState(false);
   const [profile, setProfile] = React.useState<UserProfileDto | null>(null);
   const [dailySummary, setDailySummary] =
     React.useState<DailyPlanSummary | null>(null);
-  const [isLoadingSession, setIsLoadingSession] = React.useState(true);
+  const [isLoadingProfile, setIsLoadingProfile] = React.useState(true);
+  const [isLoadingPlan, setIsLoadingPlan] = React.useState(true);
+  const isLoadingSession = isLoadingProfile || isLoadingPlan;
 
   const loadSession = React.useCallback(async (signal?: AbortSignal) => {
-    try {
-      const [profileRes, planRes] = await Promise.allSettled([
-        fetch("/api/profile", { signal }),
-        fetch("/api/daily-plan", { signal }),
-      ]);
+    const profileTimeout = AbortSignal.timeout(15_000);
+    const planTimeout = AbortSignal.timeout(15_000);
+    const profileSignal = signal ? AbortSignal.any([signal, profileTimeout]) : profileTimeout;
+    const planSignal = signal ? AbortSignal.any([signal, planTimeout]) : planTimeout;
 
-      if (profileRes.status === "fulfilled" && profileRes.value.ok) {
-        const raw = (await profileRes.value.json().catch(() => null)) as
+    const loadProfile = fetch("/api/profile", { signal: profileSignal, cache: "no-store" })
+      .then(async (res) => {
+        if (res.status === 401 && !initialDemoMode && typeof window !== "undefined") {
+          setProfile(null);
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+          router.refresh();
+          return;
+        }
+        if (!res.ok) return;
+        const raw = (await res.json().catch(() => null)) as
           | UserProfileDto
           | { profile?: UserProfileDto }
           | null;
@@ -67,10 +79,18 @@ export function AppShell({ children }: AppShellProps) {
             setProfile(resolved);
           }
         }
-      }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!signal?.aborted) {
+          setIsLoadingProfile(false);
+        }
+      });
 
-      if (planRes.status === "fulfilled" && planRes.value.ok) {
-        const raw = (await planRes.value.json().catch(() => null)) as
+    const loadPlan = fetch("/api/daily-plan", { signal: planSignal, cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const raw = (await res.json().catch(() => null)) as
           | DailyPlanSummary
           | { summary?: DailyPlanSummary; isDemoMode?: boolean }
           | null;
@@ -83,30 +103,41 @@ export function AppShell({ children }: AppShellProps) {
             setDailySummary(resolved);
           }
         }
-      }
-    } finally {
-      if (!signal?.aborted) {
-        setIsLoadingSession(false);
-      }
-    }
-  }, []);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!signal?.aborted) {
+          setIsLoadingPlan(false);
+        }
+      });
+
+    await Promise.allSettled([loadProfile, loadPlan]);
+  }, [initialDemoMode, router]);
 
   React.useEffect(() => {
     const controller = new AbortController();
-    loadSession(controller.signal);
+    void loadSession(controller.signal);
 
     const onVocabUpdate = () => {
-      loadSession();
+      void loadSession();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "fluency:auth-event") {
+        setProfile(null);
+        void loadSession();
+      }
     };
     window.addEventListener("fluency:vocab-updated", onVocabUpdate);
+    window.addEventListener("storage", onStorage);
 
     return () => {
       controller.abort();
       window.removeEventListener("fluency:vocab-updated", onVocabUpdate);
+      window.removeEventListener("storage", onStorage);
     };
   }, [loadSession]);
 
-  const isDemoMode = profile?.isDemoMode ?? false;
+  const isDemoMode = profile?.isDemoMode ?? initialDemoMode;
   const overallCefr = dailySummary?.overallCefr ?? "B2";
   const estimatedIeltsBand = dailySummary?.estimatedIeltsBand ?? 7.0;
   const targetIeltsBand = profile?.targetIeltsBand ?? 8.0;
@@ -128,12 +159,16 @@ export function AppShell({ children }: AppShellProps) {
     <StudioSessionContext.Provider value={contextValue}>
       <a
         href="#main-content"
-        className="visually-hidden focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
+        className="visually-hidden focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
       >
         Skip to main content
       </a>
 
       <TopBar
+        userName={profile?.name}
+        userEmail={profile?.email}
+        isOwner={profile?.isOwner}
+        isLoadingSession={isLoadingProfile}
         overallCefr={overallCefr}
         estimatedIeltsBand={estimatedIeltsBand}
         targetIeltsBand={targetIeltsBand}

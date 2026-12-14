@@ -30,19 +30,11 @@ import { signIn } from "@/lib/auth/client";
 
 import type { authMode } from "@/lib/auth/mode";
 
-function returnPath() {
-  const next = new URLSearchParams(window.location.search).get("next");
-  if (!next?.startsWith("/") || next.startsWith("//") || next.includes("\\")) return "/";
-  const url = new URL(next, window.location.origin);
-  return url.origin === window.location.origin && !url.pathname.startsWith("//")
-    ? url.pathname + url.search : "/";
-}
-
 const emptySubscribe = () => () => {};
 
 export default function LoginClient({
-  isDemoMode, inviteOnlyMode, googleEnabled,
-}: ReturnType<typeof authMode>) {
+  isDemoMode, inviteOnlyMode, googleEnabled, nextPath,
+}: ReturnType<typeof authMode> & { nextPath: string }) {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = React.useSyncExternalStore(
@@ -62,13 +54,8 @@ export default function LoginClient({
   const passwordId = React.useId();
   const errorId = React.useId();
 
-  const nextDestination = React.useSyncExternalStore(
-    emptySubscribe,
-    returnPath,
-    () => "/",
-  );
-  const signupHref = nextDestination !== "/"
-    ? `/signup?next=${encodeURIComponent(nextDestination)}`
+  const signupHref = nextPath !== "/"
+    ? `/signup?next=${encodeURIComponent(nextPath)}`
     : "/signup";
 
   const isDark = mounted && resolvedTheme === "dark";
@@ -104,7 +91,7 @@ export default function LoginClient({
         window.location.assign(result.data.url);
         return;
       }
-      router.push(returnPath());
+      router.replace(nextPath);
       router.refresh();
     } catch {
       const msg =
@@ -122,7 +109,7 @@ export default function LoginClient({
     try {
       const result = await signIn.social({
         provider: "google",
-        callbackURL: returnPath(),
+        callbackURL: nextPath,
       });
       if (result?.error) {
         const msg =

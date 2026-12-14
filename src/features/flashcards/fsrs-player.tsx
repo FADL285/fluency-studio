@@ -63,6 +63,10 @@ const RATING_BUTTONS: Array<{
   },
 ];
 
+export function isSelfFsrsUpdateEvent(event: Event): boolean {
+  return (event as CustomEvent<{ source?: string }>).detail?.source === "fsrs-player";
+}
+
 export interface FsrsPlayerProps {
   onReviewCompleted?: () => void;
 }
@@ -156,7 +160,11 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
             `Synced ${result.syncedCount} review${result.syncedCount === 1 ? "" : "s"}, but ${result.failedCount} could not be resolved and stayed queued.`,
           );
           if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+            window.dispatchEvent(
+              new CustomEvent("fluency:vocab-updated", {
+                detail: { source: "fsrs-player" },
+              }),
+            );
           }
           await loadCards(practiceAllMode);
         } else if (result.syncedCount > 0) {
@@ -164,7 +172,11 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
             `Synced ${result.syncedCount} offline review${result.syncedCount === 1 ? "" : "s"}.`,
           );
           if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+            window.dispatchEvent(
+              new CustomEvent("fluency:vocab-updated", {
+                detail: { source: "fsrs-player" },
+              }),
+            );
           }
           await loadCards(practiceAllMode);
         } else if (!silent && result.failedCount > 0) {
@@ -205,7 +217,8 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
     const handleOffline = () => {
       setIsOnline(false);
     };
-    const handleVocabUpdated = () => {
+    const handleVocabUpdated = (event: Event) => {
+      if (isSelfFsrsUpdateEvent(event)) return;
       void loadCards(false);
     };
 
@@ -282,7 +295,9 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
 
       onReviewCompleted?.();
       if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+        window.dispatchEvent(
+          new CustomEvent("fluency:vocab-updated", { detail: { source: "fsrs-player" } }),
+        );
       }
       setSubmitting(false);
     },
