@@ -61,6 +61,7 @@ export default function SettingsPage() {
   const [isDemoMode, setIsDemoMode] = React.useState(false);
 
   const [apiKeys, setApiKeys] = React.useState<ApiKeySummary[]>([]);
+  const [canonicalOrigin, setCanonicalOrigin] = React.useState<string | null>(null);
   const [newKeyName, setNewKeyName] = React.useState("MCP connector");
   const [creatingKey, setCreatingKey] = React.useState(false);
   const [freshKey, setFreshKey] = React.useState<ApiKeySummary | null>(null);
@@ -86,12 +87,14 @@ export default function SettingsPage() {
           throw new Error("Failed to load profile");
         }
         return (await response.json()) as {
+          canonicalOrigin?: string | null;
           profile: UserProfileDto;
           apiKeys: ApiKeySummary[];
         };
       })
       .then((data) => {
         if (controller.signal.aborted) return;
+        setCanonicalOrigin(data.canonicalOrigin ?? null);
         setIsOwner(data.profile.isOwner === true);
         setPreferredAccent(data.profile.preferredAccent);
         setIeltsTrack(data.profile.ieltsTrack);
@@ -212,8 +215,8 @@ export default function SettingsPage() {
     );
   }
 
-  const mcpEndpoint = `${origin}/api/mcp`;
-  const captureEndpoint = `${origin}/api/capture`;
+  const mcpEndpoint = `${canonicalOrigin || origin}/api/mcp`;
+  const captureEndpoint = `${canonicalOrigin || origin}/api/capture`;
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">

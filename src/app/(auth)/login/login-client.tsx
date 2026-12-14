@@ -62,6 +62,15 @@ export default function LoginClient({
   const passwordId = React.useId();
   const errorId = React.useId();
 
+  const nextDestination = React.useSyncExternalStore(
+    emptySubscribe,
+    returnPath,
+    () => "/",
+  );
+  const signupHref = nextDestination !== "/"
+    ? `/signup?next=${encodeURIComponent(nextDestination)}`
+    : "/signup";
+
   const isDark = mounted && resolvedTheme === "dark";
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -348,7 +357,7 @@ export default function LoginClient({
               <p className="text-center text-sm text-ink-muted">
                 New to Fluency Studio?{" "}
                 <Link
-                  href="/signup"
+                  href={signupHref}
                   className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
                 >
                   Create an account

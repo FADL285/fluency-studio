@@ -5,7 +5,7 @@ import { mcp } from "@better-auth/mcp";
 import { jwt } from "better-auth/plugins";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 import {
@@ -18,7 +18,21 @@ import {
 export const oauthScopes = ["openid", "profile", "email", "offline_access", "mcp:tools"];
 
 export function authOrigin() {
-  const baseURL = process.env.BETTER_AUTH_URL?.trim() || "http://localhost:3000";
+  const raw = process.env.BETTER_AUTH_URL?.trim();
+  if (process.env.NODE_ENV === "production") {
+    if (!raw) {
+      throw new Error("BETTER_AUTH_URL is required in production");
+    }
+    const url = new URL(raw);
+    if (url.protocol !== "https:") {
+      throw new Error("BETTER_AUTH_URL must use HTTPS in production");
+    }
+    if (url.username || url.password || url.search || url.hash || url.pathname.replace(/\/+$/, "")) {
+      throw new Error("BETTER_AUTH_URL must be an origin without credentials, path, query or fragment");
+    }
+    return url.origin;
+  }
+  const baseURL = raw || "http://localhost:3000";
   const url = new URL(baseURL);
   if (url.username || url.password || url.search || url.hash || url.pathname.replace(/\/+$/, "")) {
     throw new Error("BETTER_AUTH_URL must be an origin without credentials, path, query or fragment");
@@ -57,7 +71,28 @@ function createAuthInstance() {
         if (ctx.path === "/sign-up/email" && isInviteOnlyMode() && typeof ctx.body?.email === "string") {
           await authorizeRegistration(normalizeEmail(ctx.body.email), false, ctx.headers);
         }
+        if (ctx.path === "/oauth2/consent") {
+          const session = await getSessionFromCtx(ctx).catch(() => null);
+          if (session?.user?.id) {
+            const record = await ctx.context.adapter.findOne<{ accessStatus?: string }>({
+              model: "user",
+              where: [{ field: "id", value: session.user.id }],
+            });
+            if (record?.accessStatus !== "active") {
+              throw new APIError("FORBIDDEN", {
+                code: "ACCESS_SUSPENDED",
+                message: "Your access to this workspace has been suspended.",
+              });
+            }
+          }
+        }
       }),
+    },
+    rateLimit: {
+      enabled: true,
+      customRules: {
+        "/oauth2/register": { window: 60, max: 10 },
+      },
     },
     emailAndPassword: {
       autoSignIn: !isInviteOnlyMode(),

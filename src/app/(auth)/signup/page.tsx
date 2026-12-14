@@ -45,12 +45,26 @@ type Access = {
   isDemoMode: boolean;
 } & ({ valid: true; email: string; expiresAt: string; isOwnerSetup?: boolean } | { valid: false });
 
-function SignupAccess() {
-  const token = useSearchParams().get("invite");
-  return <SignupForm key={token} token={token} />;
+function resolveNextPath(next: string | null): string {
+  if (!next?.startsWith("/") || next.startsWith("//") || next.includes("\\") || /[\r\n\t]/.test(next)) {
+    return "/";
+  }
+  const url = new URL(next, "https://studio.invalid");
+  const authPath = /^\/(login|signup)(?:[/?#]|$)/i;
+  if (url.pathname.startsWith("//") || authPath.test(next) || authPath.test(url.pathname)) {
+    return "/";
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
-function SignupForm({ token }: { token: string | null }) {
+function SignupAccess() {
+  const params = useSearchParams();
+  const token = params.get("invite");
+  const nextPath = resolveNextPath(params.get("next"));
+  return <SignupForm key={token} token={token} nextPath={nextPath} />;
+}
+
+function SignupForm({ token, nextPath }: { token: string | null; nextPath: string }) {
   const router = useRouter();
   const [access, setAccess] = React.useState<Access | null>(null);
   const [failed, setFailed] = React.useState(false);
@@ -131,7 +145,7 @@ function SignupForm({ token }: { token: string | null }) {
         name: trimmedName,
         email: trimmedEmail,
         password,
-        callbackURL: "/",
+        callbackURL: nextPath,
       }, { headers, signal: AbortSignal.timeout(15_000) });
 
       if (result.error) {
@@ -155,7 +169,7 @@ function SignupForm({ token }: { token: string | null }) {
       }
 
       toast.success("Account created — welcome to Fluency Studio!");
-      router.replace("/");
+      router.replace(nextPath);
       router.refresh();
     } catch {
       const msg =
@@ -173,7 +187,7 @@ function SignupForm({ token }: { token: string | null }) {
     try {
       const result = await signIn.social({
         provider: "google",
-        callbackURL: "/",
+        callbackURL: nextPath,
       }, { signal: AbortSignal.timeout(15_000) });
       if (result?.error) {
         const msg =
@@ -503,7 +517,7 @@ function SignupForm({ token }: { token: string | null }) {
               <p className="text-center text-sm text-ink-muted">
                 Already have an account?{" "}
                 <Link
-                  href="/login"
+                  href={nextPath !== "/" ? `/login?next=${encodeURIComponent(nextPath)}` : "/login"}
                   className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
                 >
                   Sign in

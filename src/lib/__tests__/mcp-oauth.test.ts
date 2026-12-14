@@ -101,9 +101,12 @@ it("checks local signatures, resource, issuer, scope, active status and consent 
   query.mockResolvedValueOnce(active).mockResolvedValueOnce({rows:[["grant"]]});
   expect((await list(headers)).status).toBe(200);
   expect(query.mock.calls[1][0]).toContain('"oauth_consent"."created_at" <=');
+  expect(query.mock.calls[1][0]).toContain('"oauth_consent"."scopes" @>');
   expect(query.mock.calls[1][1]).toEqual(
     expect.arrayContaining(["member", "app", new Date(nowSec * 1000 + 999).toISOString()]),
   );
+  const queryTextAndParams = JSON.stringify(query.mock.calls[1]);
+  expect(queryTextAndParams).toContain("mcp:tools");
   query.mockResolvedValueOnce({rows:[["member","Test","member@example.org","revoked"]]});
   expect((await list(headers)).status).toBe(401);
   query.mockResolvedValueOnce(active).mockResolvedValueOnce({rows:[]});
@@ -131,6 +134,7 @@ it("registers a public client and exchanges an approved PKCE code for usable MCP
   query.mockResolvedValue({ rows: [["active"]] });
   const { headers } = await auth.api.signUpEmail({ returnHeaders: true,
     body: { name: "Tester", email: "test@example.org", password: "isolated-test-password" } });
+  (records.user[0] as { accessStatus?: string }).accessStatus = "active";
   const cookie = headers.get("set-cookie")!.split(";")[0];
   const code_verifier = "test-verifier".repeat(5);
   const resource = origin + "/api/mcp";
@@ -163,6 +167,11 @@ it("registers a public client and exchanges an approved PKCE code for usable MCP
   const decision = await auth.api.oauth2Consent({
     headers: new Headers({cookie}), body: { accept: true, oauth_query: consent.search.slice(1) },
   });
+  (records.user[0] as { accessStatus?: string }).accessStatus = "revoked";
+  await expect(auth.api.oauth2Consent({
+    headers: new Headers({ cookie }), body: { accept: true, oauth_query: consent.search.slice(1) },
+  })).rejects.toMatchObject({ status: "FORBIDDEN" });
+  (records.user[0] as { accessStatus?: string }).accessStatus = "active";
   const code = new URL(decision.url!).searchParams.get("code")!;
   expect(code).toBeTruthy();
   const exchange = await auth.handler(new Request(endpoint + "token", {
@@ -174,4 +183,15 @@ it("registers a public client and exchanges an approved PKCE code for usable MCP
   query.mockResolvedValueOnce({rows:[["member","Test","member@example.org","active"]]})
     .mockResolvedValueOnce({rows:[["grant"]]});
   expect((await list({ authorization: "Bearer " + tokens.access_token })).status).toBe(200);
+});
+
+it("fails closed in production when BETTER_AUTH_URL is missing or uses HTTP", async () => {
+  const { authOrigin } = await import("@/lib/auth/auth");
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("BETTER_AUTH_URL", "");
+  expect(() => authOrigin()).toThrow(/BETTER_AUTH_URL is required/i);
+  vi.stubEnv("BETTER_AUTH_URL", "http://studio.example");
+  expect(() => authOrigin()).toThrow(/HTTPS/i);
+  vi.stubEnv("BETTER_AUTH_URL", "https://studio.example/");
+  expect(authOrigin()).toBe("https://studio.example");
 });

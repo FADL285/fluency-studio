@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cefrLevelSchema } from "@/features/capture/schemas";
-import { getAuth } from "@/lib/auth/auth";
+import { authOrigin, getAuth } from "@/lib/auth/auth";
 import {
   activeUser,
   extractApiKeyToken,
@@ -112,6 +112,7 @@ export async function GET(request: Request) {
     const store = getDemoStore();
     return NextResponse.json(
       {
+        canonicalOrigin: null,
         profile: store.profile,
         apiKeys: store.apiKeys.map((k) => ({
           id: k.id,
@@ -143,6 +144,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json(
     {
+      canonicalOrigin: authOrigin(),
       profile,
       apiKeys: keyRows.map((row) => ({
         id: row.id,

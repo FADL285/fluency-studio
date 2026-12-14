@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArText, EnText } from "@/components/layout/bidi-text";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getAuth } from "@/lib/auth/auth";
@@ -54,16 +55,19 @@ export default async function ConsentPage({ searchParams }: {
       <Card className="space-y-5 p-6 text-ink [overflow-wrap:anywhere]">
         <EnText as="p" className="text-sm font-semibold text-primary">Fluency Studio · OAuth 2.1</EnText>
         {details && user ? <>
-          <h1 className="font-display text-2xl font-bold"><EnText>Connect <bdi>{details.name}</bdi>?</EnText></h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-2xl font-bold"><EnText>Connect <bdi>{details.name}</bdi>?</EnText></h1>
+            <Badge variant="accent">Unverified app name</Badge>
+          </div>
+          <EnText as="p" className="text-sm text-ink-muted">The app name above is self-reported by the client. Verify you trust the callback domain <bdi className="font-mono font-semibold text-ink">{details.destination}</bdi> before approving.</EnText>
           <EnText as="p" className="text-sm text-ink-muted">Client ID · {details.client_id}</EnText>
-          <EnText as="p">Returns to <bdi>{details.destination}</bdi></EnText>
           <EnText as="p">Signed in as <bdi>{user.name}</bdi> ({user.email})</EnText>
           <ul className="space-y-3 rounded-xl bg-surface-muted p-4">
             {details.scopes.map(scope => <EnText as="li" key={scope}>
               <code className="block text-sm text-primary">{scope}</code>{permissions[scope]}
             </EnText>)}
           </ul>
-          <ArText as="p">لو وافقت، التطبيق هياخد الصلاحيات اللي فوق على حسابك ده. لو مش واثق فيه، ارفض الطلب.</ArText>
+          <ArText as="p">اسم التطبيق ده مكتوب من التطبيق نفسه ومش موثق. تأكد الأول إنك واثق في الدومين ده قبل ما توافق على الصلاحيات.</ArText>
           <ConsentClient query={query.toString()} />
         </> : <>
           <h1 className="font-display text-2xl font-bold"><EnText>{live ? "Cannot verify this request" : "OAuth requires Live Mode"}</EnText></h1>

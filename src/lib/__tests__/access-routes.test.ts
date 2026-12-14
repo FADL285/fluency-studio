@@ -278,12 +278,14 @@ it("disables owner privileges and avoids DB access in demo", async () => {
 
 it("accepts active personal keys in either MCP header", async () => {
   for (const header of ["authorization", "x-api-key"]) {
+    verifyApiKey.mockClear();
     rows(friend);
     const response = await mcp(request({
       [header]: header === "authorization" ? "Bearer fs_live_test" : "fs_live_test",
       accept: "application/json, text/event-stream", "content-type": "application/json",
     }, { jsonrpc: "2.0", id: 1, method: "tools/list" }));
     expect(response.status).toBe(200);
+    expect(verifyApiKey).toHaveBeenCalledTimes(1);
     expect(verifyApiKey).toHaveBeenCalledWith({ body: { key: "fs_live_test" } });
   }
 });
