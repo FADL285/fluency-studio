@@ -11,7 +11,7 @@ export default async function SignupPage({
   searchParams,
 }: {
   searchParams?: Promise<{ next?: string | string[] }>;
-}) {
+} = {}) {
   const nextPath = resolveSafeNext((await searchParams)?.next);
   if (isDatabaseConfigured() && await getCurrentUser()) redirect(nextPath);
   return <SignupClient nextPath={nextPath} />;
