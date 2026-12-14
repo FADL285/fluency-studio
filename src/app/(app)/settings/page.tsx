@@ -2,8 +2,6 @@
 
 import * as React from "react";
 import {
-  Check,
-  Copy,
   Download,
   FileJson,
   FileSpreadsheet,
@@ -34,6 +32,7 @@ import type {
   IeltsTrack,
   UserProfileDto,
 } from "@/lib/types/domain";
+import { CopyableBlock, McpConnectorsHub } from "@/features/settings/mcp-connectors-hub";
 import { cn } from "@/lib/utils";
 
 interface ApiKeySummary {
@@ -43,61 +42,6 @@ interface ApiKeySummary {
   enabled: boolean;
   createdAt: string;
   key?: string;
-}
-
-function CopyableBlock({
-  label,
-  value,
-  copyLabel = "Copy",
-}: {
-  label: string;
-  value: string;
-  copyLabel?: string;
-}) {
-  const [copied, setCopied] = React.useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      toast.success(`Copied ${label}`);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      toast.error("Could not copy to clipboard.");
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-        {label}
-      </span>
-      <div className="flex items-center gap-2 rounded-xl border border-border bg-surface-muted/60 px-3 py-2">
-        <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink">
-          {value}
-        </code>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void handleCopy()}
-          className="min-h-11 shrink-0 gap-1"
-        >
-          {copied ? (
-            <>
-              <Check className="size-3.5 text-success" aria-hidden="true" />
-              Copied
-            </>
-          ) : (
-            <>
-              <Copy className="size-3.5" aria-hidden="true" />
-              {copyLabel}
-            </>
-          )}
-        </Button>
-      </div>
-    </div>
-  );
 }
 
 export default function SettingsPage() {
@@ -117,11 +61,11 @@ export default function SettingsPage() {
   const [isDemoMode, setIsDemoMode] = React.useState(false);
 
   const [apiKeys, setApiKeys] = React.useState<ApiKeySummary[]>([]);
-  const [newKeyName, setNewKeyName] = React.useState("Gemini App MCP");
+  const [canonicalOrigin, setCanonicalOrigin] = React.useState<string | null>(null);
+  const [newKeyName, setNewKeyName] = React.useState("MCP connector");
   const [creatingKey, setCreatingKey] = React.useState(false);
-  const [newlyCreatedToken, setNewlyCreatedToken] = React.useState<string | null>(
-    null,
-  );
+  const [freshKey, setFreshKey] = React.useState<ApiKeySummary | null>(null);
+  const newlyCreatedToken = freshKey?.key;
 
   const origin = React.useSyncExternalStore(
     () => () => {},
@@ -143,12 +87,14 @@ export default function SettingsPage() {
           throw new Error("Failed to load profile");
         }
         return (await response.json()) as {
+          canonicalOrigin?: string | null;
           profile: UserProfileDto;
           apiKeys: ApiKeySummary[];
         };
       })
       .then((data) => {
         if (controller.signal.aborted) return;
+        setCanonicalOrigin(data.canonicalOrigin ?? null);
         setIsOwner(data.profile.isOwner === true);
         setPreferredAccent(data.profile.preferredAccent);
         setIeltsTrack(data.profile.ieltsTrack);
@@ -204,7 +150,7 @@ export default function SettingsPage() {
     event: React.FormEvent<HTMLFormElement>,
   ) => {
     event.preventDefault();
-    const trimmed = newKeyName.trim() || "Gemini App MCP";
+    const trimmed = newKeyName.trim() || "MCP connector";
     setCreatingKey(true);
     try {
       const response = await fetch("/api/profile", {
@@ -224,9 +170,9 @@ export default function SettingsPage() {
 
       const data = (await response.json()) as { apiKey: ApiKeySummary };
       if (data.apiKey.key) {
-        setNewlyCreatedToken(data.apiKey.key);
+        setFreshKey(data.apiKey);
       }
-      setApiKeys((prev) => [data.apiKey, ...prev]);
+      setApiKeys((prev) => [{ ...data.apiKey, key: undefined }, ...prev]);
       toast.success("Personal API key created — copy it now!");
     } catch {
       toast.error("Could not confirm key creation. Refresh and check your keys before trying again.");
@@ -248,6 +194,7 @@ export default function SettingsPage() {
         return;
       }
       setApiKeys((prev) => prev.filter((k) => k.id !== id));
+      setFreshKey((key) => key?.id === id ? null : key);
       toast.success("API key revoked.");
     } catch {
       toast.error("Network error while revoking API key.");
@@ -268,8 +215,8 @@ export default function SettingsPage() {
     );
   }
 
-  const mcpEndpoint = `${origin}/api/mcp`;
-  const captureEndpoint = `${origin}/api/capture`;
+  const mcpEndpoint = `${canonicalOrigin || origin}/api/mcp`;
+  const captureEndpoint = `${canonicalOrigin || origin}/api/capture`;
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
@@ -279,11 +226,10 @@ export default function SettingsPage() {
           {isDemoMode ? <Badge variant="accent">Local Demo Mode</Badge> : null}
         </div>
         <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
-          Settings, Gemini MCP &amp; Exports
+          Settings, AI connectors &amp; Exports
         </h1>
         <p className="text-sm text-ink-muted leading-relaxed">
-          Configure your accent &amp; IELTS goals, connect the official Gemini
-          App Remote MCP server, and export your entire vault at any time.
+          Configure your accent &amp; IELTS goals, connect your AI apps, and export your entire vault at any time.
         </p>
       </header>
 
@@ -433,17 +379,16 @@ export default function SettingsPage() {
             <Badge variant="mono">Streamable HTTP</Badge>
           </div>
           <CardTitle className="pt-1">
-            Personal API Keys &amp; Gemini App Connection
+            Personal API Keys &amp; AI Connectors
           </CardTitle>
           <CardDescription>
-            Connect Fluency Studio directly to the Gemini App so Gemini can save
+            Connect an AI app to save
             words, log grammar mistakes, search your notes, and inspect your
             weaknesses automatically.
           </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-6">
-          <CopyableBlock label="Remote MCP Endpoint URL" value={mcpEndpoint} />
 
           {isDemoMode ? (
             <div className="rounded-2xl border border-accent/30 bg-accent-soft/50 p-4 space-y-2">
@@ -522,7 +467,7 @@ export default function SettingsPage() {
                       variant="ghost"
                       size="sm"
                       onClick={() => void handleRevokeKey(k.id)}
-                      className="text-danger hover:bg-danger-soft hover:text-danger"
+                      className="min-h-11 text-danger hover:bg-danger-soft hover:text-danger"
                     >
                       <Trash2 className="size-3.5" aria-hidden="true" />
                       Revoke
@@ -533,52 +478,11 @@ export default function SettingsPage() {
             </div>
           ) : null}
 
-          {/* Gemini App Setup Guide */}
-          <div className="rounded-2xl border border-border bg-canvas p-4 sm:p-5 space-y-4">
-            <div className="space-y-1">
-              <h3 className="font-display text-base font-semibold text-ink">
-                Connect to Official Gemini App (Custom Apps / MCP)
-              </h3>
-              <ArText as="p" className="text-xs text-ink-muted">
-                وصّل تطبيق Gemini مباشرة بحسابك عشان أي كلمة أو غلطة تسأل عنها تتخزن أوتوماتيك في الفلاش كاردز.
-              </ArText>
-            </div>
-
-            <ol className="list-decimal space-y-2 pl-5 text-sm text-ink leading-relaxed">
-              <li>
-                Open{" "}
-                <EnText className="font-semibold">
-                  Gemini App → Settings → Connected Apps → Custom Apps
-                </EnText>{" "}
-                (or test directly in{" "}
-                <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">
-                  gemini.google.com/devmode
-                </code>
-                ).
-              </li>
-              <li>
-                Add a new Remote MCP server using endpoint{" "}
-                <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">
-                  {mcpEndpoint}
-                </code>
-                .
-              </li>
-              <li>
-                Under Authentication / Headers, pass{" "}
-                <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">
-                  Authorization: Bearer &lt;YOUR_API_KEY&gt;
-                </code>{" "}
-                (or <code className="font-mono text-xs">x-api-key</code>).
-              </li>
-              <li>
-                Available MCP tools:{" "}
-                <code className="font-mono text-xs">save_vocabulary_item</code>,{" "}
-                <code className="font-mono text-xs">log_grammar_mistake</code>,{" "}
-                <code className="font-mono text-xs">search_study_notes</code>,{" "}
-                <code className="font-mono text-xs">get_weaknesses</code>.
-              </li>
-            </ol>
-          </div>
+          <McpConnectorsHub
+            mcpEndpoint={mcpEndpoint}
+            apiKeyForSnippets={newlyCreatedToken ?? (isDemoMode ? "fs_demo_local_key_2026" : null)}
+            isDemoMode={isDemoMode}
+          />
 
           {/* Android PWA Share Sheet & HTTP Shortcuts Guide */}
           <div className="rounded-2xl border border-border bg-canvas p-4 sm:p-5 space-y-3">

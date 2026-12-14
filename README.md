@@ -19,7 +19,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | `/vault` | **FSRS Flashcards & Grammar Vault** | `ts-fsrs@6` spaced repetition review player with IndexedDB (`idb`) offline sync queue, lemma-deduplicated Vocab Vault with Struggle Signal priority boosting, and example-rich Grammar Notes with audio, YouTube embeds, and mini-quizzes. |
 | `/ielts` | **IELTS Suite, Placement & EF SET** | Adaptive Placement Test, EF SET-style 15m Quick Check & 50m Full Mock (`0–100` → CEFR → IELTS mapping), external URL/certificate OCR importer, and 4-skill IELTS prep (Writing Task 1/2 with 0.5-rounded 4-criteria grading, Speaking Mock Parts 1–3, Reading & Listening drills). |
 | `/capture` | **Quick Capture & PWA Share Target** | Receives shared text/URLs from the installed PWA Share Sheet (`manifest.ts` `share_target`) or manual input, structures items, deduplicates by lemma, and schedules FSRS review. |
-| `/settings` | **Preferences, API Keys, MCP & Export** | Accent (`US`/`UK`), IELTS track (`general`/`academic`), daily minutes goal, personal API key management, Gemini App Custom Apps MCP setup guide, and 1-click vault export. |
+| `/settings` | **Preferences, API Keys, MCP & Export** | Accent (`US`/`UK`), IELTS track (`general`/`academic`), daily minutes goal, personal API key management, AI connector hub, and 1-click vault export. |
 | Global Header | **Personal RAG AI Tutor & `<InteractiveText>`** | Persistent RAG Tutor drawer (`POST /api/assistant`) grounded in `pgvector` embeddings + live user stats, plus tap-any-word / highlight-to-Ask-AI across English reading surfaces. |
 
 ---
@@ -155,14 +155,45 @@ curl -X POST http://localhost:3000/api/capture \
 
 ### Official Remote MCP Server (`/api/mcp`)
 
-Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 4 tools:
+Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 4 tools:
 
 - `save_vocabulary_item`
 - `log_grammar_mistake`
 - `search_study_notes`
 - `get_weaknesses`
 
-To connect from **Gemini App** (on supported personal accounts) or any MCP client, deploy behind HTTPS, open **Settings → Connected Apps → Custom Apps** (or `gemini.google.com/devmode`), and point it to `https://<your-domain>/api/mcp` with your personal API key.
+#### Enable OAuth 2.1
+
+Set `BETTER_AUTH_URL` to the canonical HTTPS origin (for example `https://fluency-studio.fadl.info`), configure `BETTER_AUTH_SECRET` and `DATABASE_URL`, then **run `pnpm db:push` against the intended Neon database before starting the upgraded app**. Review the diff first. The new tables are `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_client_assertion`, `oauth_access_token`, `oauth_refresh_token` and `oauth_consent`. The provider seeds the MCP resource on startup.
+
+- RFC 9728 discovery uses `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/api/mcp`. An unauthenticated request to `/api/mcp` advertises discovery in `WWW-Authenticate`.
+- RFC 8414 and OpenID discovery use `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration`.
+- Request the full HTTPS MCP URL as the resource and `mcp:tools` as the tool scope. Dynamic registration and Client ID Metadata Documents are supported. OAuth clients use authorization code with PKCE (S256). Sign in and review the client, account and permissions at `/consent`. Suspending or restoring a member clears their sessions, personal keys, OAuth tokens and consent.
+- Local Demo Mode provides sample discovery responses only. Use `x-demo-mcp: 1`, `demo-api-key` or `fs_demo_local_key_2026` locally. Never expose demo mode publicly.
+
+#### Connect a web AI app
+
+Copy the endpoint from **Settings → Web AI Apps** and paste it into the connector form. Choose OAuth and sign in without adding a manual Bearer header. Availability depends on account and workspace policy.
+
+- [Gemini Web App](https://gemini.google.com/devmode) — on desktop, open Settings → Connected Apps → Custom apps → Add a custom app. The connection syncs to mobile.
+- [Claude.ai](https://claude.ai/settings/connectors) — select Add custom connector, then Connect.
+- [ChatGPT](https://chatgpt.com/#settings/Connectors) — enable Developer mode under Apps → Advanced settings, then create an app or connector.
+- [Grok](https://grok.com/connectors) — use Custom MCP if available under Connectors.
+
+#### Desktop and CLI
+
+Create a personal key above the hub. **Desktop IDEs** offers one-click Cursor and VS Code installs and copyable `.cursor/mcp.json` and `.vscode/mcp.json`. **CLI & Agents** includes Gemini settings JSON and commands. The new key appears only during this visit. Install links, clipboard contents, shell history and config files can expose the key. Keep them private and never commit them.
+
+Set `FLUENCY_API_KEY` privately and substitute your HTTPS endpoint.
+
+```bash
+URL=https://fluency-studio.fadl.info/api/mcp
+gemini mcp add --transport http fluency-studio "$URL" --header "Authorization: Bearer $FLUENCY_API_KEY"
+claude mcp add --transport http fluency-studio "$URL" --header "Authorization: Bearer $FLUENCY_API_KEY"
+codex mcp add fluency-studio --url "$URL" --bearer-token-env-var FLUENCY_API_KEY
+```
+
+For Codex OAuth, omit the environment-variable flag. For `@google/genai`, connect an MCP client over Streamable HTTP and pass it to `mcpToTool`.
 
 ### Vault Backup & Export (`GET /api/export`)
 

@@ -30,10 +30,14 @@ import { signIn, signUp } from "@/lib/auth/client";
 
 const emptySubscribe = () => () => {};
 
-export default function SignupClient() {
+export default function SignupClient({
+  nextPath = "/",
+}: {
+  nextPath?: string;
+}) {
   return (
     <React.Suspense fallback={<p role="status">Checking workspace access…</p>}>
-      <SignupAccess />
+      <SignupAccess nextPath={nextPath} />
     </React.Suspense>
   );
 }
@@ -45,12 +49,18 @@ type Access = {
   isDemoMode: boolean;
 } & ({ valid: true; email: string; expiresAt: string; isOwnerSetup?: boolean } | { valid: false });
 
-function SignupAccess() {
+function SignupAccess({ nextPath }: { nextPath: string }) {
   const token = useSearchParams().get("invite");
-  return <SignupForm key={token} token={token} />;
+  return <SignupForm key={token} token={token} nextPath={nextPath} />;
 }
 
-function SignupForm({ token }: { token: string | null }) {
+function SignupForm({
+  token,
+  nextPath,
+}: {
+  token: string | null;
+  nextPath: string;
+}) {
   const router = useRouter();
   const [access, setAccess] = React.useState<Access | null>(null);
   const [failed, setFailed] = React.useState(false);
@@ -131,7 +141,7 @@ function SignupForm({ token }: { token: string | null }) {
         name: trimmedName,
         email: trimmedEmail,
         password,
-        callbackURL: "/",
+        callbackURL: nextPath,
       }, { headers, signal: AbortSignal.timeout(15_000) });
 
       if (result.error) {
@@ -155,7 +165,7 @@ function SignupForm({ token }: { token: string | null }) {
       }
 
       toast.success("Account created — welcome to Fluency Studio!");
-      router.replace("/");
+      router.replace(nextPath);
       router.refresh();
     } catch {
       const msg =
@@ -173,7 +183,7 @@ function SignupForm({ token }: { token: string | null }) {
     try {
       const result = await signIn.social({
         provider: "google",
-        callbackURL: "/",
+        callbackURL: nextPath,
       }, { signal: AbortSignal.timeout(15_000) });
       if (result?.error) {
         const msg =
@@ -503,7 +513,7 @@ function SignupForm({ token }: { token: string | null }) {
               <p className="text-center text-sm text-ink-muted">
                 Already have an account?{" "}
                 <Link
-                  href="/login"
+                  href={nextPath !== "/" ? `/login?next=${encodeURIComponent(nextPath)}` : "/login"}
                   className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
                 >
                   Sign in

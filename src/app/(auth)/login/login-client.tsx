@@ -54,6 +54,10 @@ export default function LoginClient({
   const passwordId = React.useId();
   const errorId = React.useId();
 
+  const signupHref = nextPath !== "/"
+    ? `/signup?next=${encodeURIComponent(nextPath)}`
+    : "/signup";
+
   const isDark = mounted && resolvedTheme === "dark";
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -71,7 +75,6 @@ export default function LoginClient({
       const result = await signIn.email({
         email: trimmedEmail,
         password,
-        callbackURL: nextPath,
       });
 
       if (result.error) {
@@ -84,6 +87,10 @@ export default function LoginClient({
       }
 
       toast.success("Welcome back to Fluency Studio!");
+      if (result.data?.redirect && result.data.url) {
+        window.location.assign(result.data.url);
+        return;
+      }
       router.replace(nextPath);
       router.refresh();
     } catch {
@@ -337,7 +344,7 @@ export default function LoginClient({
               <p className="text-center text-sm text-ink-muted">
                 New to Fluency Studio?{" "}
                 <Link
-                  href="/signup"
+                  href={signupHref}
                   className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
                 >
                   Create an account

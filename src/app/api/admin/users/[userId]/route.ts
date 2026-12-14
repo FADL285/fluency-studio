@@ -16,7 +16,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ userI
   if (owner.id === userId) return forbidden();
 
   const db = getDb();
-  const { users, sessions, apikey } = schema;
+  const { users, sessions, apikey, oauthAccessToken, oauthRefreshToken, oauthConsent } = schema;
   const [member] = await db.select({
     email: users.email, accessStatus: users.accessStatus, revokedAt: users.revokedAt,
   }).from(users).where(eq(users.id, userId)).limit(1);
@@ -38,6 +38,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ userI
     update,
     db.delete(sessions).where(eq(sessions.userId, userId)),
     db.delete(apikey).where(eq(apikey.referenceId, userId)),
+    db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
+    db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
+    db.delete(oauthConsent).where(eq(oauthConsent.userId, userId)),
   ]);
   return Response.json({ success: true, accessStatus }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -45,7 +45,7 @@ describe("Workspace registration", () => {
     vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000");
     vi.stubEnv("OWNER_EMAIL", " Owner@Example.COM ");
     vi.stubEnv("OWNER_BOOTSTRAP_SECRET", secret);
-    Object.assign(records, { user: [], session: [], verification: [], account: [] });
+    Object.assign(records, { oauthResource: [], user: [], session: [], verification: [], account: [] });
   });
 
   afterEach(() => {
