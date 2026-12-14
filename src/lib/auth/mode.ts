@@ -11,3 +11,16 @@ export function authMode() {
     ),
   };
 }
+
+export function resolveSafeNext(next?: string | string[] | null): string {
+  if (typeof next !== "string" || !next.startsWith("/") || next.startsWith("//") ||
+      next.includes("\\") || /[\r\n\t]/.test(next)) return "/";
+
+  // Check the browser-normalized path too, including dot segments, and return an encoded URL.
+  const parsed = new URL(next, "https://studio.invalid");
+  const authPath = /^\/(login|signup)(?:[/?#]|$)/i;
+  if (parsed.pathname.startsWith("//") || authPath.test(next) || authPath.test(parsed.pathname)) {
+    return "/";
+  }
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
