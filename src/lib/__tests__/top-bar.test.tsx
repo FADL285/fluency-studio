@@ -22,3 +22,11 @@ it.each([
   expect(html).toContain('href="/settings"');
   expect(html).not.toContain(isDemoMode ? "Sign Out" : "Sign In");
 });
+
+it("sanitizes parenthesized demo initials instead of emitting punctuation", () => {
+  const html = renderToStaticMarkup(
+    <TopBar userName="Ahmed (Demo)" userEmail="demo@fluencystudio.app" isDemoMode />,
+  );
+  expect(html).toContain(">AD<");
+  expect(html).not.toContain(">A(<");
+});

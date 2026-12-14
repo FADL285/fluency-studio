@@ -158,7 +158,12 @@ function AccountMenu({
   const startLast = React.useRef(false);
   const menuId = React.useId();
   const names = userName?.trim().split(/\s+/) ?? [];
-  const initials = names.slice(0, 2).map(name => Array.from(name)[0]).join("").toUpperCase();
+  const initials = names
+    .map((name) => Array.from(name.replace(/^[^\p{L}\p{N}]+/u, ""))[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 
   React.useEffect(() => {
     if (!open) return;
@@ -198,6 +203,11 @@ function AccountMenu({
     try {
       const result = await signOut();
       if (result.error) throw new Error();
+      try {
+        localStorage.setItem("fluency:auth-event", String(Date.now()));
+      } catch {
+        // Ignore storage quota or private-mode restrictions.
+      }
       setOpen(false);
       router.replace("/login");
       router.refresh();
@@ -248,12 +258,24 @@ function AccountMenu({
             tabIndex={-1}
             href="/settings"
             className={itemClass}
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              trigger.current?.focus();
+              setOpen(false);
+            }}
           >
             <Settings size={18} aria-hidden /> Settings &amp; Preferences
           </Link>
           {isDemoMode ? (
-            <Link role="menuitem" tabIndex={-1} href="/login" className={itemClass} onClick={() => setOpen(false)}>
+            <Link
+              role="menuitem"
+              tabIndex={-1}
+              href="/login"
+              className={itemClass}
+              onClick={() => {
+                trigger.current?.focus();
+                setOpen(false);
+              }}
+            >
               <LogIn size={18} aria-hidden /> Sign In
             </Link>
           ) : (

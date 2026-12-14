@@ -449,12 +449,22 @@ it("accepts only single internal destinations outside auth routes", async () => 
   for (const path of ["/vault", "/learn/gen-b2-1?tab=quiz", "/login-help"]) {
     expect(resolveSafeNext(path)).toBe(path);
   }
+  expect(resolveSafeNext("/capture?title=عربي")).toBe("/capture?title=%D8%B9%D8%B1%D8%A8%D9%8A");
   for (const path of [
     undefined, null, "", ["/vault"], "vault", "https://evil.com", "//evil.com",
     "/\\evil", "/\t/evil", "/login", "/signup", "/login?next=/vault",
     "/signup?invite=test", "/login/a", "/signup/a", "/login#x", "/a/../signup",
     "/a/..//evil.com",
   ]) expect(resolveSafeNext(path)).toBe("/");
+});
+
+it("preserves share target search params across proxy login redirect", async () => {
+  const { NextRequest } = await import("next/server");
+  const { proxy } = await import("@/proxy");
+  const response = proxy(new NextRequest("https://studio.example/capture?title=hello&text=world"));
+  expect(response.headers.get("location")).toBe(
+    "https://studio.example/login?next=%2Fcapture%3Ftitle%3Dhello%26text%3Dworld",
+  );
 });
 
 it.each([undefined, "/vault", "//evil.com"])("redirects active login with next %s", async (next) => {
