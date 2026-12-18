@@ -19,8 +19,8 @@ export const maxDuration = 60;
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 /** The file plus room for the multipart boundaries and headers. */
 const MAX_MULTIPART_BYTES = MAX_UPLOAD_BYTES + 64 * 1024;
-/** 200k characters of pasted text, even if every one is multi-byte. */
-const MAX_JSON_BYTES = 1024 * 1024;
+/** 200k characters of pasted text, even if every one is sent as a \uXXXX escape (6 bytes). */
+const MAX_JSON_BYTES = 1536 * 1024;
 
 const previewSchema = z.union([
   z.object({ url: z.string().trim().min(1).max(2000) }),

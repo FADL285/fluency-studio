@@ -2,16 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { BodyTooLargeError, readLimitedJson } from "@/lib/http/limited-body";
-import { MAX_GRAMMAR_PER_SESSION, isPublicWebUrl } from "@/lib/courses/extract";
+import { MAX_GRAMMAR_PER_SESSION, MAX_IMPORT_SAVE_BYTES, isPublicWebUrl } from "@/lib/courses/extract";
 import { MAX_WORDS_PER_PASTE } from "@/lib/courses/parse";
 import { courseErrorResponse } from "@/features/courses/http";
 import { importForUser } from "@/features/courses/import";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
-
-/** 40 words and 8 rules at their field limits fit well inside this. */
-const MAX_BODY_BYTES = 256 * 1024;
 
 const status = z.enum(["new", "saved", "known"]).optional();
 const id = z.string().trim().min(1).max(100);
@@ -68,7 +65,7 @@ export async function POST(request: Request) {
 
   let body: unknown;
   try {
-    body = await readLimitedJson(request, MAX_BODY_BYTES);
+    body = await readLimitedJson(request, MAX_IMPORT_SAVE_BYTES);
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
       return NextResponse.json({ error: "Too much to save at once. Keep fewer items." }, { status: 413 });

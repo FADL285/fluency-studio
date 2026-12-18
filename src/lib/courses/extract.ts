@@ -9,6 +9,11 @@ import type {
 export const MAX_SLIDE_TEXT_CHARS = 24_000;
 /** Most grammar rules kept from one session. */
 export const MAX_GRAMMAR_PER_SESSION = 8;
+/**
+ * Byte limit for a save request. 40 words and 8 rules at their field limits,
+ * with every Arabic character sent as a \uXXXX escape, come to about 430 KB.
+ */
+export const MAX_IMPORT_SAVE_BYTES = 640 * 1024;
 const MAX_EXAMPLES_PER_RULE = 6;
 
 /** File types the AI can read directly: PDFs (slides, worksheets) and photos of slides. */
