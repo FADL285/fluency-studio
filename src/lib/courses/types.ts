@@ -42,6 +42,8 @@ export interface AddWordsResult {
   added: number;
   alreadySaved: number;
   failed: string[];
+  /** Exact terms of the failed words, for matching them back to their input. */
+  failedTerms?: string[];
 }
 
 export interface ContinueLessonDto {

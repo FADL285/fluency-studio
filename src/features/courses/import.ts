@@ -135,12 +135,13 @@ export async function importSessionForUser(
         })),
       );
     } catch {
-      words = { added: 0, alreadySaved: 0, failed: input.words.map((word) => word.term) };
+      const terms = input.words.map((word) => word.term);
+      words = { added: 0, alreadySaved: 0, failed: terms, failedTerms: terms };
     }
   }
-  const failedWords = input.words.filter((word) =>
-    words.failed.some((entry) => entry === word.term || entry.startsWith(`${word.term} - `)),
-  );
+  // Match on exact terms: "check" must not be retried because "check - in" failed.
+  const failedTermSet = new Set(words.failedTerms ?? []);
+  const failedWords = input.words.filter((word) => failedTermSet.has(word.term));
 
   let grammarAdded = 0;
   const failedGrammar: ImportedGrammar[] = [];

@@ -587,9 +587,10 @@ export async function addWordsToLessonForUser(
     }
   });
 
-  const result: AddWordsResult = { added: 0, alreadySaved: 0, failed: [] };
+  const result: AddWordsResult = { added: 0, alreadySaved: 0, failed: [], failedTerms: [] };
   for (const outcome of outcomes) {
     if (!outcome.ok) {
+      result.failedTerms?.push(outcome.word.term);
       result.failed.push(
         outcome.word.meaning
           ? `${outcome.word.term} - ${outcome.word.meaning}`
