@@ -128,6 +128,32 @@ function collapseLines(text: string): string {
 }
 
 /**
+ * The contents of each <script> element, found with forward-only searches so
+ * a page full of unclosed "<script" tags can't make this slow.
+ */
+function scriptBodies(html: string): string[] {
+  const lower = html.toLowerCase();
+  const bodies: string[] = [];
+  let from = 0;
+  for (;;) {
+    const open = lower.indexOf("<script", from);
+    if (open === -1) break;
+    const next = lower.charAt(open + 7);
+    if (next && !/[\s>/]/.test(next)) {
+      from = open + 7;
+      continue;
+    }
+    const tagEnd = lower.indexOf(">", open + 7);
+    if (tagEnd === -1) break;
+    const close = lower.indexOf("</script", tagEnd + 1);
+    if (close === -1) break;
+    bodies.push(html.slice(tagEnd + 1, close));
+    from = close + 8;
+  }
+  return bodies;
+}
+
+/**
  * Pulls readable strings out of JSON embedded in <script> tags. Some slide
  * tools render the deck in the browser, so the text only lives in that data.
  */
@@ -135,8 +161,8 @@ function textFromScriptData(html: string): string {
   const pieces: string[] = [];
   const seen = new Set<string>();
   const stringLiteral = /"((?:[^"\\]|\\.){12,600})"/g;
-  for (const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
-    for (const match of script[1].matchAll(stringLiteral)) {
+  for (const body of scriptBodies(html)) {
+    for (const match of body.matchAll(stringLiteral)) {
       let value: string;
       try {
         value = JSON.parse(`"${match[1]}"`) as string;

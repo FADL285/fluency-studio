@@ -57,7 +57,12 @@ export interface ContinueLessonDto {
 
 /** A word or phrase pulled out of class slides, before the learner saves it. */
 /** How an imported item relates to what the learner already has. */
-export type ImportItemStatus = "new" | "saved" | "known";
+/**
+ * new: not in the learner's items. saved / known: the same entry is already in
+ * review (known = remembered 3+ weeks). similar: looks like an inflection of a
+ * saved word ("scared" / "scar") but that can't be proven, so the learner decides.
+ */
+export type ImportItemStatus = "new" | "saved" | "known" | "similar";
 
 export interface ImportedWord {
   term: string;

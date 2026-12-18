@@ -75,15 +75,39 @@ function bareHostname(url: string): string {
   return new URL(url).hostname.replace(/^\[(.*)\]$/, "$1");
 }
 
-async function publicAddresses(hostname: string): Promise<{ address: string; family: number }[]> {
+/** Rejects when `signal` aborts first, so a slow DNS answer can't outlast the link's budget. */
+function beforeDeadline<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) return Promise.reject(new SlideImportError("That link took too long to open. Paste the text instead.", 504));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new SlideImportError("That link took too long to open. Paste the text instead.", 504));
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+async function publicAddresses(
+  hostname: string,
+  signal?: AbortSignal,
+): Promise<{ address: string; family: number }[]> {
   if (isIP(hostname)) {
     if (isPrivateAddress(hostname)) throw new SlideImportError("That link isn't a public website.", 400);
     return [{ address: hostname, family: isIP(hostname) }];
   }
   let addresses: { address: string; family: number }[];
   try {
-    addresses = await lookup(hostname, { all: true, verbatim: true });
-  } catch {
+    addresses = await beforeDeadline(lookup(hostname, { all: true, verbatim: true }), signal);
+  } catch (error) {
+    if (error instanceof SlideImportError) throw error;
     throw new SlideImportError("Couldn't find that website. Check the link.", 400);
   }
   if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
@@ -93,8 +117,8 @@ async function publicAddresses(hostname: string): Promise<{ address: string; fam
 }
 
 /** Refuses hosts that resolve to a private or local address (protects internal services). */
-async function assertPublicHost(url: string): Promise<void> {
-  await publicAddresses(bareHostname(url));
+async function assertPublicHost(url: string, signal?: AbortSignal): Promise<void> {
+  await publicAddresses(bareHostname(url), signal);
 }
 
 /**
@@ -139,7 +163,7 @@ export async function fetchImportSource(link: string): Promise<ImportSource> {
   // route answers well inside its 60s limit even with the AI call after it.
   const budget = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    await assertPublicHost(url);
+    await assertPublicHost(url, budget);
     let response: Response;
     try {
       const init: RequestInit & { dispatcher?: Agent } = {
@@ -227,27 +251,28 @@ export async function annotatePreview(
   };
 
   const ownVocab = vocab.filter((item) => ownCards.has(`vocab:${item.id}`));
-  // An exact match wins over an inflected one ("take risks" over "taking a risk").
-  const findVocab = (term: string) => {
+  const exactVocab = (term: string) => {
     const lemma = normalizeLemma(term);
-    return (
-      ownVocab.find((item) => normalizeLemma(item.term) === lemma) ??
-      ownVocab.find((item) => isSameTerm(item.term, term))
-    );
+    return ownVocab.find((item) => normalizeLemma(item.term) === lemma);
   };
   const ownGrammar = grammar.filter((note) => ownCards.has(`grammar:${note.id}`));
 
   return {
     ...preview,
     words: preview.words.map((word) => {
-      const match = findVocab(word.term);
-      if (!match) return { ...word, status: "new" };
-      return {
-        ...word,
-        status: statusOf("vocab", match.id),
-        existingId: match.id,
-        ...(match.term.toLowerCase() !== word.term.toLowerCase() ? { existingTerm: match.term } : {}),
-      };
+      const match = exactVocab(word.term);
+      if (match) {
+        return {
+          ...word,
+          status: statusOf("vocab", match.id),
+          existingId: match.id,
+          ...(match.term.toLowerCase() !== word.term.toLowerCase() ? { existingTerm: match.term } : {}),
+        };
+      }
+      // Suffix rules can't tell "scared" (its own word) from "worried" (worry):
+      // show the look-alike but leave the choice to the learner, with no ID attached.
+      const similar = ownVocab.find((item) => isSameTerm(item.term, word.term));
+      return similar ? { ...word, status: "similar", existingTerm: similar.term } : { ...word, status: "new" };
     }),
     grammar: preview.grammar.map((rule) => {
       const match = ownGrammar.find((note) => isSameGrammarTopic(note.title, rule.title));

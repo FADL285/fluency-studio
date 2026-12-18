@@ -10,7 +10,7 @@ import { importForUser } from "@/features/courses/import";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const status = z.enum(["new", "saved", "known"]).optional();
+const status = z.enum(["new", "saved", "known", "similar"]).optional();
 const id = z.string().trim().min(1).max(100);
 
 const importSchema = z

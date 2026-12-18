@@ -161,6 +161,10 @@ describe("stripHiddenBlocks", () => {
   it("stays fast on many unclosed tags", async () => {
     const { htmlToText } = await import("@/lib/courses/extract");
     const page = `${"<nav>".repeat(200_000)}${"<!--".repeat(200_000)}<p>Lesson text</p>`;
+    const scripts = "<script".repeat(200_000);
+    const scriptStart = performance.now();
+    htmlToText(scripts);
+    expect(performance.now() - scriptStart).toBeLessThan(500);
     const started = performance.now();
     htmlToText(page);
     expect(performance.now() - started).toBeLessThan(500);

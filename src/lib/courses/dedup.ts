@@ -71,6 +71,16 @@ function titleTokens(title: string): string[] {
  * so "Present perfect" and "Present perfect continuous" stay different rules.
  */
 export function isSameGrammarTopic(a: string, b: string): boolean {
+  // "Modals: must / have to" names the same rule as "must and have to": a label
+  // before a colon may be dropped, but every remaining word must still match.
+  const variants = (title: string) => {
+    const colon = title.indexOf(":");
+    return colon > 0 && title.slice(colon + 1).trim() ? [title, title.slice(colon + 1)] : [title];
+  };
+  return variants(a).some((left) => variants(b).some((right) => sameTitleTokens(left, right)));
+}
+
+function sameTitleTokens(a: string, b: string): boolean {
   const left = titleTokens(a);
   const right = titleTokens(b);
   if (left.length === 0 || left.length !== right.length) return false;

@@ -179,18 +179,23 @@ describe("annotatePreview and importForUser (no course)", () => {
     const first = await importForUser(user, {
       title: "BBC article",
       destination: { type: "review" },
-      words: [{ term: "worry about", meaningAr: "يقلق من", exampleEn: "" }],
+      words: [
+        { term: "worry about", meaningAr: "يقلق من", exampleEn: "" },
+        { term: "scar", meaningAr: "ندبة", exampleEn: "" },
+      ],
       grammar: [{ title: "First conditional", explanationAr: "If + present, will", examples: [] }],
     });
     expect(first.lessonId).toBeNull();
-    expect(first.wordsAdded).toBe(1);
+    expect(first.wordsAdded).toBe(2);
     expect(first.grammarAdded).toBe(1);
 
     const preview = await annotatePreview(user, {
       isLessonMaterial: true,
       sessionTitle: "Session 7",
       words: [
-        { term: "worried about", meaningAr: "قلقان من", exampleEn: "" },
+        { term: "Worry About", meaningAr: "يقلق من", exampleEn: "" },
+        // Could be an inflection of "scar", but it's its own word: flagged, not merged.
+        { term: "scared", meaningAr: "خايف", exampleEn: "" },
         { term: "carry on", meaningAr: "يكمّل", exampleEn: "" },
       ],
       grammar: [
@@ -198,9 +203,10 @@ describe("annotatePreview and importForUser (no course)", () => {
         { title: "Second conditional", explanationAr: "…", examples: [] },
       ],
     });
-    expect(preview.words.map((w) => [w.term, w.status, w.existingTerm])).toEqual([
-      ["worried about", "saved", "worry about"],
-      ["carry on", "new", undefined],
+    expect(preview.words.map((w) => [w.term, w.status, w.existingTerm, Boolean(w.existingId)])).toEqual([
+      ["Worry About", "saved", undefined, true],
+      ["scared", "similar", "scar", false],
+      ["carry on", "new", undefined, false],
     ]);
     expect(preview.grammar.map((g) => g.status)).toEqual(["saved", "new"]);
 
@@ -212,10 +218,10 @@ describe("annotatePreview and importForUser (no course)", () => {
       grammar: preview.grammar,
     });
     expect(result.linked).toBe(2);
-    expect(result.wordsAdded).toBe(1);
+    expect(result.wordsAdded).toBe(2);
     expect(result.grammarAdded).toBe(1);
     const detail = await getLessonDetailForUser(user, result.lessonId!);
-    expect(detail.words.map((w) => w.term).sort()).toEqual(["carry on", "worry about"]);
+    expect(detail.words.map((w) => w.term).sort()).toEqual(["carry on", "scared", "worry about"]);
     expect(detail.grammar.map((g) => g.title).sort()).toEqual(["First conditional", "Second conditional"]);
   });
 

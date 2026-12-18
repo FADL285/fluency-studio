@@ -39,7 +39,7 @@ describe("isSameGrammarTopic", () => {
   it("matches the same rule written differently", () => {
     expect(isSameGrammarTopic("First conditional", "The first conditional (real future)")).toBe(true);
     expect(isSameGrammarTopic("Present perfect with just, already, yet", "Present perfect: just / already / yet")).toBe(true);
-    expect(isSameGrammarTopic("Modals: must / have to", "must and have to")).toBe(false);
+    expect(isSameGrammarTopic("Modals: must / have to", "must and have to")).toBe(true);
     expect(isSameGrammarTopic("must / have to", "Must and have to")).toBe(true);
   });
 
@@ -48,5 +48,7 @@ describe("isSameGrammarTopic", () => {
     expect(isSameGrammarTopic("Present perfect", "Past simple")).toBe(false);
     expect(isSameGrammarTopic("must / have to", "should / ought to")).toBe(false);
     expect(isSameGrammarTopic("Present perfect", "Present perfect continuous")).toBe(false);
+    expect(isSameGrammarTopic("Tenses: present perfect", "Present perfect continuous")).toBe(false);
+    expect(isSameGrammarTopic("Modals: must", "Modals: should")).toBe(false);
   });
 });

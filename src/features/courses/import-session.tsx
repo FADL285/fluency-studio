@@ -89,6 +89,7 @@ const STATUS_BADGE: Record<ImportItemStatus, { label: string; className: string 
   new: { label: "New", className: "bg-primary-soft text-primary" },
   saved: { label: "In your Review", className: "bg-surface-muted text-ink-muted" },
   known: { label: "Known well", className: "bg-accent/15 text-ink" },
+  similar: { label: "Similar to", className: "bg-surface-muted text-ink-muted" },
 };
 
 function StatusBadge({ status, existing }: { status?: ImportItemStatus; existing?: string }) {
@@ -97,7 +98,11 @@ function StatusBadge({ status, existing }: { status?: ImportItemStatus; existing
   return (
     <span className={cn("inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[11px] font-semibold", badge.className)}>
       {badge.label}
-      {existing ? <span className="ms-1 font-normal">as “{existing}”</span> : null}
+      {existing ? (
+        <span className="ms-1 font-normal">
+          {status === "similar" ? `“${existing}” in your Review` : `as “${existing}”`}
+        </span>
+      ) : null}
     </span>
   );
 }
