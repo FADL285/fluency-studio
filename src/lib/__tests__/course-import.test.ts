@@ -218,4 +218,34 @@ describe("annotatePreview and importForUser (no course)", () => {
     expect(detail.words.map((w) => w.term).sort()).toEqual(["carry on", "worry about"]);
     expect(detail.grammar.map((g) => g.title).sort()).toEqual(["First conditional", "Second conditional"]);
   });
+
+  it("rechecks grammar at save time and saves an item deleted since the preview as new", async () => {
+    const user = "import-stale-user";
+    await importForUser(user, {
+      title: "",
+      destination: { type: "review" },
+      words: [],
+      grammar: [{ title: "First conditional", explanationAr: "If + present, will", examples: [] }],
+    });
+    // A second tab still holds a preview made before that save.
+    const stale = await importForUser(user, {
+      title: "",
+      destination: { type: "review" },
+      words: [],
+      grammar: [{ title: "The first conditional", explanationAr: "…", examples: [] }],
+    });
+    expect(stale.grammarAdded).toBe(0);
+    expect(stale.skipped).toBe(1);
+
+    const course = await createCourseForUser(user, { title: "Level 9", provider: null });
+    const result = await importForUser(user, {
+      title: "Session 6",
+      destination: { type: "course", courseId: course.id },
+      words: [{ term: "make plans", meaningAr: "يخطط", exampleEn: "", status: "saved", existingId: "deleted-word" }],
+      grammar: [],
+    });
+    expect(result.linked).toBe(0);
+    expect(result.wordsAdded).toBe(1);
+    expect(result.failedWords).toEqual([]);
+  });
 });

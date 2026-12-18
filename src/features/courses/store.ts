@@ -314,6 +314,17 @@ export async function deleteCourseForUser(userId: string, courseId: string): Pro
 // Lessons
 // ============================================================================
 
+/**
+ * Bumps "last activity" after items were saved. It only orders the course list,
+ * so a failure here must not turn saved items into "failed" ones (a retry would
+ * capture them again).
+ */
+async function touchLessonAndCourseQuietly(lesson: LessonRecord, now: Date): Promise<void> {
+  await touchLessonAndCourse(lesson, now).catch((error) => {
+    console.warn("[courses] lesson activity update failed", error);
+  });
+}
+
 async function touchLessonAndCourse(lesson: LessonRecord, now: Date): Promise<void> {
   if (!isDatabaseConfigured()) {
     const state = getDemoCourseState();
@@ -615,7 +626,7 @@ export async function addWordsForUser(
     else result.alreadySaved += 1;
   }
 
-  if (lesson) await touchLessonAndCourse(lesson, new Date());
+  if (lesson) await touchLessonAndCourseQuietly(lesson, new Date());
   return result;
 }
 
@@ -665,7 +676,7 @@ export async function addGrammarForUser(
     demo.cards.unshift(card);
     if (lesson) {
       await linkItemToLesson(lesson, "grammar", note.id, now);
-      await touchLessonAndCourse(lesson, now);
+      await touchLessonAndCourseQuietly(lesson, now);
     }
   } else {
     const db = getDb();
@@ -826,22 +837,36 @@ function continueLessonFromGraph(
  * Links words or rules the learner already has to a lesson, without touching
  * their review schedule. Ignores ids that aren't the learner's own.
  */
+export interface LinkExistingResult {
+  linked: { itemType: FsrsItemType; itemId: string }[];
+  missing: { itemType: FsrsItemType; itemId: string }[];
+  failed: { itemType: FsrsItemType; itemId: string }[];
+}
+
 export async function linkExistingItemsToLesson(
   userId: string,
   lessonId: string,
   items: { itemType: FsrsItemType; itemId: string }[],
-): Promise<number> {
-  if (items.length === 0) return 0;
+): Promise<LinkExistingResult> {
+  const result: LinkExistingResult = { linked: [], missing: [], failed: [] };
+  if (items.length === 0) return result;
   const lesson = await findLesson(userId, lessonId);
   const { cardsByKey } = await loadCourseGraph(userId);
   const now = new Date();
-  let linked = 0;
   for (const item of items) {
     const card = cardsByKey.get(cardKey(item.itemType, item.itemId));
-    if (!card || card.userId !== userId) continue;
-    await linkItemToLesson(lesson, item.itemType, item.itemId, now);
-    linked += 1;
+    // Deleted since the preview, or not the learner's own: the caller saves it as new.
+    if (!card || card.userId !== userId) {
+      result.missing.push(item);
+      continue;
+    }
+    try {
+      await linkItemToLesson(lesson, item.itemType, item.itemId, now);
+      result.linked.push(item);
+    } catch {
+      result.failed.push(item);
+    }
   }
-  if (linked > 0) await touchLessonAndCourse(lesson, now);
-  return linked;
+  if (result.linked.length > 0) await touchLessonAndCourseQuietly(lesson, now);
+  return result;
 }

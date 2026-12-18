@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AiUnavailableError, extractSessionContent } from "@/lib/ai/client";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { BodyTooLargeError, readLimitedBody, readLimitedJson } from "@/lib/http/limited-body";
 import { MAX_SLIDE_TEXT_CHARS, isImportFileType } from "@/lib/courses/extract";
 import { courseErrorResponse } from "@/features/courses/http";
 import {
@@ -16,6 +17,10 @@ export const maxDuration = 60;
 
 /** Uploads stay under the hosting platform's request body limit (4.5 MB). */
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+/** The file plus room for the multipart boundaries and headers. */
+const MAX_MULTIPART_BYTES = MAX_UPLOAD_BYTES + 64 * 1024;
+/** 200k characters of pasted text, even if every one is multi-byte. */
+const MAX_JSON_BYTES = 1024 * 1024;
 
 const previewSchema = z.union([
   z.object({ url: z.string().trim().min(1).max(2000) }),
@@ -26,7 +31,10 @@ async function readSource(request: Request): Promise<ImportSource> {
   const contentType = request.headers.get("content-type") ?? "";
 
   if (contentType.includes("multipart/form-data")) {
-    const form = await request.formData().catch(() => null);
+    const body = await readLimitedBody(request, MAX_MULTIPART_BYTES);
+    const form = await new Response(body, { headers: { "content-type": contentType } })
+      .formData()
+      .catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File) || file.size === 0) {
       throw new SlideImportError("Choose a PDF or an image to upload.");
@@ -44,7 +52,7 @@ async function readSource(request: Request): Promise<ImportSource> {
     return { kind: "file", mimeType: file.type, base64 };
   }
 
-  const parsed = previewSchema.safeParse(await request.json().catch(() => null));
+  const parsed = previewSchema.safeParse(await readLimitedJson(request, MAX_JSON_BYTES));
   if (!parsed.success) {
     throw new SlideImportError("Paste a link or the lesson text, or upload a file.");
   }
@@ -84,6 +92,12 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ preview: await annotatePreview(user.id, preview) });
   } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json(
+        { error: "That file is bigger than 4 MB. Upload part of it, or share it as a link." },
+        { status: 413 },
+      );
+    }
     if (error instanceof SlideImportError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }

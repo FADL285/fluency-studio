@@ -103,6 +103,8 @@ export interface SessionImportResult {
   wordsAdded: number;
   wordsAlreadySaved: number;
   grammarAdded: number;
+  /** Items the learner already had, left as they are (saving straight to review). */
+  skipped: number;
   /** Items that didn't save, returned whole so the learner can retry into the same lesson. */
   failedWords: ImportedWord[];
   failedGrammar: ImportedGrammar[];

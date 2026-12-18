@@ -218,7 +218,7 @@ export function QuickCaptureForm({
           <span className="min-w-0 flex-1">
             <span className="block font-medium">Import the whole page instead</span>
             <span className="block text-xs text-ink-muted">
-              Pull out every new word &amp; grammar point from this link
+              Find words and grammar to review from this link
             </span>
           </span>
           <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden="true" />

@@ -1,54 +1,84 @@
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 
 const ARTICLES = new Set(["a", "an", "the"]);
-
-/** Rough stem for one English word, so inflected forms of a phrase match. */
-function stemToken(token: string): string {
-  let t = token.replace(/['’]s$/, "");
-  if (t.length > 4 && /ies$/.test(t)) t = `${t.slice(0, -3)}y`;
-  else if (t.length > 4 && /ied$/.test(t)) t = `${t.slice(0, -3)}y`;
-  else if (t.length > 5 && /ing$/.test(t)) t = t.slice(0, -3);
-  else if (t.length > 4 && /ed$/.test(t)) t = t.slice(0, -2);
-  else if (t.length > 4 && /(ches|shes|sses|xes|oes)$/.test(t)) t = t.slice(0, -2);
-  else if (t.length > 3 && /[^s]s$/.test(t)) t = t.slice(0, -1);
-  // Doubled final consonant ("stopped" -> "stopp" -> "stop") and silent e ("moving" / "move").
-  if (/([b-df-hj-np-tv-z])\1$/.test(t) && !/(ll|ss|ff|zz)$/.test(t)) t = t.slice(0, -1);
-  return t.replace(/e$/, "");
-}
+const IRREGULAR_S = /(ss|us|is|ous|news)$/;
 
 /**
- * Loose identity for a word or phrase: lowercased, articles dropped, each word
- * roughly stemmed. "worried about" and "worry about", or "take risks" and
- * "take a risk", share a key; different words do not.
+ * The forms one English word could be the inflection of. Only suffixes that
+ * really inflect are removed, and a removed "-ing"/"-ed" may also have dropped
+ * a silent "e", so both stems are kept: "taking" -> taking, tak, take.
  */
-export function looseTermKey(term: string): string {
+function tokenForms(token: string): Set<string> {
+  const t = token.replace(/['’]s$/, "");
+  const forms = new Set([t]);
+  const add = (stem: string) => {
+    if (stem.length < 2) return;
+    forms.add(stem);
+    if (/([b-df-hj-np-tv-z])\1$/.test(stem) && !/(ll|ss|ff|zz)$/.test(stem)) forms.add(stem.slice(0, -1));
+    forms.add(`${stem}e`);
+  };
+  if (t.length > 4 && /ies$/.test(t)) forms.add(`${t.slice(0, -3)}y`);
+  else if (t.length > 4 && /ied$/.test(t)) forms.add(`${t.slice(0, -3)}y`);
+  else if (t.length > 4 && /ing$/.test(t)) add(t.slice(0, -3));
+  else if (t.length > 3 && /ed$/.test(t)) add(t.slice(0, -2));
+  else if (t.length > 4 && /(ches|shes|sses|xes|oes)$/.test(t)) forms.add(t.slice(0, -2));
+  else if (t.length > 4 && /s$/.test(t) && !IRREGULAR_S.test(t)) forms.add(t.slice(0, -1));
+  return forms;
+}
+
+function termTokens(term: string): string[] {
   return normalizeLemma(term)
     .split(/[\s-]+/)
-    .filter((token) => token && !ARTICLES.has(token))
-    .map(stemToken)
-    .join(" ");
+    .filter((token) => token && !ARTICLES.has(token));
 }
 
-function titleTokens(title: string): Set<string> {
-  return new Set(
-    normalizeLemma(title.replace(/\([^)]*\)/g, " "))
-      .split(/[^\p{L}\p{N}']+/u)
-      .filter((token) => token.length > 1 && !ARTICLES.has(token))
-      .map(stemToken),
-  );
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  // One side must be the base form the other inflects; a shared stem alone
+  // ("severe" / "sever") is not enough.
+  return tokenForms(a).has(b) || tokenForms(b).has(a);
 }
 
 /**
- * True when two grammar rule titles name the same topic ("First conditional"
- * and "The first conditional (real future)"), so a rule isn't saved twice.
+ * True when two words or phrases are the same entry in different inflections:
+ * "worried about" / "worry about", "take risks" / "take a risk",
+ * "taking a risk" / "take a risk". Different words ("new" / "news",
+ * "severe" / "sever", "carry on" / "carry out") stay apart.
+ */
+export function isSameTerm(a: string, b: string): boolean {
+  const left = termTokens(a);
+  const right = termTokens(b);
+  if (left.length === 0 || left.length !== right.length) return false;
+  return left.every((token, index) => sameWord(token, right[index]!));
+}
+
+// Words that don't change which grammar rule a title names.
+const TITLE_FILLER = new Set([
+  ...ARTICLES,
+  "and", "or", "vs", "versus", "with", "of", "for", "in", "on", "to", "using", "use", "uses",
+  "rule", "rules", "form", "forms", "tense", "structure", "grammar",
+]);
+
+function titleTokens(title: string): string[] {
+  return normalizeLemma(title.replace(/\([^)]*\)/g, " "))
+    .split(/[^\p{L}\p{N}']+/u)
+    .filter((token) => token.length > 0 && !TITLE_FILLER.has(token));
+}
+
+/**
+ * True when two grammar rule titles name the same rule ("First conditional"
+ * and "The first conditional (real future)"). Every meaningful word must match,
+ * so "Present perfect" and "Present perfect continuous" stay different rules.
  */
 export function isSameGrammarTopic(a: string, b: string): boolean {
   const left = titleTokens(a);
   const right = titleTokens(b);
-  if (left.size === 0 || right.size === 0) return false;
-  let shared = 0;
-  for (const token of left) if (right.has(token)) shared += 1;
-  const smaller = Math.min(left.size, right.size);
-  const union = left.size + right.size - shared;
-  return shared === smaller || shared / union >= 0.6;
+  if (left.length === 0 || left.length !== right.length) return false;
+  const unmatched = [...right];
+  for (const token of left) {
+    const index = unmatched.findIndex((other) => sameWord(token, other));
+    if (index === -1) return false;
+    unmatched.splice(index, 1);
+  }
+  return true;
 }

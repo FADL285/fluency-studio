@@ -1,4 +1,6 @@
 import { lookup } from "node:dns/promises";
+import { isIP, type LookupFunction } from "node:net";
+import { Agent } from "undici";
 import {
   type ImportFileType,
   htmlToText,
@@ -24,7 +26,8 @@ import {
   findLesson,
   linkExistingItemsToLesson,
 } from "@/features/courses/store";
-import { isSameGrammarTopic, looseTermKey } from "@/lib/courses/dedup";
+import { isSameGrammarTopic, isSameTerm } from "@/lib/courses/dedup";
+import { normalizeLemma } from "@/lib/fsrs/dedup";
 
 /** A problem the learner can fix (bad link, unreadable slides), shown as-is. */
 export class SlideImportError extends Error {
@@ -67,10 +70,17 @@ async function readCapped(response: Response, maxBytes: number): Promise<Buffer 
   return Buffer.concat(chunks);
 }
 
-/** Refuses hosts that resolve to a private or local address (protects internal services). */
-async function assertPublicHost(url: string): Promise<void> {
-  const { hostname } = new URL(url);
-  let addresses: { address: string }[];
+/** The hostname as DNS and the IP checks expect it: "[2606:4700::1111]" -> "2606:4700::1111". */
+function bareHostname(url: string): string {
+  return new URL(url).hostname.replace(/^\[(.*)\]$/, "$1");
+}
+
+async function publicAddresses(hostname: string): Promise<{ address: string; family: number }[]> {
+  if (isIP(hostname)) {
+    if (isPrivateAddress(hostname)) throw new SlideImportError("That link isn't a public website.", 400);
+    return [{ address: hostname, family: isIP(hostname) }];
+  }
+  let addresses: { address: string; family: number }[];
   try {
     addresses = await lookup(hostname, { all: true, verbatim: true });
   } catch {
@@ -79,6 +89,33 @@ async function assertPublicHost(url: string): Promise<void> {
   if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
     throw new SlideImportError("That link isn't a public website.", 400);
   }
+  return addresses;
+}
+
+/** Refuses hosts that resolve to a private or local address (protects internal services). */
+async function assertPublicHost(url: string): Promise<void> {
+  await publicAddresses(bareHostname(url));
+}
+
+/**
+ * Resolves again when the socket opens and connects only to an address that
+ * passed the check, so a DNS answer that changes after assertPublicHost
+ * (DNS rebinding) can't reach an internal service. TLS still uses the hostname.
+ */
+const checkedLookup: LookupFunction = (hostname, options, callback) => {
+  publicAddresses(hostname.replace(/^\[(.*)\]$/, "$1")).then(
+    (addresses) => {
+      if (options.all) callback(null, addresses);
+      else callback(null, addresses[0]!.address, addresses[0]!.family);
+    },
+    (error: Error) => callback(Object.assign(error, { code: "ENOTFOUND" }), "", 0),
+  );
+};
+
+let publicOnlyAgent: Agent | null = null;
+function publicOnlyDispatcher(): Agent {
+  publicOnlyAgent ??= new Agent({ connect: { lookup: checkedLookup } });
+  return publicOnlyAgent;
 }
 
 function sniffFileType(contentType: string, bytes: Buffer): ImportFileType | null {
@@ -98,18 +135,24 @@ export async function fetchImportSource(link: string): Promise<ImportSource> {
     throw new SlideImportError("Paste a full web link (https://…), upload a file, or paste the text.");
   }
 
+  // One budget for the whole link, redirects and download included, so the
+  // route answers well inside its 60s limit even with the AI call after it.
+  const budget = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     await assertPublicHost(url);
     let response: Response;
     try {
-      response = await fetch(url, {
+      const init: RequestInit & { dispatcher?: Agent } = {
         redirect: "manual",
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: budget,
+        // Node's fetch accepts an undici dispatcher; it re-checks DNS on connect.
+        dispatcher: publicOnlyDispatcher(),
         headers: {
           Accept: "text/html,application/xhtml+xml,application/pdf,image/*;q=0.8,*/*;q=0.5",
           "User-Agent": "FluencyStudio/1.0 (lesson import)",
         },
-      });
+      };
+      response = await fetch(url, init);
     } catch {
       throw new SlideImportError("Couldn't open that link. Check it, or paste the text instead.", 502);
     }
@@ -132,7 +175,12 @@ export async function fetchImportSource(link: string): Promise<ImportSource> {
 
     const contentType = response.headers.get("content-type") ?? "";
     const looksLikeFile = !/text\/|html|xml|json/i.test(contentType);
-    const bytes = await readCapped(response, looksLikeFile ? MAX_DOCUMENT_BYTES : MAX_PAGE_BYTES);
+    let bytes: Buffer | null;
+    try {
+      bytes = await readCapped(response, looksLikeFile ? MAX_DOCUMENT_BYTES : MAX_PAGE_BYTES);
+    } catch {
+      throw new SlideImportError("That page took too long to download. Paste the text instead.", 504);
+    }
     if (!bytes) {
       throw new SlideImportError("That file is too big to read. Upload a smaller part, or paste the text.", 413);
     }
@@ -178,18 +226,21 @@ export async function annotatePreview(
     return card && card.state === 2 && card.scheduledDays >= KNOWN_INTERVAL_DAYS ? "known" : "saved";
   };
 
-  const vocabByKey = new Map<string, { id: string; term: string }>();
-  for (const item of vocab) {
-    if (!ownCards.has(`vocab:${item.id}`)) continue;
-    const key = looseTermKey(item.term);
-    if (key && !vocabByKey.has(key)) vocabByKey.set(key, { id: item.id, term: item.term });
-  }
+  const ownVocab = vocab.filter((item) => ownCards.has(`vocab:${item.id}`));
+  // An exact match wins over an inflected one ("take risks" over "taking a risk").
+  const findVocab = (term: string) => {
+    const lemma = normalizeLemma(term);
+    return (
+      ownVocab.find((item) => normalizeLemma(item.term) === lemma) ??
+      ownVocab.find((item) => isSameTerm(item.term, term))
+    );
+  };
   const ownGrammar = grammar.filter((note) => ownCards.has(`grammar:${note.id}`));
 
   return {
     ...preview,
     words: preview.words.map((word) => {
-      const match = vocabByKey.get(looseTermKey(word.term));
+      const match = findVocab(word.term);
       if (!match) return { ...word, status: "new" };
       return {
         ...word,
@@ -209,6 +260,22 @@ export async function annotatePreview(
       };
     }),
   };
+}
+
+/** Fills in existingId for rules the learner already has (same topic, own card). */
+async function markExistingGrammar(userId: string, rules: ImportedGrammar[]): Promise<ImportedGrammar[]> {
+  if (!rules.some((rule) => !rule.existingId)) return rules;
+  const snapshot = await loadUserVaultSnapshot(userId).catch(() => null);
+  if (!snapshot) return rules;
+  const owned = new Set(
+    snapshot.cards.filter((card) => card.userId === userId && card.itemType === "grammar").map((card) => card.itemId),
+  );
+  const ownGrammar = snapshot.grammar.filter((note) => owned.has(note.id));
+  return rules.map((rule) => {
+    if (rule.existingId) return rule;
+    const match = ownGrammar.find((note) => isSameGrammarTopic(note.title, rule.title));
+    return match ? { ...rule, existingId: match.id, status: "saved" as const } : rule;
+  });
 }
 
 /** Saves a course session; kept for the course page and its tests. */
@@ -258,18 +325,52 @@ export async function importForUser(
     }
   }
 
+  // The preview may be stale (another tab saved the same rule since): check
+  // grammar again against what the learner has now, so no second card is made.
+  const grammarInput = await markExistingGrammar(userId, input.grammar);
+
+  const existingWords = input.words.filter((word) => word.existingId);
+  const existingGrammar = grammarInput.filter((rule) => rule.existingId);
   const newWords = input.words.filter((word) => !word.existingId);
-  const newGrammar = input.grammar.filter((rule) => !rule.existingId);
-  const existingItems = [
-    ...input.words.filter((w) => w.existingId).map((w) => ({ itemType: "vocab" as const, itemId: w.existingId! })),
-    ...input.grammar.filter((g) => g.existingId).map((g) => ({ itemType: "grammar" as const, itemId: g.existingId! })),
-  ];
+  const newGrammar = grammarInput.filter((rule) => !rule.existingId);
 
   // From here on a lesson may exist: report failures per item, never throw,
   // so a retry goes into the same lesson instead of creating another one.
   let linked = 0;
-  if (lessonId && existingItems.length) {
-    linked = await linkExistingItemsToLesson(userId, lessonId, existingItems).catch(() => 0);
+  const failedWords: ImportedWord[] = [];
+  const failedGrammar: ImportedGrammar[] = [];
+  if (lessonId && existingWords.length + existingGrammar.length > 0) {
+    const key = (itemType: string, itemId: string) => `${itemType}:${itemId}`;
+    let outcome: Awaited<ReturnType<typeof linkExistingItemsToLesson>>;
+    try {
+      outcome = await linkExistingItemsToLesson(userId, lessonId, [
+        ...existingWords.map((w) => ({ itemType: "vocab" as const, itemId: w.existingId! })),
+        ...existingGrammar.map((g) => ({ itemType: "grammar" as const, itemId: g.existingId! })),
+      ]);
+    } catch {
+      outcome = {
+        linked: [],
+        missing: [],
+        failed: [
+          ...existingWords.map((w) => ({ itemType: "vocab" as const, itemId: w.existingId! })),
+          ...existingGrammar.map((g) => ({ itemType: "grammar" as const, itemId: g.existingId! })),
+        ],
+      };
+    }
+    linked = outcome.linked.length;
+    const missing = new Set(outcome.missing.map((i) => key(i.itemType, i.itemId)));
+    const failed = new Set(outcome.failed.map((i) => key(i.itemType, i.itemId)));
+    for (const word of existingWords) {
+      const k = key("vocab", word.existingId!);
+      if (failed.has(k)) failedWords.push(word);
+      // Gone since the preview: save it as a new word instead.
+      else if (missing.has(k)) newWords.push({ ...word, existingId: undefined, status: "new" });
+    }
+    for (const rule of existingGrammar) {
+      const k = key("grammar", rule.existingId!);
+      if (failed.has(k)) failedGrammar.push(rule);
+      else if (missing.has(k)) newGrammar.push({ ...rule, existingId: undefined, status: "new" });
+    }
   }
 
   let words: AddWordsResult = { added: 0, alreadySaved: 0, failed: [] };
@@ -292,10 +393,9 @@ export async function importForUser(
   }
   // Match on exact terms: "check" must not be retried because "check - in" failed.
   const failedTermSet = new Set(words.failedTerms ?? []);
-  const failedWords = newWords.filter((word) => failedTermSet.has(word.term));
+  failedWords.push(...newWords.filter((word) => failedTermSet.has(word.term)));
 
   let grammarAdded = 0;
-  const failedGrammar: ImportedGrammar[] = [];
   for (const rule of newGrammar) {
     try {
       await addGrammarForUser(userId, lessonId, {
@@ -315,6 +415,7 @@ export async function importForUser(
     wordsAdded: words.added,
     wordsAlreadySaved: words.alreadySaved,
     grammarAdded,
+    skipped: lessonId ? 0 : existingWords.length + existingGrammar.length,
     failedWords,
     failedGrammar,
   };

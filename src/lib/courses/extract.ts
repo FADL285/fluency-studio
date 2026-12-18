@@ -152,13 +152,48 @@ function textFromScriptData(html: string): string {
 }
 
 /** Turns a presentation page into plain text, one block per line. */
+const HIDDEN_BLOCKS = ["script", "style", "noscript", "svg", "template", "head", "nav", "footer", "form", "iframe"];
+const BLOCK_OPEN = new RegExp(`<!--|<(${HIDDEN_BLOCKS.join("|")})\\b`, "gi");
+
+/**
+ * Removes comments and non-content elements (scripts, menus, forms…) in one
+ * pass. Each closing tag is searched for at most once past where the last
+ * search failed, so unclosed tags can't make this slow (no regex backtracking).
+ */
+export function stripHiddenBlocks(html: string): string {
+  const lower = html.toLowerCase();
+  const noCloseAfter = new Map<string, number>();
+  const parts: string[] = [];
+  let cursor = 0;
+  BLOCK_OPEN.lastIndex = 0;
+  for (let match = BLOCK_OPEN.exec(html); match; match = BLOCK_OPEN.exec(html)) {
+    const start = match.index;
+    if (start < cursor) continue;
+    const closer = match[1] ? `</${match[1].toLowerCase()}` : "-->";
+    const failedFrom = noCloseAfter.get(closer);
+    const end = failedFrom !== undefined && failedFrom <= start ? -1 : lower.indexOf(closer, start + match[0].length);
+    if (end === -1) {
+      // Unclosed: drop just the opening marker and remember there's no closer ahead.
+      noCloseAfter.set(closer, Math.min(failedFrom ?? start, start));
+      parts.push(html.slice(cursor, start), " ");
+      cursor = start + match[0].length;
+      BLOCK_OPEN.lastIndex = cursor;
+      continue;
+    }
+    const after = closer === "-->" ? end + 3 : lower.indexOf(">", end);
+    parts.push(html.slice(cursor, start), " ");
+    cursor = after === -1 ? html.length : after + (closer === "-->" ? 0 : 1);
+    BLOCK_OPEN.lastIndex = cursor;
+  }
+  parts.push(html.slice(cursor));
+  return parts.join("");
+}
+
 export function htmlToText(html: string): string {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
   const title = titleMatch ? decodeHtmlEntities(titleMatch[1]).trim() : "";
 
-  const body = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template|head|nav|footer|form|iframe)\b[\s\S]*?<\/\1>/gi, " ")
+  const body = stripHiddenBlocks(html)
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|h[1-6]|tr|section|article|blockquote|td|th)>/gi, "\n")
     .replace(/<[^>]+>/g, " ");

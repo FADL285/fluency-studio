@@ -148,3 +148,21 @@ describe("normalizeSessionPreview term prefixes", () => {
     expect(terms).toEqual(["3D printing", "24/7", "give up", "carry on"]);
   });
 });
+
+describe("stripHiddenBlocks", () => {
+  it("removes scripts, menus and comments but keeps the content", async () => {
+    const { stripHiddenBlocks } = await import("@/lib/courses/extract");
+    const out = stripHiddenBlocks("<p>Hi</p><!-- x --><nav>menu</nav><SCRIPT>bad()</script ><p>There</p>");
+    expect(out).toContain("<p>Hi</p>");
+    expect(out).toContain("<p>There</p>");
+    expect(out).not.toMatch(/menu|bad|x -->/);
+  });
+
+  it("stays fast on many unclosed tags", async () => {
+    const { htmlToText } = await import("@/lib/courses/extract");
+    const page = `${"<nav>".repeat(200_000)}${"<!--".repeat(200_000)}<p>Lesson text</p>`;
+    const started = performance.now();
+    htmlToText(page);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});

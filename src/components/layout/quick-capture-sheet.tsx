@@ -152,7 +152,7 @@ export function QuickCaptureSheet({
           <span className="min-w-0 flex-1">
             <span className="block font-medium">Import a lesson, PDF or page</span>
             <span className="block text-xs text-ink-muted">
-              Pull out many words &amp; grammar at once, without duplicates
+              Find words and grammar to review, skipping what you already have
             </span>
           </span>
         </Link>

@@ -71,6 +71,20 @@ function CheckRow({
   );
 }
 
+/** "Saved 3 new words and 1 rule. 2 were already in your Review." */
+function saveSummary(result: SessionImportResult): string {
+  const parts: string[] = [];
+  if (result.wordsAdded + result.grammarAdded > 0) {
+    parts.push(`Saved ${pluralize(result.wordsAdded, "new word")} and ${pluralize(result.grammarAdded, "rule")}.`);
+  }
+  if (result.linked > 0) parts.push(`Added ${pluralize(result.linked, "item")} you already review to the lesson.`);
+  const alreadyHad = result.wordsAlreadySaved + result.skipped;
+  if (alreadyHad > 0) {
+    parts.push(`${pluralize(alreadyHad, "item")} ${alreadyHad === 1 ? "was" : "were"} already in your Review.`);
+  }
+  return parts.join(" ") || "Saved.";
+}
+
 const STATUS_BADGE: Record<ImportItemStatus, { label: string; className: string } | null> = {
   new: { label: "New", className: "bg-primary-soft text-primary" },
   saved: { label: "In your Review", className: "bg-surface-muted text-ink-muted" },
@@ -226,11 +240,7 @@ export function ImportSessionCard({
         toast.warning(`${pluralize(failedCount, "item")} didn't save. Try again below.`);
         return;
       }
-      toast.success(
-        failed
-          ? "Everything is saved now."
-          : `Saved ${pluralize(result.wordsAdded + result.wordsAlreadySaved, "new word")} and ${pluralize(result.grammarAdded, "rule")}.`,
-      );
+      toast.success(failed ? "Everything is saved now." : saveSummary(result));
       router.push(result.lessonId ? `/lessons/${result.lessonId}` : "/vault");
     } catch (requestError) {
       toast.error((requestError as Error).message);
@@ -545,17 +555,20 @@ export function ImportSessionCard({
                 Open lesson
               </Button>
             ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setPreview(null);
-                setError(null);
-              }}
-              disabled={saving}
-            >
-              Back
-            </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  // Back starts a new import: drop any retry left from this preview.
+                  setPreview(null);
+                  setError(null);
+                  setFailed(null);
+                  setSavedLessonId(null);
+                }}
+                disabled={saving}
+              >
+                Back
+              </Button>
             )}
           </div>
         </div>

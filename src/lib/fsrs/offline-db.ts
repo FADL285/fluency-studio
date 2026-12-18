@@ -122,6 +122,8 @@ export async function getCachedDueCards(
 
 /**
  * Queues a review locally while offline so it can be replayed idempotently on reconnect.
+ * Throws when IndexedDB is unavailable, so the caller never reports a rating as
+ * queued when nothing was stored.
  */
 export async function enqueueOfflineReview(
   input: Omit<PendingOfflineReview, "id"> & { id?: string },
@@ -137,7 +139,8 @@ export async function enqueueOfflineReview(
   };
 
   const db = await getOfflineDb();
-  if (!db) return record;
+  // Without storage the rating would be lost: fail so the card stays on screen.
+  if (!db) throw new Error("Offline storage isn't available in this browser.");
 
   await db.put("pendingReviews", record);
   return record;
