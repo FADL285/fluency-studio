@@ -31,7 +31,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | **Framework & Routing** | `next@16.5.1` (App Router, `src/proxy.ts`), `react@19.3.1`, TypeScript 5 |
 | **Database & Vector Search** | `drizzle-orm@0.45.4`, `@neondatabase/serverless@1.2.2`, `pgvector` (`768`-dim HNSW cosine index) |
 | **Authentication & API Keys** | `better-auth@1.7.30`, `@better-auth/api-key@1.7.30` |
-| **AI, Embeddings & Live Voice** | `@google/genai@3.9.0` (`gemini-4-hydrogen`, `gemini-3.5-flash-lite` fallback, `gemini-embedding-001` at `768` dims, `gemini-4-live`) |
+| **AI, Embeddings & Live Voice** | `@google/genai@3.9.0` (`gemini-helium`, `gemini-3.5-flash-lite` fallback, `gemini-embedding-001` at `768` dims, `gemini-4-live`) |
 | **Spaced Repetition & Offline** | `ts-fsrs@6.0.1`, `idb@8.0.4` |
 | **Text-to-Speech** | `@travisvn/edge-tts@1.0.2` (streaming `audio/mpeg` at `/api/tts`, with browser `window.speechSynthesis` fallback) |
 | **Remote MCP Server** | `@modelcontextprotocol/sdk@1.32.2` (Streamable HTTP at `/api/mcp`) |
