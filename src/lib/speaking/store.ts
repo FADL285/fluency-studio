@@ -542,17 +542,16 @@ export async function getWeakSoundsForUser(
     seeds.map((seed) => [seed.phonemeOrPattern.trim().toLowerCase(), seed]),
   );
 
-  // Older builds inserted the demo seeds with fake error counts. Reset rows that
-  // were never touched since then: same count as the seed, and either never
-  // practiced or carrying the seed's backdated practice date.
+  // Older builds inserted the demo seeds with fake error counts. Reset only rows
+  // that were never written to after insertion (updatedAt still equals
+  // createdAt) and still hold the seed's count, so real hits are never erased.
   const untouchedSeedRows = rows.filter((row) => {
     const seed = seedByPattern.get(row.phonemeOrPattern.trim().toLowerCase());
-    if (!seed || row.errorCount <= 0 || row.errorCount !== seed.errorCount) {
-      return false;
-    }
-    return (
-      row.lastPracticedAt === null ||
-      row.lastPracticedAt.getTime() < row.createdAt.getTime()
+    return Boolean(
+      seed &&
+        row.errorCount > 0 &&
+        row.errorCount === seed.errorCount &&
+        row.updatedAt.getTime() === row.createdAt.getTime(),
     );
   });
 
@@ -568,16 +567,19 @@ export async function getWeakSoundsForUser(
     try {
       for (const row of untouchedSeedRows) {
         const seed = seedByPattern.get(row.phonemeOrPattern.trim().toLowerCase());
-        // Re-check the seed count in the write so a hit logged meanwhile is kept.
-        await db
+        // Re-check count and updatedAt in the write so a hit logged meanwhile is kept.
+        const resetRows = await db
           .update(schema.pronunciationWeaknesses)
           .set({ errorCount: 0, lastPracticedAt: null, updatedAt: now })
           .where(
             and(
               eq(schema.pronunciationWeaknesses.id, row.id),
               eq(schema.pronunciationWeaknesses.errorCount, row.errorCount),
+              eq(schema.pronunciationWeaknesses.updatedAt, row.updatedAt),
             ),
-          );
+          )
+          .returning({ id: schema.pronunciationWeaknesses.id });
+        if (resetRows.length === 0) continue;
         await setWeakSoundMeta(userId, row.id, {
           label: seed?.label ?? row.phonemeOrPattern,
           masteryScore: 0,
