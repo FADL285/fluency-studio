@@ -11,27 +11,76 @@ export const MAX_SLIDE_TEXT_CHARS = 24_000;
 export const MAX_GRAMMAR_PER_SESSION = 8;
 const MAX_EXAMPLES_PER_RULE = 6;
 
-/** Hosts that serve the course's slides (Gamma decks and Genially pre-sessions). */
-const PRESENTATION_HOST_SUFFIXES = ["gamma.site", "gamma.app", "genially.com"];
+/** File types the AI can read directly: PDFs (slides, worksheets) and photos of slides. */
+export const IMPORT_FILE_TYPES = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+] as const;
+export type ImportFileType = (typeof IMPORT_FILE_TYPES)[number];
+
+export function isImportFileType(value: string): value is ImportFileType {
+  return (IMPORT_FILE_TYPES as readonly string[]).includes(value);
+}
 
 /**
- * True for an https link to a Gamma or Genially presentation. Only these hosts
- * are fetched by the server, so a pasted link can't be used to reach anything else.
+ * True for an IP address the server must never fetch: loopback, private,
+ * link-local (cloud metadata), carrier-grade NAT, multicast and reserved ranges.
  */
-export function isAllowedPresentationUrl(value: string): boolean {
+export function isPrivateAddress(address: string): boolean {
+  const ip = address.toLowerCase().replace(/^\[|\]$/g, "");
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(
+    ip.startsWith("::ffff:") ? ip.slice(7) : ip,
+  );
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 192 && b === 0) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    );
+  }
+  if (!ip.includes(":")) return false;
+  return (
+    ip === "::" ||
+    ip === "::1" ||
+    ip.startsWith("fc") ||
+    ip.startsWith("fd") ||
+    ip.startsWith("fe8") ||
+    ip.startsWith("fe9") ||
+    ip.startsWith("fea") ||
+    ip.startsWith("feb") ||
+    ip.startsWith("ff") ||
+    ip.startsWith("::ffff:")
+  );
+}
+
+/**
+ * True for a public http(s) link the server may fetch for an import: no
+ * credentials, no custom port, and no local or private host. The server also
+ * checks the resolved addresses before each request.
+ */
+export function isPublicWebUrl(value: string): boolean {
   let url: URL;
   try {
     url = new URL(value.trim());
   } catch {
     return false;
   }
-  if (url.protocol !== "https:" || url.username || url.password || url.port) {
-    return false;
-  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+  if (url.username || url.password || url.port) return false;
   const host = url.hostname.toLowerCase();
-  return PRESENTATION_HOST_SUFFIXES.some(
-    (suffix) => host === suffix || host.endsWith(`.${suffix}`),
-  );
+  if (!host.includes(".") && !host.includes(":")) return false;
+  if (host === "localhost" || /\.(localhost|local|internal|home|lan)$/.test(host)) return false;
+  return !isPrivateAddress(host);
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -109,7 +158,7 @@ export function htmlToText(html: string): string {
 
   const body = html
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template|head)\b[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(script|style|noscript|svg|template|head|nav|footer|form|iframe)\b[\s\S]*?<\/\1>/gi, " ")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|h[1-6]|tr|section|article|blockquote|td|th)>/gi, "\n")
     .replace(/<[^>]+>/g, " ");
@@ -168,7 +217,12 @@ export function normalizeSessionPreview(raw: unknown): SessionImportPreview {
     if (grammar.length >= MAX_GRAMMAR_PER_SESSION) break;
   }
 
+  // Unrelated content is rejected outright, even if the model listed a few words anyway.
+  const isLessonMaterial = data.isLessonMaterial !== false;
+  if (!isLessonMaterial) return { isLessonMaterial, sessionTitle: "", words: [], grammar: [] };
+
   return {
+    isLessonMaterial,
     sessionTitle: cleanString(data.sessionTitle, 160),
     words,
     grammar,

@@ -447,6 +447,8 @@ async function runGeminiJson<T>(params: {
   cacheParams?: Record<string, unknown>;
   context: PromptTaskContext;
   prompt: string;
+  /** A file (PDF, image) the model reads alongside the prompt. */
+  attachment?: { mimeType: string; base64: string };
 }): Promise<{ data: T; cached: boolean }> {
   const ai = getGeminiClient();
   if (!ai) {
@@ -470,7 +472,22 @@ async function runGeminiJson<T>(params: {
     runModel: async (model) => {
       const response = await ai.models.generateContent({
         model,
-        contents: params.prompt,
+        contents: params.attachment
+          ? [
+              {
+                role: "user",
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: params.attachment.mimeType,
+                      data: params.attachment.base64,
+                    },
+                  },
+                  { text: params.prompt },
+                ],
+              },
+            ]
+          : params.prompt,
         config: {
           systemInstruction,
           responseMimeType: "application/json",
@@ -494,19 +511,25 @@ export class AiUnavailableError extends Error {
 }
 
 /**
- * Reads one class session's slide text and returns its topic, vocabulary and
- * grammar rules (Egyptian Arabic meanings), validated and capped. Cached by text.
+ * Reads one session's material (slide or page text, or a PDF / image the model
+ * reads itself) and returns its topic, vocabulary and grammar rules with
+ * Egyptian Arabic meanings, validated and capped. Cached by exact content.
  */
-export async function extractSessionContent(params: {
-  slideText: string;
-}): Promise<SessionImportPreview> {
+export async function extractSessionContent(
+  source: { slideText: string } | { file: { mimeType: string; base64: string } },
+): Promise<SessionImportPreview> {
   if (!isGeminiConfigured()) throw new AiUnavailableError();
+  const isFile = "file" in source;
+  // The shared cache key lowercases its input; a digest keeps the content case-exact.
+  const digest = createHash("sha256")
+    .update(isFile ? `${source.file.mimeType}:${source.file.base64}` : source.slideText)
+    .digest("hex");
   const { data } = await runGeminiJson<unknown>({
     task: "session_extract",
-    // The shared cache key lowercases its input; a digest keeps slide text case-exact.
-    cacheInput: createHash("sha256").update(params.slideText).digest("hex"),
+    cacheInput: digest,
     context: "grammar",
-    prompt: buildSessionExtractionPrompt(params),
+    prompt: buildSessionExtractionPrompt(isFile ? { attached: true } : { slideText: source.slideText }),
+    attachment: isFile ? source.file : undefined,
   });
   return normalizeSessionPreview(data);
 }

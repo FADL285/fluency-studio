@@ -71,6 +71,8 @@ export interface ImportedGrammar {
 
 /** What the AI found in one session's slides; nothing is saved yet. */
 export interface SessionImportPreview {
+  /** False when the AI judged the source isn't English learning material. */
+  isLessonMaterial: boolean;
   sessionTitle: string;
   words: ImportedWord[];
   grammar: ImportedGrammar[];

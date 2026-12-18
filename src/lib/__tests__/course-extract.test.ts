@@ -4,26 +4,49 @@ import {
   MAX_SLIDE_TEXT_CHARS,
   decodeHtmlEntities,
   htmlToText,
-  isAllowedPresentationUrl,
+  isPrivateAddress,
+  isPublicWebUrl,
   normalizeSessionPreview,
 } from "@/lib/courses/extract";
 import { MAX_WORDS_PER_PASTE } from "@/lib/courses/parse";
 
-describe("isAllowedPresentationUrl", () => {
-  it("accepts Gamma and Genially links", () => {
-    expect(isAllowedPresentationUrl("https://level-8-fl-session-7-stu-g2fh2dl.gamma.site/")).toBe(true);
-    expect(isAllowedPresentationUrl("https://gamma.app/docs/abc")).toBe(true);
-    expect(isAllowedPresentationUrl("https://view.genially.com/69e4064cc8b0136f8604a3c9")).toBe(true);
+describe("isPublicWebUrl", () => {
+  it("accepts public http(s) links from any site", () => {
+    expect(isPublicWebUrl("https://level-8-fl-session-7-stu-g2fh2dl.gamma.site/")).toBe(true);
+    expect(isPublicWebUrl("https://view.genially.com/69e4064cc8b0136f8604a3c9")).toBe(true);
+    expect(isPublicWebUrl("https://www.perfect-english-grammar.com/first-conditional.html")).toBe(true);
+    expect(isPublicWebUrl("http://example.org/worksheet.pdf")).toBe(true);
   });
 
-  it("rejects other hosts, http, credentials, ports and look-alikes", () => {
-    expect(isAllowedPresentationUrl("http://x.gamma.site/")).toBe(false);
-    expect(isAllowedPresentationUrl("https://evil.com/?gamma.site")).toBe(false);
-    expect(isAllowedPresentationUrl("https://gamma.site.evil.com/")).toBe(false);
-    expect(isAllowedPresentationUrl("https://notgenially.com/")).toBe(false);
-    expect(isAllowedPresentationUrl("https://user:pw@x.gamma.site/")).toBe(false);
-    expect(isAllowedPresentationUrl("https://x.gamma.site:8443/")).toBe(false);
-    expect(isAllowedPresentationUrl("not a url")).toBe(false);
+  it("rejects local, private, credentialed, custom-port and non-web links", () => {
+    for (const link of [
+      "http://localhost:3000/",
+      "http://127.0.0.1/",
+      "http://169.254.169.254/latest/meta-data",
+      "http://10.0.0.5/",
+      "http://192.168.1.1/",
+      "http://[::1]/",
+      "http://router.local/",
+      "http://intranet/",
+      "https://user:pw@example.com/",
+      "https://example.com:8443/",
+      "ftp://example.com/file.pdf",
+      "file:///etc/passwd",
+      "not a url",
+    ]) {
+      expect(isPublicWebUrl(link), link).toBe(false);
+    }
+  });
+});
+
+describe("isPrivateAddress", () => {
+  it("flags private, loopback, link-local and mapped addresses", () => {
+    for (const ip of ["10.1.2.3", "172.20.0.1", "192.168.0.10", "127.0.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"]) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+    for (const ip of ["8.8.8.8", "104.16.0.1", "2606:4700::1111"]) {
+      expect(isPrivateAddress(ip), ip).toBe(false);
+    }
   });
 });
 
@@ -79,6 +102,7 @@ describe("normalizeSessionPreview", () => {
       ],
     });
     expect(preview).toEqual({
+      isLessonMaterial: true,
       sessionTitle: "Life experiences",
       words: [
         { term: "worry about", meaningAr: "يقلق من", exampleEn: "Don't worry about it." },
@@ -101,7 +125,18 @@ describe("normalizeSessionPreview", () => {
     });
     expect(preview.words).toHaveLength(MAX_WORDS_PER_PASTE);
     expect(preview.grammar).toHaveLength(MAX_GRAMMAR_PER_SESSION);
-    expect(normalizeSessionPreview(null)).toEqual({ sessionTitle: "", words: [], grammar: [] });
+    expect(normalizeSessionPreview(null)).toEqual({
+      isLessonMaterial: true,
+      sessionTitle: "",
+      words: [],
+      grammar: [],
+    });
+  });
+
+  it("drops everything when the AI says the source isn't a lesson", () => {
+    expect(
+      normalizeSessionPreview({ isLessonMaterial: false, words: [{ term: "checkout" }] }),
+    ).toEqual({ isLessonMaterial: false, sessionTitle: "", words: [], grammar: [] });
   });
 });
 

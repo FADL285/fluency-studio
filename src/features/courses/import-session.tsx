@@ -2,14 +2,14 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Check, FileText, Link2, Loader2, Sparkles, X } from "lucide-react";
+import { Check, FileText, Link2, Loader2, Sparkles, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { courseRequest, pluralize } from "@/features/courses/api";
+import { courseRequest, courseUpload, pluralize } from "@/features/courses/api";
 import type {
   ImportedGrammar,
   ImportedWord,
@@ -18,7 +18,9 @@ import type {
 } from "@/lib/courses/types";
 import { cn } from "@/lib/utils";
 
-type Source = "link" | "text";
+type Source = "link" | "file" | "text";
+
+const MAX_UPLOAD_MB = 4;
 
 function CheckRow({
   checked,
@@ -68,7 +70,8 @@ function CheckRow({
 }
 
 /**
- * Turns one class session's slides (Gamma / Genially link or pasted text) into
+ * Turns one lesson's material (any web or PDF link, an uploaded PDF or photo, or
+ * pasted text) into
  * a new lesson: the AI suggests the words and grammar, the learner picks what to keep.
  */
 export function ImportSessionCard({
@@ -82,6 +85,7 @@ export function ImportSessionCard({
   const [source, setSource] = React.useState<Source>("link");
   const [link, setLink] = React.useState("");
   const [text, setText] = React.useState("");
+  const [file, setFile] = React.useState<File | null>(null);
   const [reading, setReading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [preview, setPreview] = React.useState<SessionImportPreview | null>(null);
@@ -96,7 +100,22 @@ export function ImportSessionCard({
     grammar: ImportedGrammar[];
   } | null>(null);
 
-  const canRead = source === "link" ? link.trim().length > 0 : text.trim().length >= 40;
+  const canRead =
+    source === "link"
+      ? link.trim().length > 0
+      : source === "file"
+        ? file !== null
+        : text.trim().length >= 40;
+
+  const pickFile = (picked: File | null) => {
+    setError(null);
+    if (picked && picked.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setFile(null);
+      setError(`That file is bigger than ${MAX_UPLOAD_MB} MB. Upload part of it, or share it as a link.`);
+      return;
+    }
+    setFile(picked);
+  };
 
   const readSlides = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -104,10 +123,14 @@ export function ImportSessionCard({
     setReading(true);
     setError(null);
     try {
-      const { preview: result } = await courseRequest<{ preview: SessionImportPreview }>(
-        `/api/courses/${courseId}/import/preview`,
-        { method: "POST", body: source === "link" ? { url: link } : { text } },
-      );
+      const url = `/api/courses/${courseId}/import/preview`;
+      const { preview: result } =
+        source === "file" && file
+          ? await courseUpload<{ preview: SessionImportPreview }>(url, file)
+          : await courseRequest<{ preview: SessionImportPreview }>(url, {
+              method: "POST",
+              body: source === "link" ? { url: link } : { text },
+            });
       setPreview(result);
       setTitle(result.sessionTitle);
       setKeptWords(result.words.map(() => true));
@@ -166,12 +189,12 @@ export function ImportSessionCard({
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <h3 id="import-session-heading" className="font-display text-lg font-bold text-ink">
-            Import a session from slides
+            Import a lesson
           </h3>
           <p className="text-sm text-ink-muted">
             {preview
               ? "Keep what you want to review, then save it as a new lesson."
-              : "We read the slides and pull out the vocabulary and grammar. You choose what to keep."}
+              : "Add your class slides, a PDF, a photo or any page that explains English. We pull out the words and grammar, and you choose what to keep."}
           </p>
         </div>
         <Button
@@ -187,11 +210,12 @@ export function ImportSessionCard({
 
       {!preview ? (
         <form onSubmit={readSlides} className="flex flex-col gap-3">
-          <div role="tablist" aria-label="Slides source" className="flex gap-2">
+          <div role="tablist" aria-label="Lesson source" className="flex flex-wrap gap-2">
             {(
               [
-                { id: "link", label: "Slides link", Icon: Link2 },
-                { id: "text", label: "Paste text", Icon: FileText },
+                { id: "link", label: "Link", Icon: Link2 },
+                { id: "file", label: "File", Icon: Upload },
+                { id: "text", label: "Text", Icon: FileText },
               ] as const
             ).map(({ id, label, Icon }) => (
               <button
@@ -204,7 +228,7 @@ export function ImportSessionCard({
                   setError(null);
                 }}
                 className={cn(
-                  "inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
+                    "inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
                   source === id
                     ? "border-primary bg-primary-soft text-primary"
                     : "border-border text-ink-muted hover:text-ink",
@@ -219,7 +243,7 @@ export function ImportSessionCard({
           {source === "link" ? (
             <>
               <label className="sr-only" htmlFor="import-link">
-                Gamma or Genially link
+                Link to the lesson
               </label>
               <Input
                 id="import-link"
@@ -227,17 +251,46 @@ export function ImportSessionCard({
                 inputMode="url"
                 value={link}
                 onChange={(e) => setLink(e.target.value)}
-                placeholder="https://…gamma.site/ or https://view.genially.com/…"
+                placeholder="https://… (slides, a PDF, or a page that explains it)"
                 readOnly={reading}
               />
               <p className="text-xs text-ink-muted">
-                Works with Gamma and Genially links. If a link doesn&apos;t open, paste the text instead.
+                Gamma, Genially, a PDF link or any website. If a page needs a login, upload the
+                file or paste the text instead.
               </p>
+            </>
+          ) : source === "file" ? (
+            <>
+              <label
+                htmlFor="import-file"
+                className={cn(
+                  "flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-border-strong px-4 py-5 text-center transition-colors hover:bg-surface-muted",
+                  reading && "pointer-events-none opacity-60",
+                )}
+              >
+                <Upload className="size-5 text-primary" aria-hidden="true" />
+                <span className="text-sm font-semibold text-ink">
+                  {file ? file.name : "Choose a PDF or a photo"}
+                </span>
+                <span className="text-xs text-ink-muted">
+                  {file
+                    ? `${file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1024 / 1024).toFixed(1)} MB`} · tap to change`
+                    : `Slides, a worksheet or a photo of the board · up to ${MAX_UPLOAD_MB} MB`}
+                </span>
+              </label>
+              <input
+                id="import-file"
+                type="file"
+                accept="application/pdf,image/png,image/jpeg,image/webp"
+                className="sr-only"
+                disabled={reading}
+                onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+              />
             </>
           ) : (
             <>
               <label className="sr-only" htmlFor="import-text">
-                Slide text
+                Lesson text
               </label>
               <Textarea
                 id="import-text"
@@ -246,7 +299,7 @@ export function ImportSessionCard({
                 rows={6}
                 dir="auto"
                 readOnly={reading}
-                placeholder="Open the slides, select everything (Ctrl/⌘ + A), copy, and paste here."
+                placeholder="Open the slides or page, select everything (Ctrl/⌘ + A), copy, and paste here."
               />
             </>
           )}
@@ -263,7 +316,7 @@ export function ImportSessionCard({
             ) : (
               <Sparkles className="size-4" aria-hidden="true" />
             )}
-            {reading ? "Reading the slides…" : "Read the slides"}
+            {reading ? "Reading…" : "Find words and grammar"}
           </Button>
           {reading ? (
             <p className="text-xs text-ink-muted" aria-live="polite">

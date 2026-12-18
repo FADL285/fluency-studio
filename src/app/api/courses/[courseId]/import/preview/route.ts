@@ -2,23 +2,61 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AiUnavailableError, extractSessionContent } from "@/lib/ai/client";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { MAX_SLIDE_TEXT_CHARS } from "@/lib/courses/extract";
+import { MAX_SLIDE_TEXT_CHARS, isImportFileType } from "@/lib/courses/extract";
 import { courseErrorResponse } from "@/features/courses/http";
-import { SlideImportError, fetchPresentationText } from "@/features/courses/import";
+import {
+  type ImportSource,
+  SlideImportError,
+  fetchImportSource,
+} from "@/features/courses/import";
 import { getCourseDetailForUser } from "@/features/courses/store";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
+
+/** Uploads stay under the hosting platform's request body limit (4.5 MB). */
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 const previewSchema = z.union([
   z.object({ url: z.string().trim().min(1).max(2000) }),
   z.object({ text: z.string().trim().min(40).max(200_000) }),
 ]);
 
+async function readSource(request: Request): Promise<ImportSource> {
+  const contentType = request.headers.get("content-type") ?? "";
+
+  if (contentType.includes("multipart/form-data")) {
+    const form = await request.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      throw new SlideImportError("Choose a PDF or an image to upload.");
+    }
+    if (!isImportFileType(file.type)) {
+      throw new SlideImportError("Upload a PDF or an image (PNG, JPG, WebP).", 415);
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      throw new SlideImportError(
+        "That file is bigger than 4 MB. Upload part of it, or share it as a link.",
+        413,
+      );
+    }
+    const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+    return { kind: "file", mimeType: file.type, base64 };
+  }
+
+  const parsed = previewSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    throw new SlideImportError("Paste a link or the lesson text, or upload a file.");
+  }
+  return "url" in parsed.data
+    ? fetchImportSource(parsed.data.url)
+    : { kind: "text", text: parsed.data.text.slice(0, MAX_SLIDE_TEXT_CHARS) };
+}
+
 /**
  * POST /api/courses/[courseId]/import/preview
- * Body: { url } (Gamma / Genially link) or { text } (pasted slides).
- * Returns what the AI found in the session. Nothing is saved.
+ * Body: JSON { url } (any public page or PDF link) or { text }, or multipart
+ * form data with `file` (PDF or image). Returns what the AI found. Nothing is saved.
  */
 export async function POST(
   request: Request,
@@ -27,25 +65,24 @@ export async function POST(
   const user = await resolveRequestUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const parsed = previewSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Paste a Gamma or Genially link, or the slide text." },
-      { status: 400 },
-    );
-  }
-
   const { courseId } = await context.params;
   try {
     await getCourseDetailForUser(user.id, courseId);
-    const slideText =
-      "url" in parsed.data
-        ? await fetchPresentationText(parsed.data.url)
-        : parsed.data.text.slice(0, MAX_SLIDE_TEXT_CHARS);
-    const preview = await extractSessionContent({ slideText });
+    const source = await readSource(request);
+    const preview = await extractSessionContent(
+      source.kind === "file"
+        ? { file: { mimeType: source.mimeType, base64: source.base64 } }
+        : { slideText: source.text },
+    );
+    if (!preview.isLessonMaterial) {
+      return NextResponse.json(
+        { error: "This doesn't look like an English lesson. Try your class slides or a page that explains English." },
+        { status: 422 },
+      );
+    }
     if (preview.words.length === 0 && preview.grammar.length === 0) {
       return NextResponse.json(
-        { error: "Didn't find vocabulary or grammar in these slides." },
+        { error: "Didn't find vocabulary or grammar to learn in this material." },
         { status: 422 },
       );
     }
@@ -56,7 +93,7 @@ export async function POST(
     }
     if (error instanceof AiUnavailableError) {
       return NextResponse.json(
-        { error: "Slide import needs the AI to be set up. Add the lesson and paste words by hand for now." },
+        { error: "Import needs the AI to be set up. Add the lesson and paste words by hand for now." },
         { status: 503 },
       );
     }

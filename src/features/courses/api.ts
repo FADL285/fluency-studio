@@ -43,3 +43,24 @@ export async function courseRequest<T>(
 export function pluralize(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
+
+/** Posts a file as multipart form data; throws the API's error message like courseRequest. */
+export async function courseUpload<T>(url: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append("file", file);
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "POST", body: form });
+  } catch {
+    throw new CourseRequestError("Couldn't reach the server. Check your connection.", 0);
+  }
+  const data = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!response.ok) {
+    throw new CourseRequestError(
+      data?.error ||
+        (response.status === 413 ? "That file is too big. Upload a smaller one." : "Something went wrong. Try again."),
+      response.status,
+    );
+  }
+  return data as T;
+}

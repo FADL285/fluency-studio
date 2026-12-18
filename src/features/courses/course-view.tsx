@@ -179,7 +179,7 @@ export function CourseView({ courseId }: { courseId: string }) {
           </ol>
         ) : (
           <p className="text-sm text-ink-muted">
-            No lessons yet. Import the session you just had from its slides, or add it by hand.
+            No lessons yet. Import the session you just had (slides, PDF or a link), or add it by hand.
           </p>
         )}
 
@@ -199,7 +199,7 @@ export function CourseView({ courseId }: { courseId: string }) {
             onClick={() => setImporting(true)}
           >
             <Sparkles className="size-4" aria-hidden="true" />
-            Import a session from slides
+            Import a lesson
           </Button>
         )}
 

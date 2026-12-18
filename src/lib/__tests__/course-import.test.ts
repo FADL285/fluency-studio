@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SlideImportError,
-  fetchPresentationText,
+  fetchImportSource,
   importSessionForUser,
 } from "@/features/courses/import";
 import {
@@ -22,28 +22,45 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("fetchPresentationText", () => {
-  it("returns the deck text for an allowed link", async () => {
+// DNS is mocked so tests never touch the network; "internal.example" resolves privately.
+vi.mock("node:dns/promises", () => ({
+  lookup: vi.fn(async (host: string) =>
+    host === "internal.example" ? [{ address: "10.0.0.7", family: 4 }] : [{ address: "93.184.216.34", family: 4 }],
+  ),
+}));
+
+describe("fetchImportSource", () => {
+  it("returns the text of a web page", async () => {
     const fetchMock = vi.fn().mockResolvedValue(htmlResponse(deck));
     vi.stubGlobal("fetch", fetchMock);
-    const text = await fetchPresentationText("https://level-8-session-7.gamma.site/");
-    expect(text.startsWith("Level 8 · Session 7\nVocabulary\nworry about")).toBe(true);
+    const source = await fetchImportSource("https://level-8-session-7.gamma.site/");
+    expect(source.kind).toBe("text");
+    expect(source.kind === "text" && source.text.startsWith("Level 8 · Session 7\nVocabulary\nworry about")).toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(
       "https://level-8-session-7.gamma.site/",
       expect.objectContaining({ redirect: "manual" }),
     );
   });
 
-  it("refuses other hosts without fetching", async () => {
+  it("passes a PDF through as a file, even when the server mislabels it", async () => {
+    const pdf = new Uint8Array([...Buffer.from("%PDF-1.7\n"), 1, 2, 3]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(pdf, { headers: { "content-type": "application/octet-stream" } })),
+    );
+    const source = await fetchImportSource("https://example.com/worksheet");
+    expect(source).toEqual({ kind: "file", mimeType: "application/pdf", base64: Buffer.from(pdf).toString("base64") });
+  });
+
+  it("refuses private links without fetching", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    await expect(fetchPresentationText("https://example.com/slides")).rejects.toBeInstanceOf(
-      SlideImportError,
-    );
+    await expect(fetchImportSource("http://127.0.0.1/admin")).rejects.toBeInstanceOf(SlideImportError);
+    await expect(fetchImportSource("https://internal.example/")).rejects.toThrow(/public website/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("follows redirects only within the allowed hosts", async () => {
+  it("checks every redirect hop", async () => {
     vi.stubGlobal(
       "fetch",
       vi
@@ -51,20 +68,18 @@ describe("fetchPresentationText", () => {
         .mockResolvedValueOnce(htmlResponse("", 302, { location: "/docs/abc" }))
         .mockResolvedValueOnce(htmlResponse(deck)),
     );
-    await expect(fetchPresentationText("https://gamma.app/x")).resolves.toContain("worry about");
+    await expect(fetchImportSource("https://gamma.app/x")).resolves.toMatchObject({ kind: "text" });
 
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(htmlResponse("", 302, { location: "http://169.254.169.254/" })),
     );
-    await expect(fetchPresentationText("https://gamma.app/x")).rejects.toThrow(/points somewhere else/);
+    await expect(fetchImportSource("https://gamma.app/x")).rejects.toThrow(/redirects somewhere/);
   });
 
   it("asks for pasted text when the page has no readable text", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(htmlResponse("<div id=app></div>")));
-    await expect(
-      fetchPresentationText("https://view.genially.com/abc"),
-    ).rejects.toMatchObject({ status: 422 });
+    await expect(fetchImportSource("https://view.genially.com/abc")).rejects.toMatchObject({ status: 422 });
   });
 });
 

@@ -1,4 +1,11 @@
-import { htmlToText, isAllowedPresentationUrl } from "@/lib/courses/extract";
+import { lookup } from "node:dns/promises";
+import {
+  type ImportFileType,
+  htmlToText,
+  isImportFileType,
+  isPrivateAddress,
+  isPublicWebUrl,
+} from "@/lib/courses/extract";
 import type {
   AddWordsResult,
   ImportedGrammar,
@@ -24,13 +31,20 @@ export class SlideImportError extends Error {
   }
 }
 
-const FETCH_TIMEOUT_MS = 12_000;
+const FETCH_TIMEOUT_MS = 15_000;
 const MAX_PAGE_BYTES = 5_000_000;
-const MAX_REDIRECTS = 3;
+/** PDFs are sent to the AI whole; keep them within its inline document limit. */
+export const MAX_DOCUMENT_BYTES = 15_000_000;
+const MAX_REDIRECTS = 4;
 const MIN_USEFUL_TEXT = 80;
 
-async function readCapped(response: Response): Promise<string> {
-  if (!response.body) return "";
+/** What the AI reads: plain text, or a PDF / image it reads itself. */
+export type ImportSource =
+  | { kind: "text"; text: string }
+  | { kind: "file"; mimeType: ImportFileType; base64: string };
+
+async function readCapped(response: Response, maxBytes: number): Promise<Buffer | null> {
+  if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -38,63 +52,101 @@ async function readCapped(response: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_PAGE_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel();
-      break;
+      return null;
     }
     chunks.push(value);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
+}
+
+/** Refuses hosts that resolve to a private or local address (protects internal services). */
+async function assertPublicHost(url: string): Promise<void> {
+  const { hostname } = new URL(url);
+  let addresses: { address: string }[];
+  try {
+    addresses = await lookup(hostname, { all: true, verbatim: true });
+  } catch {
+    throw new SlideImportError("Couldn't find that website. Check the link.", 400);
+  }
+  if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
+    throw new SlideImportError("That link isn't a public website.", 400);
+  }
+}
+
+function sniffFileType(contentType: string, bytes: Buffer): ImportFileType | null {
+  const type = contentType.split(";")[0].trim().toLowerCase();
+  if (isImportFileType(type)) return type;
+  if (bytes.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
+  return null;
 }
 
 /**
- * Downloads a Gamma or Genially presentation and returns its text. Every
- * redirect hop is checked against the same host allowlist.
+ * Downloads any public web page or file and returns what the AI should read:
+ * the page's text, or the PDF / image itself. Every redirect hop is checked.
  */
-export async function fetchPresentationText(link: string): Promise<string> {
+export async function fetchImportSource(link: string): Promise<ImportSource> {
   let url = link.trim();
-  if (!isAllowedPresentationUrl(url)) {
-    throw new SlideImportError("Use a Gamma or Genially link (https), or paste the slide text.");
+  if (!isPublicWebUrl(url)) {
+    throw new SlideImportError("Paste a full web link (https://…), upload a file, or paste the text.");
   }
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    await assertPublicHost(url);
     let response: Response;
     try {
       response = await fetch(url, {
         redirect: "manual",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        headers: { Accept: "text/html", "User-Agent": "FluencyStudio/1.0 (slide import)" },
+        headers: {
+          Accept: "text/html,application/xhtml+xml,application/pdf,image/*;q=0.8,*/*;q=0.5",
+          "User-Agent": "FluencyStudio/1.0 (lesson import)",
+        },
       });
     } catch {
-      throw new SlideImportError("Couldn't open that link. Check it, or paste the slide text instead.", 502);
+      throw new SlideImportError("Couldn't open that link. Check it, or paste the text instead.", 502);
     }
 
     if (response.status >= 300 && response.status < 400) {
       const next = response.headers.get("location");
       const resolved = next ? new URL(next, url).toString() : "";
-      if (!resolved || !isAllowedPresentationUrl(resolved)) {
-        throw new SlideImportError("That link points somewhere else. Paste the slide text instead.");
+      if (!resolved || !isPublicWebUrl(resolved)) {
+        throw new SlideImportError("That link redirects somewhere we can't open. Paste the text instead.");
       }
       url = resolved;
       continue;
     }
     if (!response.ok) {
       throw new SlideImportError(
-        "The slides didn't open (they may be private). Paste the slide text instead.",
+        "The page didn't open (it may be private or need a login). Download it and upload the file, or paste the text.",
         502,
       );
     }
 
-    const text = htmlToText(await readCapped(response));
+    const contentType = response.headers.get("content-type") ?? "";
+    const looksLikeFile = !/text\/|html|xml|json/i.test(contentType);
+    const bytes = await readCapped(response, looksLikeFile ? MAX_DOCUMENT_BYTES : MAX_PAGE_BYTES);
+    if (!bytes) {
+      throw new SlideImportError("That file is too big to read. Upload a smaller part, or paste the text.", 413);
+    }
+
+    const fileType = sniffFileType(contentType, bytes);
+    if (fileType) return { kind: "file", mimeType: fileType, base64: bytes.toString("base64") };
+    if (looksLikeFile && contentType) {
+      throw new SlideImportError("We can read web pages, PDFs and images. Paste the text for other files.", 415);
+    }
+
+    const text = htmlToText(new TextDecoder().decode(bytes));
     if (text.length < MIN_USEFUL_TEXT) {
       throw new SlideImportError(
-        "Couldn't read text from these slides. Open them, copy everything, and paste it here.",
+        "Couldn't read text from that page. Open it, copy everything, and paste it here.",
         422,
       );
     }
-    return text;
+    return { kind: "text", text };
   }
-  throw new SlideImportError("Too many redirects. Paste the slide text instead.");
+  throw new SlideImportError("Too many redirects. Paste the text instead.");
 }
 
 /**
