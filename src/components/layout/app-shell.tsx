@@ -171,7 +171,7 @@ export function AppShell({ children, initialDemoMode = false }: AppShellProps) {
         isLoadingSession={isLoadingProfile}
         overallCefr={overallCefr}
         estimatedIeltsBand={estimatedIeltsBand}
-        showLevelBadge={dailySummary?.hasBandEvidence !== false}
+        showLevelBadge={dailySummary?.hasBandEvidence === true}
         targetIeltsBand={targetIeltsBand}
         isDemoMode={isDemoMode}
         onOpenTutor={() => setTutorOpen(true)}

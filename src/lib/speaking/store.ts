@@ -538,15 +538,16 @@ export async function getWeakSoundsForUser(
   );
 
   // Older builds inserted the demo seeds with fake error counts. Reset rows that
-  // were never touched since then (same count, practice date before creation).
+  // were never touched since then: same count as the seed, and either never
+  // practiced or carrying the seed's backdated practice date.
   const untouchedSeedRows = rows.filter((row) => {
     const seed = seedByPattern.get(row.phonemeOrPattern.trim().toLowerCase());
-    return Boolean(
-      seed &&
-        row.errorCount > 0 &&
-        row.errorCount === seed.errorCount &&
-        row.lastPracticedAt &&
-        row.lastPracticedAt.getTime() < row.createdAt.getTime(),
+    if (!seed || row.errorCount <= 0 || row.errorCount !== seed.errorCount) {
+      return false;
+    }
+    return (
+      row.lastPracticedAt === null ||
+      row.lastPracticedAt.getTime() < row.createdAt.getTime()
     );
   });
 
