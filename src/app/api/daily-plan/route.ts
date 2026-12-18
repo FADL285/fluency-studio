@@ -7,7 +7,7 @@ import {
   isDatabaseConfigured,
   schema,
 } from "@/lib/db";
-import { getCourseHomeForUser } from "@/lib/courses/store";
+import { getCourseHomeForUser } from "@/features/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
 import {
   getBenchmarksForUser,

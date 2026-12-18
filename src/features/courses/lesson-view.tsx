@@ -11,7 +11,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { courseRequest, pluralize } from "@/features/courses/api";
+import { courseRequest, isNotFound, pluralize } from "@/features/courses/api";
 import { CourseProgressLine } from "@/features/courses/progress-line";
 import { containsArabic, MAX_WORDS_PER_PASTE, parseWordLines } from "@/lib/courses/parse";
 import type { AddWordsResult, LessonDetailDto } from "@/lib/courses/types";
@@ -33,13 +33,18 @@ export function LessonView({ lessonId }: { lessonId: string }) {
   const router = useRouter();
   const [detail, setDetail] = React.useState<LessonDetailDto | null>(null);
   const [notFound, setNotFound] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [reloadKey, setReloadKey] = React.useState(0);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
 
+  // Refresh after a save; keeps what is on screen if the refresh fails.
   const reload = React.useCallback(async () => {
     try {
       setDetail(await courseRequest<LessonDetailDto>(`/api/lessons/${lessonId}`));
-    } catch {
-      setNotFound(true);
+      setLoadError(null);
+    } catch (error) {
+      if (isNotFound(error)) setNotFound(true);
+      else toast.error("Saved, but couldn't refresh the lesson. Reload the page to see it.");
     }
   }, [lessonId]);
 
@@ -47,15 +52,19 @@ export function LessonView({ lessonId }: { lessonId: string }) {
     let active = true;
     courseRequest<LessonDetailDto>(`/api/lessons/${lessonId}`)
       .then((data) => {
-        if (active) setDetail(data);
+        if (!active) return;
+        setDetail(data);
+        setLoadError(null);
       })
-      .catch(() => {
-        if (active) setNotFound(true);
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (isNotFound(error)) setNotFound(true);
+        else setLoadError((error as Error).message);
       });
     return () => {
       active = false;
     };
-  }, [lessonId]);
+  }, [lessonId, reloadKey]);
 
   const deleteLesson = async () => {
     if (!detail) return;
@@ -76,6 +85,19 @@ export function LessonView({ lessonId }: { lessonId: string }) {
           <Link href="/learn" className={cn(buttonVariants({ variant: "outline" }), "mt-3")}>
             Back to my courses
           </Link>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!detail && loadError) {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <Card className="p-6 text-center">
+          <p className="text-sm text-ink-muted">{loadError}</p>
+          <Button variant="outline" className="mt-3" onClick={() => setReloadKey((k) => k + 1)}>
+            Try again
+          </Button>
         </Card>
       </div>
     );
@@ -274,6 +296,7 @@ function AddWordsForm({ lessonId, onAdded }: { lessonId: string; onAdded: () => 
         onChange={(e) => setText(e.target.value)}
         rows={5}
         dir="auto"
+        readOnly={saving}
         placeholder={"commute\nget used to - يتعوّد على\nrarely"}
       />
       <p className={cn("text-xs", tooMany ? "text-danger" : "text-ink-muted")}>
@@ -324,6 +347,9 @@ function AddGrammarForm({ lessonId, onAdded }: { lessonId: string; onAdded: () =
       setExamples("");
       setOpen(false);
       await onAdded();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+      }
     } catch (error) {
       toast.error((error as Error).message);
     } finally {
@@ -342,6 +368,7 @@ function AddGrammarForm({ lessonId, onAdded }: { lessonId: string; onAdded: () =
           maxLength={160}
           autoFocus
           required
+          readOnly={saving}
         />
       </label>
       <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
@@ -354,6 +381,7 @@ function AddGrammarForm({ lessonId, onAdded }: { lessonId: string; onAdded: () =
           placeholder="بنستخدمه لحاجة حصلت ولسه ليها أثر دلوقتي… (English or Arabic)"
           maxLength={4000}
           required
+          readOnly={saving}
         />
       </label>
       <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
@@ -366,6 +394,7 @@ function AddGrammarForm({ lessonId, onAdded }: { lessonId: string; onAdded: () =
           rows={3}
           placeholder={"I have lived here for five years.\nShe has just finished her homework."}
           maxLength={4000}
+          readOnly={saving}
         />
       </label>
       <div className="flex gap-2">
@@ -377,7 +406,7 @@ function AddGrammarForm({ lessonId, onAdded }: { lessonId: string; onAdded: () =
           {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
           Save rule
         </Button>
-        <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+        <Button type="button" variant="ghost" disabled={saving} onClick={() => setOpen(false)}>
           Cancel
         </Button>
       </div>

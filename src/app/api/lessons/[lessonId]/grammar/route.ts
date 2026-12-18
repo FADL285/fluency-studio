@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { courseErrorResponse } from "@/lib/courses/http";
+import { courseErrorResponse } from "@/features/courses/http";
 import { parseExampleLines } from "@/lib/courses/parse";
-import { addGrammarToLessonForUser } from "@/lib/courses/store";
+import { addGrammarToLessonForUser } from "@/features/courses/store";
 
 const addGrammarSchema = z.object({
   title: z.string().trim().min(1).max(160),

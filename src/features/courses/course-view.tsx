@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { courseRequest, pluralize } from "@/features/courses/api";
+import { courseRequest, isNotFound, pluralize } from "@/features/courses/api";
 import { CourseProgressLine } from "@/features/courses/progress-line";
 import type { CourseDetailDto, LessonSummaryDto } from "@/lib/courses/types";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,8 @@ export function CourseView({ courseId }: { courseId: string }) {
   const router = useRouter();
   const [detail, setDetail] = React.useState<CourseDetailDto | null>(null);
   const [notFound, setNotFound] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [reloadKey, setReloadKey] = React.useState(0);
   const [lessonTitle, setLessonTitle] = React.useState("");
   const [adding, setAdding] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
@@ -26,15 +28,19 @@ export function CourseView({ courseId }: { courseId: string }) {
     let active = true;
     courseRequest<CourseDetailDto>(`/api/courses/${courseId}`)
       .then((data) => {
-        if (active) setDetail(data);
+        if (!active) return;
+        setDetail(data);
+        setLoadError(null);
       })
-      .catch(() => {
-        if (active) setNotFound(true);
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (isNotFound(error)) setNotFound(true);
+        else setLoadError((error as Error).message);
       });
     return () => {
       active = false;
     };
-  }, [courseId]);
+  }, [courseId, reloadKey]);
 
   const addLesson = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -72,6 +78,19 @@ export function CourseView({ courseId }: { courseId: string }) {
           <Link href="/learn" className={cn(buttonVariants({ variant: "outline" }), "mt-3")}>
             Back to my courses
           </Link>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!detail && loadError) {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <Card className="p-6 text-center">
+          <p className="text-sm text-ink-muted">{loadError}</p>
+          <Button variant="outline" className="mt-3" onClick={() => setReloadKey((k) => k + 1)}>
+            Try again
+          </Button>
         </Card>
       </div>
     );

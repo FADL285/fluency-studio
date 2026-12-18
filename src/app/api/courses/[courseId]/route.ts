@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { courseErrorResponse } from "@/lib/courses/http";
-import { deleteCourseForUser, getCourseDetailForUser } from "@/lib/courses/store";
+import { courseErrorResponse } from "@/features/courses/http";
+import { deleteCourseForUser, getCourseDetailForUser } from "@/features/courses/store";
 
 type Context = { params: Promise<{ courseId: string }> };
 

@@ -93,6 +93,18 @@ export async function cacheDueCards(
 }
 
 /**
+ * Drops one reviewed card from the cached due deck, leaving the rest in place.
+ */
+export async function removeCachedDueCard(
+  cardId: string,
+  userId?: string,
+): Promise<void> {
+  const db = await getOfflineDb();
+  if (!db) return;
+  await db.delete("dueCards", `${normalizeUserScope(userId)}:${cardId}`);
+}
+
+/**
  * Reads cached due FSRS cards for the given user when the network is unavailable.
  */
 export async function getCachedDueCards(

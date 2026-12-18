@@ -27,6 +27,7 @@ import {
   enqueueOfflineReview,
   getCachedDueCards,
   getPendingOfflineReviews,
+  removeCachedDueCard,
   syncPendingReviews,
 } from "@/lib/fsrs/offline-db";
 import { containsArabic } from "@/lib/courses/parse";
@@ -112,6 +113,9 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
   const [syncing, setSyncing] = React.useState(false);
 
   const cardShownAtRef = React.useRef<number>(0);
+  // Only the latest card load may update the queue (an older due-only load can finish last).
+  const loadSeqRef = React.useRef(0);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const scopeLessonId = scope?.lessonId;
   const scopeCourseId = scope?.courseId;
   const isScoped = Boolean(scopeLessonId || scopeCourseId);
@@ -127,7 +131,15 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
         );
         if (res.status === 401 || res.status === 403) {
           toast.error("Sign in required to load your personal flashcard deck.");
-          return { cards: [], offline: false, totalCards: null };
+          return { cards: [], offline: false, totalCards: null, error: null };
+        }
+        if (isScoped && res.status === 404) {
+          return {
+            cards: [],
+            offline: false,
+            totalCards: null,
+            error: "This lesson or course doesn't exist anymore.",
+          };
         }
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
@@ -145,21 +157,31 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
         if (!includeAll && !isScoped) {
           await cacheDueCards(cards, userScopeId);
         }
-        return { cards, offline: false, totalCards };
+        return { cards, offline: false, totalCards, error: null };
       } catch {
         if (isScoped) {
-          toast.error("Could not load this lesson's cards. Check your connection.");
-          return { cards: [], offline: false, totalCards: null };
+          return {
+            cards: [],
+            offline: false,
+            totalCards: null,
+            error: "Couldn't load these cards. Check your connection and try again.",
+          };
         }
         const cached = await getCachedDueCards(userScopeId);
-        return { cards: cached, offline: true, totalCards: null };
+        return { cards: cached, offline: true, totalCards: null, error: null };
       }
     },
     [isScoped, onScopeLabel, scopeCourseId, scopeLessonId, userScopeId],
   );
 
   const applyCardsSnapshot = React.useCallback(
-    (cards: FsrsDueCardView[], offline: boolean, totalCards: number | null = null) => {
+    (
+      cards: FsrsDueCardView[],
+      offline: boolean,
+      totalCards: number | null = null,
+      error: string | null = null,
+    ) => {
+      setLoadError(error);
       setDeckSize(totalCards);
       setQueue(cards);
       setTotalInitial(cards.length);
@@ -174,10 +196,12 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
 
   const loadCards = React.useCallback(
     async (includeAll = false) => {
+      const seq = ++loadSeqRef.current;
       setLoading(true);
       setPracticeAllMode(includeAll);
-      const { cards, offline, totalCards } = await fetchCardsSnapshot(includeAll);
-      applyCardsSnapshot(cards, offline, totalCards);
+      const { cards, offline, totalCards, error } = await fetchCardsSnapshot(includeAll);
+      if (seq !== loadSeqRef.current) return;
+      applyCardsSnapshot(cards, offline, totalCards, error);
     },
     [applyCardsSnapshot, fetchCardsSnapshot],
   );
@@ -235,9 +259,10 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
   React.useEffect(() => {
     let active = true;
 
-    void fetchCardsSnapshot(false).then(({ cards, offline, totalCards }) => {
-      if (!active) return;
-      applyCardsSnapshot(cards, offline, totalCards);
+    const seq = ++loadSeqRef.current;
+    void fetchCardsSnapshot(false).then(({ cards, offline, totalCards, error }) => {
+      if (!active || seq !== loadSeqRef.current) return;
+      applyCardsSnapshot(cards, offline, totalCards, error);
     });
     void getPendingOfflineReviews(userScopeId).then((pending) => {
       if (!active) return;
@@ -328,6 +353,9 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
       cardShownAtRef.current = Date.now();
       if (!isScoped && !practiceAllMode) {
         await cacheDueCards(remaining, userScopeId);
+      } else {
+        // Keep the full cached deck, but drop the card that was just reviewed.
+        await removeCachedDueCard(cardId, userScopeId);
       }
 
       if (queuedOffline) {
@@ -480,6 +508,16 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             <div className="h-12 w-64 rounded-xl bg-surface-muted motion-safe:animate-pulse" />
             <div className="h-24 w-full rounded-xl bg-surface-muted motion-safe:animate-pulse" />
           </div>
+        </Card>
+      ) : !current && loadError ? (
+        <Card className="p-6 sm:p-10 text-center">
+          <CardContent className="mx-auto flex max-w-md flex-col items-center gap-3 p-0">
+            <p className="text-sm text-ink-muted">{loadError}</p>
+            <Button variant="outline" onClick={() => void loadCards(practiceAllMode)} className="gap-2">
+              <RefreshCw className="size-4" aria-hidden="true" />
+              Try again
+            </Button>
+          </CardContent>
         </Card>
       ) : !current && isScoped && deckSize === 0 && completedCount === 0 ? (
         <Card className="p-6 sm:p-10 text-center">

@@ -12,7 +12,7 @@ import {
   getLessonDetailForUser,
   getScopedCardKeys,
   listCoursesForUser,
-} from "@/lib/courses/store";
+} from "@/features/courses/store";
 
 const USER = "course-test-user";
 
@@ -57,6 +57,7 @@ describe("course store (Local Demo Mode)", () => {
     const words = await addWordsToLessonForUser(USER, lesson1.id, [
       { term: "commute" },
       { term: "get used to", meaning: "يتعوّد على" },
+      { term: "Commute" },
     ]);
     expect(words.failed).toEqual([]);
     expect(words.added + words.alreadySaved).toBe(2);

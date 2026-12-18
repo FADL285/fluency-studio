@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { courseErrorResponse } from "@/lib/courses/http";
+import { courseErrorResponse } from "@/features/courses/http";
 import { MAX_WORDS_PER_PASTE, parseWordLines } from "@/lib/courses/parse";
-import { addWordsToLessonForUser } from "@/lib/courses/store";
+import { addWordsToLessonForUser } from "@/features/courses/store";
 
 const addWordsSchema = z.object({ text: z.string().max(20_000) });
 

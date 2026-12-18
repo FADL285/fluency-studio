@@ -11,13 +11,14 @@ import {
 } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
 import { createInitialFsrsCard } from "@/lib/fsrs/scheduler";
+import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type {
   FsrsCardDto,
   FsrsItemType,
   GrammarNoteDto,
   VocabItemDto,
 } from "@/lib/types/domain";
-import type { ParsedWordLine } from "./parse";
+import type { ParsedWordLine } from "@/lib/courses/parse";
 import type {
   AddWordsResult,
   ContinueLessonDto,
@@ -26,7 +27,7 @@ import type {
   CourseSummaryDto,
   LessonDetailDto,
   LessonSummaryDto,
-} from "./types";
+} from "@/lib/courses/types";
 
 // ============================================================================
 // Shared record shapes (DB rows and Local Demo Mode use the same fields)
@@ -550,7 +551,17 @@ export async function addWordsToLessonForUser(
   );
   const now = new Date();
 
-  const outcomes = await mapWithConcurrency(words, 4, async (word) => {
+  // Same lemma twice in one paste would race in the capture pipeline; keep the first.
+  const seenLemmas = new Set<string>();
+  const uniqueWords = words.filter((word) => {
+    const lemma = normalizeLemma(word.term);
+    if (seenLemmas.has(lemma)) return false;
+    seenLemmas.add(lemma);
+    return true;
+  });
+
+  type Outcome = { ok: true; status: "created" | "deduplicated" } | { ok: false; word: ParsedWordLine };
+  const outcomes = await mapWithConcurrency<ParsedWordLine, Outcome>(uniqueWords, 4, async (word) => {
     try {
       const capture = await captureAndSchedule({
         userId,
@@ -560,17 +571,22 @@ export async function addWordsToLessonForUser(
         meaningArOverride: word.meaning,
       });
       await linkItemToLesson(lesson, "vocab", capture.item.id, now);
-      return capture.status;
+      return { ok: true, status: capture.status === "created" ? "created" : "deduplicated" };
     } catch {
-      return word.term;
+      return { ok: false, word };
     }
   });
 
   const result: AddWordsResult = { added: 0, alreadySaved: 0, failed: [] };
   for (const outcome of outcomes) {
-    if (outcome === "created") result.added += 1;
-    else if (outcome === "deduplicated") result.alreadySaved += 1;
-    else result.failed.push(outcome);
+    if (!outcome.ok) {
+      result.failed.push(
+        outcome.word.meaning
+          ? `${outcome.word.term} - ${outcome.word.meaning}`
+          : outcome.word.term,
+      );
+    } else if (outcome.status === "created") result.added += 1;
+    else result.alreadySaved += 1;
   }
 
   await touchLessonAndCourse(lesson, new Date());
@@ -617,41 +633,54 @@ export async function addGrammarToLessonForUser(
     const embedding = await generateEmbedding768(
       `${note.title} — ${note.explanationAr}`,
     ).catch(() => null);
-    await db.insert(schema.grammarNotes).values({
-      id: note.id,
-      userId,
-      title: note.title,
-      cefrLevel: note.cefrLevel,
-      explanationAr: note.explanationAr,
-      commonMistakesAr: note.commonMistakesAr,
-      examples: note.examples,
-      miniQuiz: [],
-      sourceType: note.sourceType,
-      embedding,
-      createdAt: now,
-      updatedAt: now,
-    });
-    await db.insert(schema.fsrsCards).values({
-      id: card.id,
-      userId,
-      itemType: card.itemType,
-      itemId: card.itemId,
-      state: card.state,
-      due: new Date(card.due),
-      stability: card.stability,
-      difficulty: card.difficulty,
-      elapsedDays: card.elapsedDays,
-      scheduledDays: card.scheduledDays,
-      reps: card.reps,
-      lapses: card.lapses,
-      lastReview: null,
-      createdAt: now,
-      updatedAt: now,
-    });
+    // Note, card and lesson link land together, so a failed save leaves nothing behind.
+    await db.batch([
+      db.insert(schema.grammarNotes).values({
+        id: note.id,
+        userId,
+        title: note.title,
+        cefrLevel: note.cefrLevel,
+        explanationAr: note.explanationAr,
+        commonMistakesAr: note.commonMistakesAr,
+        examples: note.examples,
+        miniQuiz: [],
+        sourceType: note.sourceType,
+        embedding,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      db.insert(schema.fsrsCards).values({
+        id: card.id,
+        userId,
+        itemType: card.itemType,
+        itemId: card.itemId,
+        state: card.state,
+        due: new Date(card.due),
+        stability: card.stability,
+        difficulty: card.difficulty,
+        elapsedDays: card.elapsedDays,
+        scheduledDays: card.scheduledDays,
+        reps: card.reps,
+        lapses: card.lapses,
+        lastReview: null,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      db.insert(schema.lessonItems).values({
+        id: crypto.randomUUID(),
+        lessonId: lesson.id,
+        userId,
+        itemType: "grammar",
+        itemId: note.id,
+        createdAt: now,
+      }),
+    ]);
   }
 
-  await linkItemToLesson(lesson, "grammar", note.id, now);
-  await touchLessonAndCourse(lesson, now);
+  if (!isDatabaseConfigured()) {
+    await linkItemToLesson(lesson, "grammar", note.id, now);
+  }
+  await touchLessonAndCourse(lesson, now).catch(() => undefined);
   return note;
 }
 
