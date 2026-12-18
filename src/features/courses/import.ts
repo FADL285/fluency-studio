@@ -8,17 +8,23 @@ import {
 } from "@/lib/courses/extract";
 import type {
   AddWordsResult,
+  ImportDestination,
+  ImportItemStatus,
   ImportedGrammar,
   ImportedWord,
+  SessionImportPreview,
   SessionImportResult,
 } from "@/lib/courses/types";
+import { loadUserVaultSnapshot } from "@/features/capture/capture-service";
 import {
   CourseNotFoundError,
-  addGrammarToLessonForUser,
-  addWordsToLessonForUser,
+  addGrammarForUser,
+  addWordsForUser,
   createLessonForUser,
   findLesson,
+  linkExistingItemsToLesson,
 } from "@/features/courses/store";
+import { isSameGrammarTopic, looseTermKey } from "@/lib/courses/dedup";
 
 /** A problem the learner can fix (bad link, unreadable slides), shown as-is. */
 export class SlideImportError extends Error {
@@ -149,10 +155,63 @@ export async function fetchImportSource(link: string): Promise<ImportSource> {
   throw new SlideImportError("Too many redirects. Paste the text instead.");
 }
 
+/** A card remembered for this long counts as known, so its word starts unticked. */
+const KNOWN_INTERVAL_DAYS = 21;
+
 /**
- * Saves the words and grammar the learner kept from the preview. Creates the
- * session as a new lesson, or, on a retry, adds to the lesson already created.
+ * Marks each word and rule in a preview against what the learner already has:
+ * "new", "saved" (already in review, maybe in another form) or "known"
+ * (remembered for three weeks or more). Matching is by loose key, so
+ * "worried about" finds "worry about" and "First conditional" finds
+ * "The first conditional".
  */
+export async function annotatePreview(
+  userId: string,
+  preview: SessionImportPreview,
+): Promise<SessionImportPreview> {
+  const { vocab, grammar, cards } = await loadUserVaultSnapshot(userId);
+  const ownCards = new Map(
+    cards.filter((card) => card.userId === userId).map((card) => [`${card.itemType}:${card.itemId}`, card]),
+  );
+  const statusOf = (itemType: "vocab" | "grammar", id: string): ImportItemStatus => {
+    const card = ownCards.get(`${itemType}:${id}`);
+    return card && card.state === 2 && card.scheduledDays >= KNOWN_INTERVAL_DAYS ? "known" : "saved";
+  };
+
+  const vocabByKey = new Map<string, { id: string; term: string }>();
+  for (const item of vocab) {
+    if (!ownCards.has(`vocab:${item.id}`)) continue;
+    const key = looseTermKey(item.term);
+    if (key && !vocabByKey.has(key)) vocabByKey.set(key, { id: item.id, term: item.term });
+  }
+  const ownGrammar = grammar.filter((note) => ownCards.has(`grammar:${note.id}`));
+
+  return {
+    ...preview,
+    words: preview.words.map((word) => {
+      const match = vocabByKey.get(looseTermKey(word.term));
+      if (!match) return { ...word, status: "new" };
+      return {
+        ...word,
+        status: statusOf("vocab", match.id),
+        existingId: match.id,
+        ...(match.term.toLowerCase() !== word.term.toLowerCase() ? { existingTerm: match.term } : {}),
+      };
+    }),
+    grammar: preview.grammar.map((rule) => {
+      const match = ownGrammar.find((note) => isSameGrammarTopic(note.title, rule.title));
+      if (!match) return { ...rule, status: "new" };
+      return {
+        ...rule,
+        status: statusOf("grammar", match.id),
+        existingId: match.id,
+        ...(match.title !== rule.title ? { existingTitle: match.title } : {}),
+      };
+    }),
+  };
+}
+
+/** Saves a course session; kept for the course page and its tests. */
 export async function importSessionForUser(
   userId: string,
   courseId: string,
@@ -163,43 +222,83 @@ export async function importSessionForUser(
     grammar: ImportedGrammar[];
   },
 ): Promise<SessionImportResult> {
-  let lessonId: string;
-  if (input.lessonId) {
-    const existing = await findLesson(userId, input.lessonId);
-    if (existing.courseId !== courseId) throw new CourseNotFoundError("lesson");
-    lessonId = existing.id;
-  } else {
-    lessonId = (await createLessonForUser(userId, courseId, input.title)).id;
+  return importForUser(userId, {
+    title: input.title,
+    destination: { type: "course", courseId, lessonId: input.lessonId },
+    words: input.words,
+    grammar: input.grammar,
+  });
+}
+
+/**
+ * Saves what the learner kept from a preview. New items get review cards.
+ * Items they already have are never duplicated: in a course they are linked to
+ * the lesson, and straight into review they are skipped. A course import
+ * creates the lesson, or on a retry adds to the one already created.
+ */
+export async function importForUser(
+  userId: string,
+  input: {
+    title: string;
+    destination: ImportDestination;
+    sourceUrl?: string;
+    words: ImportedWord[];
+    grammar: ImportedGrammar[];
+  },
+): Promise<SessionImportResult> {
+  const { destination } = input;
+  let lessonId: string | null = null;
+  if (destination.type === "course") {
+    if (destination.lessonId) {
+      const existing = await findLesson(userId, destination.lessonId);
+      if (existing.courseId !== destination.courseId) throw new CourseNotFoundError("lesson");
+      lessonId = existing.id;
+    } else {
+      lessonId = (await createLessonForUser(userId, destination.courseId, input.title)).id;
+    }
   }
 
-  // From here on the lesson exists: report failures per item with its id, never throw,
+  const newWords = input.words.filter((word) => !word.existingId);
+  const newGrammar = input.grammar.filter((rule) => !rule.existingId);
+  const existingItems = [
+    ...input.words.filter((w) => w.existingId).map((w) => ({ itemType: "vocab" as const, itemId: w.existingId! })),
+    ...input.grammar.filter((g) => g.existingId).map((g) => ({ itemType: "grammar" as const, itemId: g.existingId! })),
+  ];
+
+  // From here on a lesson may exist: report failures per item, never throw,
   // so a retry goes into the same lesson instead of creating another one.
+  let linked = 0;
+  if (lessonId && existingItems.length) {
+    linked = await linkExistingItemsToLesson(userId, lessonId, existingItems).catch(() => 0);
+  }
+
   let words: AddWordsResult = { added: 0, alreadySaved: 0, failed: [] };
-  if (input.words.length) {
+  if (newWords.length) {
     try {
-      words = await addWordsToLessonForUser(
+      words = await addWordsForUser(
         userId,
         lessonId,
-        input.words.map((word) => ({
+        newWords.map((word) => ({
           term: word.term,
           ...(word.meaningAr ? { meaning: word.meaningAr } : {}),
           ...(word.exampleEn ? { example: word.exampleEn } : {}),
         })),
+        { sourceUrl: input.sourceUrl, tags: lessonId ? [] : [input.title].filter(Boolean) },
       );
     } catch {
-      const terms = input.words.map((word) => word.term);
+      const terms = newWords.map((word) => word.term);
       words = { added: 0, alreadySaved: 0, failed: terms, failedTerms: terms };
     }
   }
   // Match on exact terms: "check" must not be retried because "check - in" failed.
   const failedTermSet = new Set(words.failedTerms ?? []);
-  const failedWords = input.words.filter((word) => failedTermSet.has(word.term));
+  const failedWords = newWords.filter((word) => failedTermSet.has(word.term));
 
   let grammarAdded = 0;
   const failedGrammar: ImportedGrammar[] = [];
-  for (const rule of input.grammar) {
+  for (const rule of newGrammar) {
     try {
-      await addGrammarToLessonForUser(userId, lessonId, {
+      await addGrammarForUser(userId, lessonId, {
         title: rule.title,
         explanation: rule.explanationAr,
         examples: rule.examples,
@@ -212,6 +311,7 @@ export async function importSessionForUser(
 
   return {
     lessonId,
+    linked,
     wordsAdded: words.added,
     wordsAlreadySaved: words.alreadySaved,
     grammarAdded,

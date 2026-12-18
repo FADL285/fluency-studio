@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SlideImportError,
   fetchImportSource,
+  annotatePreview,
+  importForUser,
   importSessionForUser,
 } from "@/features/courses/import";
 import {
@@ -115,7 +117,7 @@ describe("importSessionForUser", () => {
     expect(result.failedGrammar).toEqual([]);
     expect(result.grammarAdded).toBe(1);
 
-    const detail = await getLessonDetailForUser(user, result.lessonId);
+    const detail = await getLessonDetailForUser(user, result.lessonId!);
     expect(detail.lesson.title).toBe("Session 7: Life experiences");
     expect(detail.words.map((w) => w.term).sort()).toEqual(["look on the bright side", "worry about"]);
     expect(detail.words.find((w) => w.term === "worry about")?.primaryMeaningAr).toBe("يقلق من");
@@ -143,22 +145,77 @@ describe("importSessionForUser retry", () => {
     });
     const retry = await importSessionForUser(user, course.id, {
       title: "Session 6",
-      lessonId: first.lessonId,
+      lessonId: first.lessonId!,
       words: [],
       grammar: [{ title: "Modals", explanationAr: "must = لازم", examples: [] }],
     });
     expect(retry.lessonId).toBe(first.lessonId);
-    const detail = await getLessonDetailForUser(user, first.lessonId);
+    const detail = await getLessonDetailForUser(user, first.lessonId!);
     expect(detail.words).toHaveLength(1);
     expect(detail.grammar).toHaveLength(1);
 
     await expect(
       importSessionForUser(user, other.id, {
         title: "x",
-        lessonId: first.lessonId,
+        lessonId: first.lessonId!,
         words: [],
         grammar: [{ title: "Modals", explanationAr: "must = لازم", examples: [] }],
       }),
     ).rejects.toThrow();
+  });
+});
+
+describe("annotatePreview and importForUser (no course)", () => {
+  beforeEach(() => {
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("GEMINI_API_KEY", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("marks words already in review, saves only new ones, and links existing ones into a lesson", async () => {
+    const user = "import-dedup-user";
+    const first = await importForUser(user, {
+      title: "BBC article",
+      destination: { type: "review" },
+      words: [{ term: "worry about", meaningAr: "يقلق من", exampleEn: "" }],
+      grammar: [{ title: "First conditional", explanationAr: "If + present, will", examples: [] }],
+    });
+    expect(first.lessonId).toBeNull();
+    expect(first.wordsAdded).toBe(1);
+    expect(first.grammarAdded).toBe(1);
+
+    const preview = await annotatePreview(user, {
+      isLessonMaterial: true,
+      sessionTitle: "Session 7",
+      words: [
+        { term: "worried about", meaningAr: "قلقان من", exampleEn: "" },
+        { term: "carry on", meaningAr: "يكمّل", exampleEn: "" },
+      ],
+      grammar: [
+        { title: "The first conditional (real future)", explanationAr: "…", examples: [] },
+        { title: "Second conditional", explanationAr: "…", examples: [] },
+      ],
+    });
+    expect(preview.words.map((w) => [w.term, w.status, w.existingTerm])).toEqual([
+      ["worried about", "saved", "worry about"],
+      ["carry on", "new", undefined],
+    ]);
+    expect(preview.grammar.map((g) => g.status)).toEqual(["saved", "new"]);
+
+    const course = await createCourseForUser(user, { title: "Level 8", provider: null });
+    const result = await importForUser(user, {
+      title: "Session 7",
+      destination: { type: "course", courseId: course.id },
+      words: preview.words,
+      grammar: preview.grammar,
+    });
+    expect(result.linked).toBe(2);
+    expect(result.wordsAdded).toBe(1);
+    expect(result.grammarAdded).toBe(1);
+    const detail = await getLessonDetailForUser(user, result.lessonId!);
+    expect(detail.words.map((w) => w.term).sort()).toEqual(["carry on", "worry about"]);
+    expect(detail.grammar.map((g) => g.title).sort()).toEqual(["First conditional", "Second conditional"]);
   });
 });

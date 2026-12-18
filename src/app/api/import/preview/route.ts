@@ -7,9 +7,9 @@ import { courseErrorResponse } from "@/features/courses/http";
 import {
   type ImportSource,
   SlideImportError,
+  annotatePreview,
   fetchImportSource,
 } from "@/features/courses/import";
-import { getCourseDetailForUser } from "@/features/courses/store";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -54,20 +54,16 @@ async function readSource(request: Request): Promise<ImportSource> {
 }
 
 /**
- * POST /api/courses/[courseId]/import/preview
+ * POST /api/import/preview
  * Body: JSON { url } (any public page or PDF link) or { text }, or multipart
- * form data with `file` (PDF or image). Returns what the AI found. Nothing is saved.
+ * form data with `file` (PDF or image). Returns what the AI found, each item
+ * marked new / saved / known against the learner's own items. Nothing is saved.
  */
-export async function POST(
-  request: Request,
-  context: { params: Promise<{ courseId: string }> },
-) {
+export async function POST(request: Request) {
   const user = await resolveRequestUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { courseId } = await context.params;
   try {
-    await getCourseDetailForUser(user.id, courseId);
     const source = await readSource(request);
     const preview = await extractSessionContent(
       source.kind === "file"
@@ -86,7 +82,7 @@ export async function POST(
         { status: 422 },
       );
     }
-    return NextResponse.json({ preview });
+    return NextResponse.json({ preview: await annotatePreview(user.id, preview) });
   } catch (error) {
     if (error instanceof SlideImportError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

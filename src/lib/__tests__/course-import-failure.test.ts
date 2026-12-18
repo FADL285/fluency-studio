@@ -5,7 +5,7 @@ vi.mock("@/features/courses/store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/features/courses/store")>();
   return {
     ...actual,
-    addWordsToLessonForUser: vi.fn().mockRejectedValue(new Error("activity update failed")),
+    addWordsForUser: vi.fn().mockRejectedValue(new Error("activity update failed")),
   };
 });
 
@@ -33,7 +33,7 @@ describe("importSessionForUser when the word step throws", () => {
 
     expect(result.failedWords).toEqual(words);
     expect(result.grammarAdded).toBe(1);
-    const detail = await getLessonDetailForUser(user, result.lessonId);
+    const detail = await getLessonDetailForUser(user, result.lessonId!);
     expect(detail.lesson.title).toBe("Session 7");
     expect(detail.grammar).toHaveLength(1);
   });

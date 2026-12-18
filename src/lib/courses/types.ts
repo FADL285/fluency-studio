@@ -56,10 +56,19 @@ export interface ContinueLessonDto {
 }
 
 /** A word or phrase pulled out of class slides, before the learner saves it. */
+/** How an imported item relates to what the learner already has. */
+export type ImportItemStatus = "new" | "saved" | "known";
+
 export interface ImportedWord {
   term: string;
   meaningAr: string;
   exampleEn: string;
+  /** Set by the preview: new, already in review, or already remembered well. */
+  status?: ImportItemStatus;
+  /** The learner's existing item when status isn't "new". */
+  existingId?: string;
+  /** The existing item's term, when it matched a different form ("worried about"). */
+  existingTerm?: string;
 }
 
 /** A grammar rule pulled out of class slides, before the learner saves it. */
@@ -67,7 +76,15 @@ export interface ImportedGrammar {
   title: string;
   explanationAr: string;
   examples: string[];
+  status?: ImportItemStatus;
+  existingId?: string;
+  existingTitle?: string;
 }
+
+/** Where an import is saved: straight into review, or as a lesson in a course. */
+export type ImportDestination =
+  | { type: "review" }
+  | { type: "course"; courseId: string; lessonId?: string };
 
 /** What the AI found in one session's slides; nothing is saved yet. */
 export interface SessionImportPreview {
@@ -79,7 +96,10 @@ export interface SessionImportPreview {
 }
 
 export interface SessionImportResult {
-  lessonId: string;
+  /** Null when the import went straight into review. */
+  lessonId: string | null;
+  /** Items the learner already had and that were linked to the lesson. */
+  linked: number;
   wordsAdded: number;
   wordsAlreadySaved: number;
   grammarAdded: number;

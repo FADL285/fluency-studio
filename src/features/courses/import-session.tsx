@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { courseRequest, courseUpload, pluralize } from "@/features/courses/api";
 import type {
+  CourseSummaryDto,
+  ImportItemStatus,
   ImportedGrammar,
   ImportedWord,
   SessionImportPreview,
@@ -69,21 +71,48 @@ function CheckRow({
   );
 }
 
+const STATUS_BADGE: Record<ImportItemStatus, { label: string; className: string } | null> = {
+  new: { label: "New", className: "bg-primary-soft text-primary" },
+  saved: { label: "In your Review", className: "bg-surface-muted text-ink-muted" },
+  known: { label: "Known well", className: "bg-accent/15 text-ink" },
+};
+
+function StatusBadge({ status, existing }: { status?: ImportItemStatus; existing?: string }) {
+  const badge = status ? STATUS_BADGE[status] : null;
+  if (!badge) return null;
+  return (
+    <span className={cn("inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[11px] font-semibold", badge.className)}>
+      {badge.label}
+      {existing ? <span className="ms-1 font-normal">as “{existing}”</span> : null}
+    </span>
+  );
+}
+
+/** "review" saves straight into review; any other value is a course id. */
+type Destination = "review" | (string & {});
+
 /**
- * Turns one lesson's material (any web or PDF link, an uploaded PDF or photo, or
- * pasted text) into
- * a new lesson: the AI suggests the words and grammar, the learner picks what to keep.
+ * Turns any learning material (a web or PDF link, an uploaded PDF or photo, or
+ * pasted text) into review cards. The AI suggests the words and grammar, each
+ * marked against what the learner already has; they pick what to keep, and save
+ * it straight into review or as a lesson in one of their courses.
  */
 export function ImportSessionCard({
   courseId,
   onClose,
+  initialUrl,
 }: {
-  courseId: string;
-  onClose: () => void;
+  /** Fixes the destination to this course (the course page). */
+  courseId?: string;
+  onClose?: () => void;
+  initialUrl?: string;
 }) {
   const router = useRouter();
   const [source, setSource] = React.useState<Source>("link");
-  const [link, setLink] = React.useState("");
+  const [link, setLink] = React.useState(initialUrl ?? "");
+  const [destination, setDestination] = React.useState<Destination>(courseId ?? "review");
+  const [courses, setCourses] = React.useState<CourseSummaryDto[]>([]);
+  const [sentUrl, setSentUrl] = React.useState<string | undefined>(undefined);
   const [text, setText] = React.useState("");
   const [file, setFile] = React.useState<File | null>(null);
   const [reading, setReading] = React.useState(false);
@@ -95,6 +124,21 @@ export function ImportSessionCard({
   const [saving, setSaving] = React.useState(false);
   // After a partial save: the lesson already created, and the items to retry into it.
   const [savedLessonId, setSavedLessonId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (courseId) return;
+    let active = true;
+    courseRequest<{ courses: CourseSummaryDto[] }>("/api/courses")
+      .then((data) => {
+        if (active) setCourses(data.courses);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [courseId]);
+
+  const toCourse = destination !== "review";
   const [failed, setFailed] = React.useState<{
     words: ImportedWord[];
     grammar: ImportedGrammar[];
@@ -123,7 +167,7 @@ export function ImportSessionCard({
     setReading(true);
     setError(null);
     try {
-      const url = `/api/courses/${courseId}/import/preview`;
+      const url = "/api/import/preview";
       const { preview: result } =
         source === "file" && file
           ? await courseUpload<{ preview: SessionImportPreview }>(url, file)
@@ -133,8 +177,10 @@ export function ImportSessionCard({
             });
       setPreview(result);
       setTitle(result.sessionTitle);
-      setKeptWords(result.words.map(() => true));
-      setKeptGrammar(result.grammar.map(() => true));
+      setSentUrl(source === "link" ? link.trim() : undefined);
+      // Only new items start ticked; what the learner already has is never saved twice.
+      setKeptWords(result.words.map((w) => (w.status ?? "new") === "new"));
+      setKeptGrammar(result.grammar.map((g) => (g.status ?? "new") === "new"));
     } catch (requestError) {
       setError((requestError as Error).message);
     } finally {
@@ -142,28 +188,39 @@ export function ImportSessionCard({
     }
   };
 
-  const wordCount = keptWords.filter(Boolean).length;
-  const grammarCount = keptGrammar.filter(Boolean).length;
+  // Existing items count only when they'll be linked into a lesson.
+  const counts = (items: { existingId?: string }[] | undefined, kept: boolean[]) =>
+    (items ?? []).filter((item, i) => kept[i] && (toCourse || !item.existingId)).length;
+  const wordCount = counts(preview?.words, keptWords);
+  const grammarCount = counts(preview?.grammar, keptGrammar);
 
   const save = async () => {
-    if (!preview || saving || !title.trim()) return;
-    const words = failed ? failed.words : preview.words.filter((_, i) => keptWords[i]);
-    const grammar = failed ? failed.grammar : preview.grammar.filter((_, i) => keptGrammar[i]);
+    if (!preview || saving || (toCourse && !title.trim())) return;
+    // Items the learner already has only matter when they're linked into a lesson.
+    const keep = <T extends { existingId?: string }>(item: T, kept: boolean | undefined) =>
+      Boolean(kept) && (toCourse || !item.existingId);
+    const words = failed ? failed.words : preview.words.filter((w, i) => keep(w, keptWords[i]));
+    const grammar = failed ? failed.grammar : preview.grammar.filter((g, i) => keep(g, keptGrammar[i]));
     if (words.length + grammar.length === 0) return;
     setSaving(true);
     try {
-      const { result } = await courseRequest<{ result: SessionImportResult }>(
-        `/api/courses/${courseId}/import`,
-        {
-          method: "POST",
-          body: { title, lessonId: savedLessonId ?? undefined, words, grammar },
+      const { result } = await courseRequest<{ result: SessionImportResult }>("/api/import", {
+        method: "POST",
+        body: {
+          title,
+          destination: toCourse
+            ? { type: "course", courseId: destination, lessonId: savedLessonId ?? undefined }
+            : { type: "review" },
+          sourceUrl: sentUrl,
+          words,
+          grammar,
         },
-      );
+      });
       window.dispatchEvent(new Event("fluency:vocab-updated"));
       const failedCount = result.failedWords.length + result.failedGrammar.length;
       if (failedCount > 0) {
         // Stay here with the failed items so they can be retried into the same lesson.
-        setSavedLessonId(result.lessonId);
+        if (result.lessonId) setSavedLessonId(result.lessonId);
         setFailed({ words: result.failedWords, grammar: result.failedGrammar });
         setSaving(false);
         toast.warning(`${pluralize(failedCount, "item")} didn't save. Try again below.`);
@@ -172,9 +229,9 @@ export function ImportSessionCard({
       toast.success(
         failed
           ? "Everything is saved now."
-          : `Saved ${pluralize(result.wordsAdded + result.wordsAlreadySaved, "word")} and ${pluralize(result.grammarAdded, "rule")}.`,
+          : `Saved ${pluralize(result.wordsAdded + result.wordsAlreadySaved, "new word")} and ${pluralize(result.grammarAdded, "rule")}.`,
       );
-      router.push(`/lessons/${result.lessonId}`);
+      router.push(result.lessonId ? `/lessons/${result.lessonId}` : "/vault");
     } catch (requestError) {
       toast.error((requestError as Error).message);
       setSaving(false);
@@ -189,23 +246,25 @@ export function ImportSessionCard({
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <h3 id="import-session-heading" className="font-display text-lg font-bold text-ink">
-            Import a lesson
+            {courseId ? "Import a lesson" : "Add from a link, file or text"}
           </h3>
           <p className="text-sm text-ink-muted">
             {preview
-              ? "Keep what you want to review, then save it as a new lesson."
+              ? "Pick what to learn. Words you already have are marked and won't be added twice."
               : "Add your class slides, a PDF, a photo or any page that explains English. We pull out the words and grammar, and you choose what to keep."}
           </p>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Close import"
-          onClick={onClose}
-          disabled={saving}
-        >
-          <X className="size-4" aria-hidden="true" />
-        </Button>
+        {onClose ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Close import"
+            onClick={onClose}
+            disabled={saving}
+          >
+            <X className="size-4" aria-hidden="true" />
+          </Button>
+        ) : null}
       </div>
 
       {!preview ? (
@@ -326,30 +385,56 @@ export function ImportSessionCard({
         </form>
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="import-title" className="text-sm font-semibold text-ink">
-              Lesson name
-            </label>
-            <Input
-              id="import-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              maxLength={160}
-              placeholder="Session 7: Life experiences"
-              readOnly={saving || savedLessonId !== null}
-            />
-          </div>
+          {!courseId ? (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="import-destination" className="text-sm font-semibold text-ink">
+                Save to
+              </label>
+              <select
+                id="import-destination"
+                value={destination}
+                onChange={(e) => setDestination(e.target.value)}
+                disabled={saving || failed !== null}
+                className="min-h-11 rounded-xl border border-border-strong bg-surface px-3 text-sm text-ink"
+              >
+                <option value="review">My Review (no course)</option>
+                {courses.map((course) => (
+                  <option key={course.id} value={course.id}>
+                    New lesson in {course.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
+          {toCourse ? (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="import-title" className="text-sm font-semibold text-ink">
+                Lesson name
+              </label>
+              <Input
+                id="import-title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={160}
+                placeholder="Session 7: Life experiences"
+                readOnly={saving || savedLessonId !== null}
+              />
+            </div>
+          ) : null}
 
           {failed ? (
             <div role="alert" className="flex flex-col gap-2 rounded-xl bg-danger-soft p-3 text-sm text-ink">
               <p className="font-semibold text-danger">
-                The lesson is saved, but {pluralize(failed.words.length + failed.grammar.length, "item")}{" "}
-                didn&apos;t save:
+                {savedLessonId ? "The lesson is saved, but " : ""}
+                {pluralize(failed.words.length + failed.grammar.length, "item")} didn&apos;t save:
               </p>
               <EnText as="p" className="text-ink">
                 {[...failed.words.map((w) => w.term), ...failed.grammar.map((g) => g.title)].join(", ")}
               </EnText>
-              <p className="text-ink-muted">Try again to add them to the same lesson.</p>
+              <p className="text-ink-muted">
+                {savedLessonId ? "Try again to add them to the same lesson." : "Try again to save them."}
+              </p>
             </div>
           ) : null}
 
@@ -372,11 +457,12 @@ export function ImportSessionCard({
                 {preview.words.map((word, index) => (
                   <CheckRow
                     key={word.term}
-                    checked={keptWords[index] ?? false}
+                    checked={(keptWords[index] ?? false) && (toCourse || !word.existingId)}
                     onToggle={() => toggle(setKeptWords, index)}
-                    disabled={saving}
+                    disabled={saving || (!toCourse && Boolean(word.existingId))}
                     label={`Keep ${word.term}`}
                   >
+                    <StatusBadge status={word.status} existing={word.existingTerm} />
                     <EnText as="span" className="block font-semibold text-ink">
                       {word.term}
                     </EnText>
@@ -405,11 +491,12 @@ export function ImportSessionCard({
                 {preview.grammar.map((rule, index) => (
                   <CheckRow
                     key={`${rule.title}-${index}`}
-                    checked={keptGrammar[index] ?? false}
+                    checked={(keptGrammar[index] ?? false) && (toCourse || !rule.existingId)}
                     onToggle={() => toggle(setKeptGrammar, index)}
-                    disabled={saving}
+                    disabled={saving || (!toCourse && Boolean(rule.existingId))}
                     label={`Keep ${rule.title}`}
                   >
+                    <StatusBadge status={rule.status} existing={rule.existingTitle} />
                     <EnText as="span" className="block font-semibold text-ink">
                       {rule.title}
                     </EnText>
@@ -438,7 +525,7 @@ export function ImportSessionCard({
           <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-10 -mx-4 -mb-4 flex items-center gap-2 rounded-b-2xl border-t border-border bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:-mb-5 sm:px-5 pe-20 md:bottom-0 md:pe-5">
             <Button
               onClick={() => void save()}
-              disabled={saving || !title.trim() || (!failed && wordCount + grammarCount === 0)}
+              disabled={saving || (toCourse && !title.trim()) || (!failed && wordCount + grammarCount === 0)}
               className="gap-2"
             >
               {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}

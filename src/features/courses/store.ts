@@ -554,10 +554,24 @@ export async function addWordsToLessonForUser(
   lessonId: string,
   words: ParsedWordLine[],
 ): Promise<AddWordsResult> {
-  const lesson = await findLesson(userId, lessonId);
-  const course = (await loadCourseGraph(userId)).courses.find(
-    (c) => c.id === lesson.courseId,
-  );
+  return addWordsForUser(userId, lessonId, words);
+}
+
+/**
+ * Saves words through the capture pipeline, into a lesson or (lessonId null)
+ * straight into the learner's review. `sourceUrl` records where they came from.
+ */
+export async function addWordsForUser(
+  userId: string,
+  lessonId: string | null,
+  words: ParsedWordLine[],
+  options: { sourceUrl?: string; tags?: string[] } = {},
+): Promise<AddWordsResult> {
+  const lesson = lessonId ? await findLesson(userId, lessonId) : null;
+  const course = lesson
+    ? (await loadCourseGraph(userId)).courses.find((c) => c.id === lesson.courseId)
+    : undefined;
+  const tags = [...(course ? [course.title] : []), ...(options.tags ?? [])];
   const now = new Date();
 
   // Same lemma twice in one paste would race in the capture pipeline; keep the first.
@@ -575,12 +589,13 @@ export async function addWordsToLessonForUser(
       const capture = await captureAndSchedule({
         userId,
         text: word.term,
-        sourceType: "course",
-        tags: course ? [course.title] : [],
+        url: options.sourceUrl,
+        sourceType: lesson ? "course" : "import",
+        tags,
         meaningArOverride: word.meaning,
         contextSentence: word.example || undefined,
       });
-      await linkItemToLesson(lesson, "vocab", capture.item.id, now);
+      if (lesson) await linkItemToLesson(lesson, "vocab", capture.item.id, now);
       return { ok: true, status: capture.status === "created" ? "created" : "deduplicated" };
     } catch {
       return { ok: false, word };
@@ -600,7 +615,7 @@ export async function addWordsToLessonForUser(
     else result.alreadySaved += 1;
   }
 
-  await touchLessonAndCourse(lesson, new Date());
+  if (lesson) await touchLessonAndCourse(lesson, new Date());
   return result;
 }
 
@@ -610,7 +625,16 @@ export async function addGrammarToLessonForUser(
   lessonId: string,
   input: { title: string; explanation: string; examples: string[] },
 ): Promise<GrammarNoteDto> {
-  const lesson = await findLesson(userId, lessonId);
+  return addGrammarForUser(userId, lessonId, input);
+}
+
+/** Saves a grammar note with its own review card, in a lesson or (lessonId null) on its own. */
+export async function addGrammarForUser(
+  userId: string,
+  lessonId: string | null,
+  input: { title: string; explanation: string; examples: string[] },
+): Promise<GrammarNoteDto> {
+  const lesson = lessonId ? await findLesson(userId, lessonId) : null;
   const now = new Date();
 
   const note: GrammarNoteDto = {
@@ -623,7 +647,7 @@ export async function addGrammarToLessonForUser(
     examples: input.examples.map((sentenceEn) => ({ sentenceEn, meaningAr: "" })),
     youtubeVideoId: null,
     miniQuiz: [],
-    sourceType: "course",
+    sourceType: lesson ? "course" : "import",
     createdAt: now.toISOString(),
   };
 
@@ -639,16 +663,17 @@ export async function addGrammarToLessonForUser(
     const demo = getDemoStore();
     demo.grammar.unshift(note);
     demo.cards.unshift(card);
-    await linkItemToLesson(lesson, "grammar", note.id, now);
-    await touchLessonAndCourse(lesson, now);
+    if (lesson) {
+      await linkItemToLesson(lesson, "grammar", note.id, now);
+      await touchLessonAndCourse(lesson, now);
+    }
   } else {
     const db = getDb();
     const embedding = await generateEmbedding768(
       `${note.title} — ${note.explanationAr}`,
     ).catch(() => null);
     // Note, card, lesson link and activity time land together, so a failed save leaves nothing behind.
-    await db.batch([
-      db.insert(schema.grammarNotes).values({
+    const noteInsert = db.insert(schema.grammarNotes).values({
         id: note.id,
         userId,
         title: note.title,
@@ -661,8 +686,8 @@ export async function addGrammarToLessonForUser(
         embedding,
         createdAt: now,
         updatedAt: now,
-      }),
-      db.insert(schema.fsrsCards).values({
+      });
+    const cardInsert = db.insert(schema.fsrsCards).values({
         id: card.id,
         userId,
         itemType: card.itemType,
@@ -678,7 +703,14 @@ export async function addGrammarToLessonForUser(
         lastReview: null,
         createdAt: now,
         updatedAt: now,
-      }),
+      });
+    if (!lesson) {
+      await db.batch([noteInsert, cardInsert]);
+      return note;
+    }
+    await db.batch([
+      noteInsert,
+      cardInsert,
       db.insert(schema.lessonItems).values({
         id: crypto.randomUUID(),
         lessonId: lesson.id,
@@ -788,4 +820,28 @@ function continueLessonFromGraph(
     dueCount: progress.dueCount,
     itemCount: progress.wordCount + progress.grammarCount,
   };
+}
+
+/**
+ * Links words or rules the learner already has to a lesson, without touching
+ * their review schedule. Ignores ids that aren't the learner's own.
+ */
+export async function linkExistingItemsToLesson(
+  userId: string,
+  lessonId: string,
+  items: { itemType: FsrsItemType; itemId: string }[],
+): Promise<number> {
+  if (items.length === 0) return 0;
+  const lesson = await findLesson(userId, lessonId);
+  const { cardsByKey } = await loadCourseGraph(userId);
+  const now = new Date();
+  let linked = 0;
+  for (const item of items) {
+    const card = cardsByKey.get(cardKey(item.itemType, item.itemId));
+    if (!card || card.userId !== userId) continue;
+    await linkItemToLesson(lesson, item.itemType, item.itemId, now);
+    linked += 1;
+  }
+  if (linked > 0) await touchLessonAndCourse(lesson, now);
+  return linked;
 }
