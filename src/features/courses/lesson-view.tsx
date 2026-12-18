@@ -44,7 +44,10 @@ export function LessonView({ lessonId }: { lessonId: string }) {
       setLoadError(null);
     } catch (error) {
       if (isNotFound(error)) setNotFound(true);
-      else toast.error("Saved, but couldn't refresh the lesson. Reload the page to see it.");
+      else
+        toast.error("Saved, but couldn't refresh the lesson.", {
+          action: { label: "Retry", onClick: () => setReloadKey((k) => k + 1) },
+        });
     }
   }, [lessonId]);
 

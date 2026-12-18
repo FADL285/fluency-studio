@@ -260,6 +260,8 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
     [loadCards, practiceAllMode, refreshPendingCount, syncing, userScopeId],
   );
 
+  // Initial load. Kept apart from the listener effect below, whose callbacks change
+  // with practice mode; re-running this would start a due-only load over "practice all".
   React.useEffect(() => {
     let active = true;
 
@@ -273,6 +275,12 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
       setPendingCount(pending.length);
     });
 
+    return () => {
+      active = false;
+    };
+  }, [applyCardsSnapshot, fetchCardsSnapshot, userScopeId]);
+
+  React.useEffect(() => {
     const syncOnlineState = () => {
       setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
     };
@@ -295,12 +303,11 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
     window.addEventListener("fluency:vocab-updated", handleVocabUpdated);
 
     return () => {
-      active = false;
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("fluency:vocab-updated", handleVocabUpdated);
     };
-  }, [applyCardsSnapshot, fetchCardsSnapshot, handleSyncPending, loadCards, userScopeId]);
+  }, [handleSyncPending, loadCards]);
 
   const current = queue[0] ?? null;
 
