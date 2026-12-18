@@ -529,7 +529,27 @@ export async function getWeakSoundsForUser(
     .where(eq(schema.pronunciationWeaknesses.userId, userId))
     .orderBy(desc(schema.pronunciationWeaknesses.errorCount));
 
+  // Real accounts start with the common Egyptian-learner sounds as untried
+  // starter drills (0 errors). Only real hits from Voice Lab add errors, so the
+  // coaching never claims mistakes the learner did not make.
   const seeds = createSeededWeakSounds();
+  const seedByPattern = new Map(
+    seeds.map((seed) => [seed.phonemeOrPattern.trim().toLowerCase(), seed]),
+  );
+
+  // Older builds inserted the demo seeds with fake error counts. Reset rows that
+  // were never touched since then (same count, practice date before creation).
+  const untouchedSeedRows = rows.filter((row) => {
+    const seed = seedByPattern.get(row.phonemeOrPattern.trim().toLowerCase());
+    return Boolean(
+      seed &&
+        row.errorCount > 0 &&
+        row.errorCount === seed.errorCount &&
+        row.lastPracticedAt &&
+        row.lastPracticedAt.getTime() < row.createdAt.getTime(),
+    );
+  });
+
   const existingPatterns = new Set(
     rows.map((row) => row.phonemeOrPattern.trim().toLowerCase()),
   );
@@ -537,9 +557,21 @@ export async function getWeakSoundsForUser(
     (seed) => !existingPatterns.has(seed.phonemeOrPattern.trim().toLowerCase()),
   );
 
-  if (missingSeeds.length > 0) {
+  if (missingSeeds.length > 0 || untouchedSeedRows.length > 0) {
     const now = new Date();
     try {
+      for (const row of untouchedSeedRows) {
+        const seed = seedByPattern.get(row.phonemeOrPattern.trim().toLowerCase());
+        await db
+          .update(schema.pronunciationWeaknesses)
+          .set({ errorCount: 0, lastPracticedAt: null, updatedAt: now })
+          .where(eq(schema.pronunciationWeaknesses.id, row.id));
+        await setWeakSoundMeta(userId, row.id, {
+          label: seed?.label ?? row.phonemeOrPattern,
+          masteryScore: 0,
+          drillSentences: seed?.drillSentences ?? [],
+        });
+      }
       for (const seed of missingSeeds) {
         const newId = crypto.randomUUID();
         await db.insert(schema.pronunciationWeaknesses).values({
@@ -548,16 +580,14 @@ export async function getWeakSoundsForUser(
           phonemeOrPattern: seed.phonemeOrPattern,
           exampleWord: seed.exampleWord,
           tipAr: seed.tipAr,
-          errorCount: seed.errorCount,
-          lastPracticedAt: seed.lastPracticedAt
-            ? new Date(seed.lastPracticedAt)
-            : null,
+          errorCount: 0,
+          lastPracticedAt: null,
           createdAt: now,
           updatedAt: now,
         });
         await setWeakSoundMeta(userId, newId, {
           label: seed.label,
-          masteryScore: seed.masteryScore,
+          masteryScore: 0,
           drillSentences: seed.drillSentences,
         });
       }
@@ -568,7 +598,12 @@ export async function getWeakSoundsForUser(
         .orderBy(desc(schema.pronunciationWeaknesses.errorCount));
     } catch {
       if (rows.length === 0) {
-        return seeds;
+        return seeds.map((seed) => ({
+          ...seed,
+          errorCount: 0,
+          masteryScore: 0,
+          lastPracticedAt: null,
+        }));
       }
     }
   }
@@ -881,7 +916,7 @@ export async function getJournalEntriesForUser(
     .orderBy(desc(schema.journalEntries.createdAt));
 
   if (rows.length === 0) {
-    return createSeededJournalEntries();
+    return [];
   }
 
   return Promise.all(
@@ -1061,7 +1096,7 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
           feedbackAr: row.feedbackAr,
           createdAt: row.createdAt.toISOString(),
         }))
-      : createSeededSessions();
+      : [];
 
   const corrections: SpeakingCorrectionDto[] =
     correctionRows.length > 0
@@ -1084,10 +1119,7 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
           savedToFsrs: savedLemmas.has(normalizeLemma(row.correctedSentence)),
           createdAt: row.createdAt.toISOString(),
         }))
-      : createSeededCorrections().map((c) => ({
-          ...c,
-          savedToFsrs: savedLemmas.has(normalizeLemma(c.correctedSentence)),
-        }));
+      : [];
 
   return { sessions, corrections, weakSounds };
 }

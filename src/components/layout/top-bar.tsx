@@ -15,6 +15,8 @@ export interface TopBarProps {
   overallCefr?: CefrLevel;
   estimatedIeltsBand?: number;
   targetIeltsBand?: number;
+  /** Hide the level badge until the band is based on a real test or attempt. */
+  showLevelBadge?: boolean;
   userName?: string;
   userEmail?: string;
   isOwner?: boolean;
@@ -29,6 +31,7 @@ export function TopBar({
   overallCefr = "B2",
   estimatedIeltsBand = 7.0,
   targetIeltsBand = 8.0,
+  showLevelBadge = true,
   onOpenTutor,
   ...account
 }: TopBarProps) {
@@ -78,13 +81,15 @@ export function TopBar({
             </span>
           </Link>
 
-          <Badge
-            variant="mono"
-            className="hidden lg:inline-flex border-border bg-surface px-3 py-1 text-[11px] font-medium"
-          >
-            {overallCefr} · IELTS {estimatedIeltsBand.toFixed(1)} →{" "}
-            {targetIeltsBand.toFixed(1)}
-          </Badge>
+          {showLevelBadge ? (
+            <Badge
+              variant="mono"
+              className="hidden lg:inline-flex border-border bg-surface px-3 py-1 text-[11px] font-medium"
+            >
+              {overallCefr} · IELTS {estimatedIeltsBand.toFixed(1)} →{" "}
+              {targetIeltsBand.toFixed(1)}
+            </Badge>
+          ) : null}
 
           {isDemoMode ? (
             <Badge

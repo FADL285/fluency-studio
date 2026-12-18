@@ -25,35 +25,35 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/",
     label: "Today",
-    subtitle: "Daily plan & reader",
+    subtitle: "Your next step",
     icon: Compass,
     matchPaths: ["/"],
   },
   {
     href: "/learn",
     label: "Learn",
-    subtitle: "Grammar & IELTS",
+    subtitle: "Lessons, grammar, IELTS",
     icon: BookOpen,
     matchPaths: ["/learn", "/ielts"],
   },
   {
     href: "/media",
     label: "Media",
-    subtitle: "YouTube immersion",
+    subtitle: "Watch & listen",
     icon: Headphones,
     matchPaths: ["/media"],
   },
   {
     href: "/speak",
     label: "Speak",
-    subtitle: "Shadow & voice lab",
+    subtitle: "Speaking practice",
     icon: Mic,
     matchPaths: ["/speak"],
   },
   {
     href: "/vault",
-    label: "Vault",
-    subtitle: "FSRS flashcards",
+    label: "Review",
+    subtitle: "Your saved words",
     icon: Layers,
     matchPaths: ["/vault", "/capture"],
   },
@@ -181,17 +181,10 @@ export function BottomNav({ onQuickCapture, dueCardsCount }: BottomNavProps) {
                 className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover"
               >
                 <Plus className="size-4" aria-hidden="true" />
-                Quick Capture
+                Add a word
               </button>
             ) : null}
 
-            <div className="rounded-2xl border border-border bg-surface p-3.5 text-xs text-ink-muted">
-              <p className="font-semibold text-ink">Tap &amp; Highlight Anywhere</p>
-              <p className="mt-1 leading-relaxed">
-                Tap any English word for Egyptian Arabic nuance, or highlight a
-                sentence to drill it.
-              </p>
-            </div>
           </div>
         </div>
       </aside>
