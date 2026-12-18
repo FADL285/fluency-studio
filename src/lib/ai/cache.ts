@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 
 const DEFAULT_CACHE_MODEL =
-  process.env.GEMINI_PRIMARY_MODEL?.trim() || "gemini-4-hydrogen";
+  process.env.GEMINI_PRIMARY_MODEL?.trim() || "gemini-helium";
 
 function normalizeText(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
