@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { courseRequest, pluralize } from "@/features/courses/api";
 import type {
+  ImportedGrammar,
+  ImportedWord,
   SessionImportPreview,
   SessionImportResult,
 } from "@/lib/courses/types";
@@ -22,18 +24,21 @@ function CheckRow({
   checked,
   onToggle,
   label,
+  disabled,
   children,
 }: {
   checked: boolean;
   onToggle: () => void;
   label: string;
+  disabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <li>
       <label
         className={cn(
-          "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors",
+          "flex items-start gap-3 rounded-xl border p-3 transition-colors",
+          disabled ? "cursor-not-allowed" : "cursor-pointer",
           checked
             ? "border-primary/40 bg-primary-soft/40"
             : "border-border bg-surface opacity-60",
@@ -44,6 +49,7 @@ function CheckRow({
           className="peer sr-only"
           checked={checked}
           onChange={onToggle}
+          disabled={disabled}
           aria-label={label}
         />
         <span
@@ -83,6 +89,12 @@ export function ImportSessionCard({
   const [keptWords, setKeptWords] = React.useState<boolean[]>([]);
   const [keptGrammar, setKeptGrammar] = React.useState<boolean[]>([]);
   const [saving, setSaving] = React.useState(false);
+  // After a partial save: the lesson already created, and the items to retry into it.
+  const [savedLessonId, setSavedLessonId] = React.useState<string | null>(null);
+  const [failed, setFailed] = React.useState<{
+    words: ImportedWord[];
+    grammar: ImportedGrammar[];
+  } | null>(null);
 
   const canRead = source === "link" ? link.trim().length > 0 : text.trim().length >= 40;
 
@@ -111,25 +123,34 @@ export function ImportSessionCard({
   const grammarCount = keptGrammar.filter(Boolean).length;
 
   const save = async () => {
-    if (!preview || saving || !title.trim() || wordCount + grammarCount === 0) return;
+    if (!preview || saving || !title.trim()) return;
+    const words = failed ? failed.words : preview.words.filter((_, i) => keptWords[i]);
+    const grammar = failed ? failed.grammar : preview.grammar.filter((_, i) => keptGrammar[i]);
+    if (words.length + grammar.length === 0) return;
     setSaving(true);
     try {
       const { result } = await courseRequest<{ result: SessionImportResult }>(
         `/api/courses/${courseId}/import`,
         {
           method: "POST",
-          body: {
-            title,
-            words: preview.words.filter((_, i) => keptWords[i]),
-            grammar: preview.grammar.filter((_, i) => keptGrammar[i]),
-          },
+          body: { title, lessonId: savedLessonId ?? undefined, words, grammar },
         },
       );
-      const failed = result.words.failed.length + result.grammarFailed.length;
-      const saved = `Saved ${pluralize(result.words.added + result.words.alreadySaved, "word")} and ${pluralize(result.grammarAdded, "rule")}.`;
-      if (failed > 0) toast.warning(`${saved} ${failed} couldn't be saved; add them from the lesson.`);
-      else toast.success(saved);
       window.dispatchEvent(new Event("fluency:vocab-updated"));
+      const failedCount = result.failedWords.length + result.failedGrammar.length;
+      if (failedCount > 0) {
+        // Stay here with the failed items so they can be retried into the same lesson.
+        setSavedLessonId(result.lessonId);
+        setFailed({ words: result.failedWords, grammar: result.failedGrammar });
+        setSaving(false);
+        toast.warning(`${pluralize(failedCount, "item")} didn't save. Try again below.`);
+        return;
+      }
+      toast.success(
+        failed
+          ? "Everything is saved now."
+          : `Saved ${pluralize(result.wordsAdded + result.wordsAlreadySaved, "word")} and ${pluralize(result.grammarAdded, "rule")}.`,
+      );
       router.push(`/lessons/${result.lessonId}`);
     } catch (requestError) {
       toast.error((requestError as Error).message);
@@ -262,11 +283,24 @@ export function ImportSessionCard({
               onChange={(e) => setTitle(e.target.value)}
               maxLength={160}
               placeholder="Session 7: Life experiences"
-              readOnly={saving}
+              readOnly={saving || savedLessonId !== null}
             />
           </div>
 
-          {preview.words.length > 0 ? (
+          {failed ? (
+            <div role="alert" className="flex flex-col gap-2 rounded-xl bg-danger-soft p-3 text-sm text-ink">
+              <p className="font-semibold text-danger">
+                The lesson is saved, but {pluralize(failed.words.length + failed.grammar.length, "item")}{" "}
+                didn&apos;t save:
+              </p>
+              <EnText as="p" className="text-ink">
+                {[...failed.words.map((w) => w.term), ...failed.grammar.map((g) => g.title)].join(", ")}
+              </EnText>
+              <p className="text-ink-muted">Try again to add them to the same lesson.</p>
+            </div>
+          ) : null}
+
+          {!failed && preview.words.length > 0 ? (
             <section className="flex flex-col gap-2" aria-labelledby="import-words-heading">
               <div className="flex items-center justify-between gap-2">
                 <h4 id="import-words-heading" className="text-sm font-semibold text-ink">
@@ -287,6 +321,7 @@ export function ImportSessionCard({
                     key={word.term}
                     checked={keptWords[index] ?? false}
                     onToggle={() => toggle(setKeptWords, index)}
+                    disabled={saving}
                     label={`Keep ${word.term}`}
                   >
                     <EnText as="span" className="block font-semibold text-ink">
@@ -308,7 +343,7 @@ export function ImportSessionCard({
             </section>
           ) : null}
 
-          {preview.grammar.length > 0 ? (
+          {!failed && preview.grammar.length > 0 ? (
             <section className="flex flex-col gap-2" aria-labelledby="import-grammar-heading">
               <h4 id="import-grammar-heading" className="text-sm font-semibold text-ink">
                 Grammar ({grammarCount}/{preview.grammar.length})
@@ -319,6 +354,7 @@ export function ImportSessionCard({
                     key={`${rule.title}-${index}`}
                     checked={keptGrammar[index] ?? false}
                     onToggle={() => toggle(setKeptGrammar, index)}
+                    disabled={saving}
                     label={`Keep ${rule.title}`}
                   >
                     <EnText as="span" className="block font-semibold text-ink">
@@ -349,14 +385,26 @@ export function ImportSessionCard({
           <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-10 -mx-4 -mb-4 flex items-center gap-2 rounded-b-2xl border-t border-border bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:-mb-5 sm:px-5 pe-20 md:bottom-0 md:pe-5">
             <Button
               onClick={() => void save()}
-              disabled={saving || !title.trim() || wordCount + grammarCount === 0}
+              disabled={saving || !title.trim() || (!failed && wordCount + grammarCount === 0)}
               className="gap-2"
             >
               {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
               {saving
                 ? "Saving…"
-                : `Save ${pluralize(wordCount, "word")} and ${pluralize(grammarCount, "rule")}`}
+                : failed
+                  ? "Try again"
+                  : `Save ${pluralize(wordCount, "word")} and ${pluralize(grammarCount, "rule")}`}
             </Button>
+            {failed && savedLessonId ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => router.push(`/lessons/${savedLessonId}`)}
+                disabled={saving}
+              >
+                Open lesson
+              </Button>
+            ) : (
             <Button
               variant="ghost"
               size="sm"
@@ -368,6 +416,7 @@ export function ImportSessionCard({
             >
               Back
             </Button>
+            )}
           </div>
         </div>
       )}

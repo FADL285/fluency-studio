@@ -362,11 +362,12 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
       setCompletedCount((prev) => prev + 1);
       setFlipped(false);
       cardShownAtRef.current = Date.now();
+      // The review is already recorded; a browser storage failure must not block the next card.
       if (!isScoped && !practiceAllMode) {
-        await cacheDueCards(remaining, userScopeId);
+        await cacheDueCards(remaining, userScopeId).catch(() => undefined);
       } else {
         // Keep the full cached deck, but drop the card that was just reviewed.
-        await removeCachedDueCard(cardId, userScopeId);
+        await removeCachedDueCard(cardId, userScopeId).catch(() => undefined);
       }
 
       if (queuedOffline) {

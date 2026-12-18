@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SlideImportError,
   fetchPresentationText,
@@ -69,6 +69,14 @@ describe("fetchPresentationText", () => {
 });
 
 describe("importSessionForUser", () => {
+  beforeEach(() => {
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("GEMINI_API_KEY", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("creates the session as a lesson with its words and grammar", async () => {
     const user = "import-test-user";
     const course = await createCourseForUser(user, { title: "Level 8", provider: null });
@@ -87,8 +95,9 @@ describe("importSessionForUser", () => {
       ],
     });
 
-    expect(result.words.added + result.words.alreadySaved).toBe(2);
-    expect(result.words.failed).toEqual([]);
+    expect(result.wordsAdded + result.wordsAlreadySaved).toBe(2);
+    expect(result.failedWords).toEqual([]);
+    expect(result.failedGrammar).toEqual([]);
     expect(result.grammarAdded).toBe(1);
 
     const detail = await getLessonDetailForUser(user, result.lessonId);
@@ -96,5 +105,45 @@ describe("importSessionForUser", () => {
     expect(detail.words.map((w) => w.term).sort()).toEqual(["look on the bright side", "worry about"]);
     expect(detail.words.find((w) => w.term === "worry about")?.primaryMeaningAr).toBe("يقلق من");
     expect(detail.grammar[0]?.examples[0]?.sentenceEn).toBe("If it rains, we'll stay at home.");
+  });
+});
+
+describe("importSessionForUser retry", () => {
+  beforeEach(() => {
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("GEMINI_API_KEY", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("adds a retry to the same lesson and refuses a lesson from another course", async () => {
+    const user = "import-retry-user";
+    const course = await createCourseForUser(user, { title: "Level 9", provider: null });
+    const other = await createCourseForUser(user, { title: "Level 10", provider: null });
+    const first = await importSessionForUser(user, course.id, {
+      title: "Session 6",
+      words: [{ term: "carry on", meaningAr: "يكمّل", exampleEn: "" }],
+      grammar: [],
+    });
+    const retry = await importSessionForUser(user, course.id, {
+      title: "Session 6",
+      lessonId: first.lessonId,
+      words: [],
+      grammar: [{ title: "Modals", explanationAr: "must = لازم", examples: [] }],
+    });
+    expect(retry.lessonId).toBe(first.lessonId);
+    const detail = await getLessonDetailForUser(user, first.lessonId);
+    expect(detail.words).toHaveLength(1);
+    expect(detail.grammar).toHaveLength(1);
+
+    await expect(
+      importSessionForUser(user, other.id, {
+        title: "x",
+        lessonId: first.lessonId,
+        words: [],
+        grammar: [{ title: "Modals", explanationAr: "must = لازم", examples: [] }],
+      }),
+    ).rejects.toThrow();
   });
 });

@@ -104,3 +104,12 @@ describe("normalizeSessionPreview", () => {
     expect(normalizeSessionPreview(null)).toEqual({ sessionTitle: "", words: [], grammar: [] });
   });
 });
+
+describe("normalizeSessionPreview term prefixes", () => {
+  it("strips list markers but keeps digits that belong to the term", () => {
+    const terms = normalizeSessionPreview({
+      words: [{ term: "3D printing" }, { term: "24/7" }, { term: "2) give up" }, { term: "• carry on" }],
+    }).words.map((w) => w.term);
+    expect(terms).toEqual(["3D printing", "24/7", "give up", "carry on"]);
+  });
+});

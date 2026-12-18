@@ -1,13 +1,16 @@
 import { htmlToText, isAllowedPresentationUrl } from "@/lib/courses/extract";
 import type {
+  AddWordsResult,
   ImportedGrammar,
   ImportedWord,
   SessionImportResult,
 } from "@/lib/courses/types";
 import {
+  CourseNotFoundError,
   addGrammarToLessonForUser,
   addWordsToLessonForUser,
   createLessonForUser,
+  findLesson,
 } from "@/features/courses/store";
 
 /** A problem the learner can fix (bad link, unreadable slides), shown as-is. */
@@ -95,42 +98,71 @@ export async function fetchPresentationText(link: string): Promise<string> {
 }
 
 /**
- * Creates the session as a lesson in the course and saves the words and
- * grammar the learner kept from the preview.
+ * Saves the words and grammar the learner kept from the preview. Creates the
+ * session as a new lesson, or, on a retry, adds to the lesson already created.
  */
 export async function importSessionForUser(
   userId: string,
   courseId: string,
-  input: { title: string; words: ImportedWord[]; grammar: ImportedGrammar[] },
+  input: {
+    title: string;
+    lessonId?: string;
+    words: ImportedWord[];
+    grammar: ImportedGrammar[];
+  },
 ): Promise<SessionImportResult> {
-  const lesson = await createLessonForUser(userId, courseId, input.title);
+  let lessonId: string;
+  if (input.lessonId) {
+    const existing = await findLesson(userId, input.lessonId);
+    if (existing.courseId !== courseId) throw new CourseNotFoundError("lesson");
+    lessonId = existing.id;
+  } else {
+    lessonId = (await createLessonForUser(userId, courseId, input.title)).id;
+  }
 
-  const words = input.words.length
-    ? await addWordsToLessonForUser(
+  // From here on the lesson exists: report failures per item with its id, never throw,
+  // so a retry goes into the same lesson instead of creating another one.
+  let words: AddWordsResult = { added: 0, alreadySaved: 0, failed: [] };
+  if (input.words.length) {
+    try {
+      words = await addWordsToLessonForUser(
         userId,
-        lesson.id,
+        lessonId,
         input.words.map((word) => ({
           term: word.term,
           ...(word.meaningAr ? { meaning: word.meaningAr } : {}),
           ...(word.exampleEn ? { example: word.exampleEn } : {}),
         })),
-      )
-    : { added: 0, alreadySaved: 0, failed: [] };
+      );
+    } catch {
+      words = { added: 0, alreadySaved: 0, failed: input.words.map((word) => word.term) };
+    }
+  }
+  const failedWords = input.words.filter((word) =>
+    words.failed.some((entry) => entry === word.term || entry.startsWith(`${word.term} - `)),
+  );
 
   let grammarAdded = 0;
-  const grammarFailed: string[] = [];
+  const failedGrammar: ImportedGrammar[] = [];
   for (const rule of input.grammar) {
     try {
-      await addGrammarToLessonForUser(userId, lesson.id, {
+      await addGrammarToLessonForUser(userId, lessonId, {
         title: rule.title,
         explanation: rule.explanationAr,
         examples: rule.examples,
       });
       grammarAdded += 1;
     } catch {
-      grammarFailed.push(rule.title);
+      failedGrammar.push(rule);
     }
   }
 
-  return { lessonId: lesson.id, words, grammarAdded, grammarFailed };
+  return {
+    lessonId,
+    wordsAdded: words.added,
+    wordsAlreadySaved: words.alreadySaved,
+    grammarAdded,
+    failedWords,
+    failedGrammar,
+  };
 }

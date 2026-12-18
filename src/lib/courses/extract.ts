@@ -140,7 +140,7 @@ export function normalizeSessionPreview(raw: unknown): SessionImportPreview {
   const seenTerms = new Set<string>();
   for (const entry of Array.isArray(data.words) ? data.words : []) {
     const item = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
-    const term = cleanString(item.term, 80).replace(/^[-*•\d.)\s]+/, "");
+    const term = cleanString(item.term, 80).replace(/^(?:[-*•]\s*|\d+[.)]\s+)/, "");
     const key = term.toLowerCase();
     if (!term || seenTerms.has(key)) continue;
     seenTerms.add(key);

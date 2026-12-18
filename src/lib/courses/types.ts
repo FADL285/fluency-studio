@@ -76,7 +76,10 @@ export interface SessionImportPreview {
 
 export interface SessionImportResult {
   lessonId: string;
-  words: AddWordsResult;
+  wordsAdded: number;
+  wordsAlreadySaved: number;
   grammarAdded: number;
-  grammarFailed: string[];
+  /** Items that didn't save, returned whole so the learner can retry into the same lesson. */
+  failedWords: ImportedWord[];
+  failedGrammar: ImportedGrammar[];
 }

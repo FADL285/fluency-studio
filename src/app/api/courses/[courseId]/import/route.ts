@@ -12,6 +12,8 @@ export const maxDuration = 60;
 const importSchema = z
   .object({
     title: z.string().trim().min(1).max(160),
+    /** Set on a retry, to add the failed items to the lesson the first save created. */
+    lessonId: z.string().trim().min(1).max(100).optional(),
     words: z
       .array(
         z.object({

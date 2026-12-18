@@ -184,7 +184,14 @@ export function CourseView({ courseId }: { courseId: string }) {
         )}
 
         {importing ? (
-          <ImportSessionCard courseId={course.id} onClose={() => setImporting(false)} />
+          <ImportSessionCard
+            courseId={course.id}
+            onClose={() => {
+              setImporting(false);
+              // A partial save may have created a lesson; show it.
+              setReloadKey((k) => k + 1);
+            }}
+          />
         ) : (
           <Button
             variant={lessons.length === 0 ? "primary" : "outline"}

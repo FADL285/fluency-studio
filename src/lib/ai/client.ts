@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
 import {
   buildAiCacheKey,
@@ -502,7 +503,8 @@ export async function extractSessionContent(params: {
   if (!isGeminiConfigured()) throw new AiUnavailableError();
   const { data } = await runGeminiJson<unknown>({
     task: "session_extract",
-    cacheInput: params.slideText,
+    // The shared cache key lowercases its input; a digest keeps slide text case-exact.
+    cacheInput: createHash("sha256").update(params.slideText).digest("hex"),
     context: "grammar",
     prompt: buildSessionExtractionPrompt(params),
   });

@@ -363,15 +363,24 @@ export async function createLessonForUser(
 
   if (!isDatabaseConfigured()) {
     getDemoCourseState().lessons.push(record);
+    await touchLessonAndCourse(record, now);
   } else {
-    await getDb().insert(schema.courseLessons).values(record);
+    // The lesson and the course's activity time land together.
+    const db = getDb();
+    await db.batch([
+      db.insert(schema.courseLessons).values(record),
+      db
+        .update(schema.courses)
+        .set({ updatedAt: now })
+        .where(eq(schema.courses.id, courseId)),
+    ]);
   }
-  await touchLessonAndCourse(record, now);
 
   return toLessonSummary(record, [], new Map());
 }
 
-async function findLesson(userId: string, lessonId: string): Promise<LessonRecord> {
+/** Finds one of the user's lessons, or throws CourseNotFoundError. */
+export async function findLesson(userId: string, lessonId: string): Promise<LessonRecord> {
   if (!isDatabaseConfigured()) {
     const lesson = getDemoCourseState().lessons.find(
       (l) => l.id === lessonId && l.userId === userId,
