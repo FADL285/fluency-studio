@@ -4,7 +4,8 @@ export type NextStep =
   | { kind: "loading" }
   | { kind: "empty-deck" }
   | { kind: "review"; due: number; minutes: number }
-  | { kind: "caught-up" };
+  | { kind: "caught-up" }
+  | { kind: "unknown" };
 
 /** Average seconds to flip and rate one card. */
 const SECONDS_PER_CARD = 8;
@@ -18,8 +19,8 @@ export function resolveNextStep(
   loading: boolean,
   summary: Pick<DailyPlanSummary, "dueCardsCount" | "totalCardsCount"> | null,
 ): NextStep {
-  if (loading && !summary) return { kind: "loading" };
-  const due = summary?.dueCardsCount ?? 0;
+  if (!summary) return loading ? { kind: "loading" } : { kind: "unknown" };
+  const due = summary.dueCardsCount;
   if (due > 0) {
     return {
       kind: "review",
@@ -27,6 +28,6 @@ export function resolveNextStep(
       minutes: Math.max(1, Math.ceil((due * SECONDS_PER_CARD) / 60)),
     };
   }
-  if (summary?.totalCardsCount === 0) return { kind: "empty-deck" };
+  if (summary.totalCardsCount === 0) return { kind: "empty-deck" };
   return { kind: "caught-up" };
 }

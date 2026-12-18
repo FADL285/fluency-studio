@@ -241,6 +241,19 @@ export default function TodayHomePage() {
                 <div className="h-4 w-full rounded bg-surface-muted motion-safe:animate-pulse" />
                 <div className="h-11 w-44 rounded-xl bg-surface-muted motion-safe:animate-pulse" />
               </div>
+            ) : nextStep.kind === "unknown" ? (
+              <div className="space-y-3">
+                <p className="text-sm text-ink-muted sm:text-base">
+                  We couldn&apos;t load your plan. You can still open your review.
+                </p>
+                <Link
+                  href="/vault"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+                >
+                  Open review
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              </div>
             ) : nextStep.kind === "empty-deck" ? (
               <>
                 <div className="space-y-2">

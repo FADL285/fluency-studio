@@ -27,6 +27,10 @@ describe("resolveNextStep", () => {
     ).toEqual({ kind: "caught-up" });
   });
 
+  it("does not claim reviews are done when the plan failed to load", () => {
+    expect(resolveNextStep(false, null)).toEqual({ kind: "unknown" });
+  });
+
   it("does not claim an empty deck when the total is unknown", () => {
     expect(resolveNextStep(false, { dueCardsCount: 0 })).toEqual({
       kind: "caught-up",

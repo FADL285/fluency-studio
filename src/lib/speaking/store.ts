@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import {
   buildAiCacheKey,
@@ -495,7 +495,12 @@ function mapWeaknessRowToDto(
     exampleWord: row.exampleWord,
     tipAr: row.tipAr,
     errorCount: row.errorCount,
-    masteryScore: meta?.masteryScore ?? fallbackMastery,
+    // An untried sound (no errors, never practiced) has no mastery yet,
+    // whatever the best-effort metadata cache says.
+    masteryScore:
+      row.errorCount === 0 && row.lastPracticedAt === null
+        ? 0
+        : (meta?.masteryScore ?? fallbackMastery),
     drillSentences:
       meta?.drillSentences && meta.drillSentences.length > 0
         ? meta.drillSentences
@@ -563,10 +568,16 @@ export async function getWeakSoundsForUser(
     try {
       for (const row of untouchedSeedRows) {
         const seed = seedByPattern.get(row.phonemeOrPattern.trim().toLowerCase());
+        // Re-check the seed count in the write so a hit logged meanwhile is kept.
         await db
           .update(schema.pronunciationWeaknesses)
           .set({ errorCount: 0, lastPracticedAt: null, updatedAt: now })
-          .where(eq(schema.pronunciationWeaknesses.id, row.id));
+          .where(
+            and(
+              eq(schema.pronunciationWeaknesses.id, row.id),
+              eq(schema.pronunciationWeaknesses.errorCount, row.errorCount),
+            ),
+          );
         await setWeakSoundMeta(userId, row.id, {
           label: seed?.label ?? row.phonemeOrPattern,
           masteryScore: 0,
@@ -598,6 +609,14 @@ export async function getWeakSoundsForUser(
         .where(eq(schema.pronunciationWeaknesses.userId, userId))
         .orderBy(desc(schema.pronunciationWeaknesses.errorCount));
     } catch {
+      // Some resets may have succeeded before the failure: reload so this
+      // response matches the database.
+      rows = await db
+        .select()
+        .from(schema.pronunciationWeaknesses)
+        .where(eq(schema.pronunciationWeaknesses.userId, userId))
+        .orderBy(desc(schema.pronunciationWeaknesses.errorCount))
+        .catch(() => rows);
       if (rows.length === 0) {
         return seeds.map((seed) => ({
           ...seed,
