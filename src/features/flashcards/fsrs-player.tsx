@@ -7,6 +7,7 @@ import {
   CloudOff,
   Flame,
   Layers,
+  Plus,
   RefreshCw,
   RotateCw,
   Sparkles,
@@ -73,7 +74,7 @@ export interface FsrsPlayerProps {
 
 export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
   const prefersReducedMotion = useReducedMotion();
-  const { profile } = useStudioSession();
+  const { profile, openQuickCapture } = useStudioSession();
   const userScopeId = profile?.userId ?? "demo-learner-local";
 
   const [queue, setQueue] = React.useState<FsrsDueCardView[]>([]);
@@ -84,6 +85,8 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
   const [submitting, setSubmitting] = React.useState(false);
   const [usingOfflineCache, setUsingOfflineCache] = React.useState(false);
   const [practiceAllMode, setPracticeAllMode] = React.useState(false);
+  // Total cards the learner owns; null while unknown (e.g. offline cache).
+  const [deckSize, setDeckSize] = React.useState<number | null>(null);
 
   const [isOnline, setIsOnline] = React.useState<boolean>(true);
   const [pendingCount, setPendingCount] = React.useState(0);
@@ -99,29 +102,33 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
         );
         if (res.status === 401 || res.status === 403) {
           toast.error("Sign in required to load your personal flashcard deck.");
-          return { cards: [], offline: false };
+          return { cards: [], offline: false, totalCards: null };
         }
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
         const data = (await res.json()) as {
           dueCards?: FsrsDueCardView[];
+          totalCards?: number;
         };
         const cards = data.dueCards ?? [];
+        const totalCards =
+          typeof data.totalCards === "number" ? data.totalCards : null;
         if (!includeAll) {
           await cacheDueCards(cards, userScopeId);
         }
-        return { cards, offline: false };
+        return { cards, offline: false, totalCards };
       } catch {
         const cached = await getCachedDueCards(userScopeId);
-        return { cards: cached, offline: true };
+        return { cards: cached, offline: true, totalCards: null };
       }
     },
     [userScopeId],
   );
 
   const applyCardsSnapshot = React.useCallback(
-    (cards: FsrsDueCardView[], offline: boolean) => {
+    (cards: FsrsDueCardView[], offline: boolean, totalCards: number | null = null) => {
+      setDeckSize(totalCards);
       setQueue(cards);
       setTotalInitial(cards.length);
       setCompletedCount(0);
@@ -137,8 +144,8 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
     async (includeAll = false) => {
       setLoading(true);
       setPracticeAllMode(includeAll);
-      const { cards, offline } = await fetchCardsSnapshot(includeAll);
-      applyCardsSnapshot(cards, offline);
+      const { cards, offline, totalCards } = await fetchCardsSnapshot(includeAll);
+      applyCardsSnapshot(cards, offline, totalCards);
     },
     [applyCardsSnapshot, fetchCardsSnapshot],
   );
@@ -196,9 +203,9 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
   React.useEffect(() => {
     let active = true;
 
-    void fetchCardsSnapshot(false).then(({ cards, offline }) => {
+    void fetchCardsSnapshot(false).then(({ cards, offline, totalCards }) => {
       if (!active) return;
-      applyCardsSnapshot(cards, offline);
+      applyCardsSnapshot(cards, offline, totalCards);
     });
     void getPendingOfflineReviews(userScopeId).then((pending) => {
       if (!active) return;
@@ -359,7 +366,8 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Sync & Progress Header */}
+      {/* Sync status: only shown when there is something to act on */}
+      {!isOnline || pendingCount > 0 || usingOfflineCache || practiceAllMode ? (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4">
         <div className="flex flex-wrap items-center gap-2.5">
           <Badge
@@ -376,13 +384,13 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
 
           {usingOfflineCache ? (
             <Badge variant="outline" className="text-[11px]">
-              Loaded from IndexedDB cache
+              Saved offline copy
             </Badge>
           ) : null}
 
           {practiceAllMode ? (
             <Badge variant="primary" className="text-[11px]">
-              Practice Ahead Mode
+              Practicing all cards
             </Badge>
           ) : null}
         </div>
@@ -404,6 +412,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
           </Button>
         </div>
       </div>
+      ) : null}
 
       {totalInitial > 0 ? (
         <div className="space-y-1.5">
@@ -416,7 +425,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
           <Progress
             value={completedCount}
             max={totalInitial}
-            label="FSRS review session progress"
+            label="Review session progress"
           />
         </div>
       ) : null}
@@ -429,6 +438,36 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
             <div className="h-24 w-full rounded-xl bg-surface-muted motion-safe:animate-pulse" />
           </div>
         </Card>
+      ) : !current && deckSize === 0 && completedCount === 0 ? (
+        <Card className="border-primary/25 bg-gradient-to-br from-surface to-primary-soft/35 p-6 sm:p-10 text-center">
+          <CardContent className="mx-auto flex max-w-md flex-col items-center gap-4 p-0">
+            <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+              <Layers className="size-7" aria-hidden="true" />
+            </span>
+            <div className="space-y-2">
+              <h2 className="font-display text-2xl font-bold text-ink">
+                Your review deck is empty
+              </h2>
+              <ArText as="p" className="text-base text-ink-muted text-center">
+                ضيف أي كلمة أو تعبير سمعته أو قريته، وهنعملك منه كارت بالمعنى
+                بالمصري والنطق، ونفكّرك بيه في الوقت المناسب عشان ما تنساهوش.
+              </ArText>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <Button
+                variant="primary"
+                onClick={openQuickCapture}
+                className="gap-2"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                Add your first word
+              </Button>
+            </div>
+            <p className="text-xs text-ink-muted">
+              Tip: on any reading page, tap a word and choose Save.
+            </p>
+          </CardContent>
+        </Card>
       ) : !current ? (
         <Card className="border-primary/25 bg-gradient-to-br from-surface to-primary-soft/35 p-6 sm:p-10 text-center">
           <CardContent className="mx-auto flex max-w-md flex-col items-center gap-4 p-0">
@@ -439,7 +478,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
               <h2 className="font-display text-2xl font-bold text-ink">
                 {completedCount > 0
                   ? "Session complete!"
-                  : "No cards due right now"}
+                  : "All caught up for now"}
               </h2>
               <ArText as="p" className="text-base text-ink-muted text-center">
                 {completedCount > 0
@@ -454,7 +493,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
                 className="gap-2"
               >
                 <RefreshCw className="size-4" aria-hidden="true" />
-                Refresh Due Queue
+                Check again
               </Button>
               <Button
                 variant="primary"
@@ -523,7 +562,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
                         {(current.vocab?.lookupStruggleCount ?? 0) > 0 ? (
                           <Badge variant="accent" className="gap-1">
                             <Flame className="size-3" aria-hidden="true" />
-                            Struggle Signal ·{" "}
+                            Looked up{" "}
                             {current.vocab?.lookupStruggleCount}x
                           </Badge>
                         ) : null}
@@ -887,7 +926,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
             <div className="mb-2.5 flex items-center justify-between text-xs text-ink-muted">
               <span>
                 {flipped
-                  ? "Rate your recall to schedule next FSRS interval"
+                  ? "How well did you remember it?"
                   : "Flip the card first to test recall, then rate"}
               </span>
               <span className="hidden sm:inline font-mono">

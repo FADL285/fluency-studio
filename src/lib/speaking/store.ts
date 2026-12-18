@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import {
   buildAiCacheKey,
@@ -495,7 +495,12 @@ function mapWeaknessRowToDto(
     exampleWord: row.exampleWord,
     tipAr: row.tipAr,
     errorCount: row.errorCount,
-    masteryScore: meta?.masteryScore ?? fallbackMastery,
+    // An untried sound (no errors, never practiced) has no mastery yet,
+    // whatever the best-effort metadata cache says.
+    masteryScore:
+      row.errorCount === 0 && row.lastPracticedAt === null
+        ? 0
+        : (meta?.masteryScore ?? fallbackMastery),
     drillSentences:
       meta?.drillSentences && meta.drillSentences.length > 0
         ? meta.drillSentences
@@ -529,7 +534,27 @@ export async function getWeakSoundsForUser(
     .where(eq(schema.pronunciationWeaknesses.userId, userId))
     .orderBy(desc(schema.pronunciationWeaknesses.errorCount));
 
+  // Real accounts start with the common Egyptian-learner sounds as untried
+  // starter drills (0 errors). Only real hits from Voice Lab add errors, so the
+  // coaching never claims mistakes the learner did not make.
   const seeds = createSeededWeakSounds();
+  const seedByPattern = new Map(
+    seeds.map((seed) => [seed.phonemeOrPattern.trim().toLowerCase(), seed]),
+  );
+
+  // Older builds inserted the demo seeds with fake error counts. Reset only rows
+  // that were never written to after insertion (updatedAt still equals
+  // createdAt) and still hold the seed's count, so real hits are never erased.
+  const untouchedSeedRows = rows.filter((row) => {
+    const seed = seedByPattern.get(row.phonemeOrPattern.trim().toLowerCase());
+    return Boolean(
+      seed &&
+        row.errorCount > 0 &&
+        row.errorCount === seed.errorCount &&
+        row.updatedAt.getTime() === row.createdAt.getTime(),
+    );
+  });
+
   const existingPatterns = new Set(
     rows.map((row) => row.phonemeOrPattern.trim().toLowerCase()),
   );
@@ -537,9 +562,30 @@ export async function getWeakSoundsForUser(
     (seed) => !existingPatterns.has(seed.phonemeOrPattern.trim().toLowerCase()),
   );
 
-  if (missingSeeds.length > 0) {
+  if (missingSeeds.length > 0 || untouchedSeedRows.length > 0) {
     const now = new Date();
     try {
+      for (const row of untouchedSeedRows) {
+        const seed = seedByPattern.get(row.phonemeOrPattern.trim().toLowerCase());
+        // Re-check count and updatedAt in the write so a hit logged meanwhile is kept.
+        const resetRows = await db
+          .update(schema.pronunciationWeaknesses)
+          .set({ errorCount: 0, lastPracticedAt: null, updatedAt: now })
+          .where(
+            and(
+              eq(schema.pronunciationWeaknesses.id, row.id),
+              eq(schema.pronunciationWeaknesses.errorCount, row.errorCount),
+              eq(schema.pronunciationWeaknesses.updatedAt, row.updatedAt),
+            ),
+          )
+          .returning({ id: schema.pronunciationWeaknesses.id });
+        if (resetRows.length === 0) continue;
+        await setWeakSoundMeta(userId, row.id, {
+          label: seed?.label ?? row.phonemeOrPattern,
+          masteryScore: 0,
+          drillSentences: seed?.drillSentences ?? [],
+        });
+      }
       for (const seed of missingSeeds) {
         const newId = crypto.randomUUID();
         await db.insert(schema.pronunciationWeaknesses).values({
@@ -548,16 +594,14 @@ export async function getWeakSoundsForUser(
           phonemeOrPattern: seed.phonemeOrPattern,
           exampleWord: seed.exampleWord,
           tipAr: seed.tipAr,
-          errorCount: seed.errorCount,
-          lastPracticedAt: seed.lastPracticedAt
-            ? new Date(seed.lastPracticedAt)
-            : null,
+          errorCount: 0,
+          lastPracticedAt: null,
           createdAt: now,
           updatedAt: now,
         });
         await setWeakSoundMeta(userId, newId, {
           label: seed.label,
-          masteryScore: seed.masteryScore,
+          masteryScore: 0,
           drillSentences: seed.drillSentences,
         });
       }
@@ -567,8 +611,21 @@ export async function getWeakSoundsForUser(
         .where(eq(schema.pronunciationWeaknesses.userId, userId))
         .orderBy(desc(schema.pronunciationWeaknesses.errorCount));
     } catch {
+      // Some resets may have succeeded before the failure: reload so this
+      // response matches the database.
+      rows = await db
+        .select()
+        .from(schema.pronunciationWeaknesses)
+        .where(eq(schema.pronunciationWeaknesses.userId, userId))
+        .orderBy(desc(schema.pronunciationWeaknesses.errorCount))
+        .catch(() => rows);
       if (rows.length === 0) {
-        return seeds;
+        return seeds.map((seed) => ({
+          ...seed,
+          errorCount: 0,
+          masteryScore: 0,
+          lastPracticedAt: null,
+        }));
       }
     }
   }
@@ -881,7 +938,7 @@ export async function getJournalEntriesForUser(
     .orderBy(desc(schema.journalEntries.createdAt));
 
   if (rows.length === 0) {
-    return createSeededJournalEntries();
+    return [];
   }
 
   return Promise.all(
@@ -1061,7 +1118,7 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
           feedbackAr: row.feedbackAr,
           createdAt: row.createdAt.toISOString(),
         }))
-      : createSeededSessions();
+      : [];
 
   const corrections: SpeakingCorrectionDto[] =
     correctionRows.length > 0
@@ -1084,10 +1141,7 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
           savedToFsrs: savedLemmas.has(normalizeLemma(row.correctedSentence)),
           createdAt: row.createdAt.toISOString(),
         }))
-      : createSeededCorrections().map((c) => ({
-          ...c,
-          savedToFsrs: savedLemmas.has(normalizeLemma(c.correctedSentence)),
-        }));
+      : [];
 
   return { sessions, corrections, weakSounds };
 }

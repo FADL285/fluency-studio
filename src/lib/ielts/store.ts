@@ -1697,6 +1697,10 @@ export function computeBandEstimator(params: {
 
 export async function getWeaknessInsightsForUser(userId: string): Promise<{
   insights: WeaknessInsightDto[];
+  /** Only insights backed by the learner's own activity (no generic fallbacks). */
+  personalInsights: WeaknessInsightDto[];
+  /** True once an IELTS attempt or benchmark exists, so the band is not a guess. */
+  hasBandEvidence: boolean;
   bandEstimator: BandEstimatorDto;
   topFocusAr: string;
 }> {
@@ -1823,7 +1827,18 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
     insights[0]?.summaryAr ??
     "ابدأ بمراجعة الكلمات المستحقة النهاردة وركّز على ربط الجمل بـ connectors طبيعية.";
 
-  return { insights, bandEstimator, topFocusAr };
+  const hasBandEvidence = attempts.length > 0 || benchmarks.length > 0;
+  const evidenceByCategory: Record<string, boolean> = {
+    pronunciation: speakingOverview.weakSounds.some((ws) => ws.errorCount > 0),
+    vocab: struggleVocabCount > 0 || lapsedCardCount > 0,
+    ielts: hasBandEvidence,
+    grammar: speakingOverview.corrections.some((c) => c.errorType === "grammar"),
+  };
+  const personalInsights = insights.filter(
+    (insight) => evidenceByCategory[insight.category] === true,
+  );
+
+  return { insights, personalInsights, hasBandEvidence, bandEstimator, topFocusAr };
 }
 
 // ============================================================================

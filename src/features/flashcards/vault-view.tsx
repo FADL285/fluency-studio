@@ -1,9 +1,7 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
-import { BookOpen, Layers, Library, Plus } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { BookOpen, Layers, Library } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FsrsPlayer } from "@/features/flashcards/fsrs-player";
 import { GrammarVault } from "@/features/flashcards/grammar-vault";
@@ -20,28 +18,16 @@ export function VaultView({ initialTab = "review" }: VaultViewProps) {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-1.5 border-b border-border pb-5">
         <div className="space-y-1.5">
-          <Badge variant="primary" className="gap-1">
-            <Layers className="size-3" aria-hidden="true" />
-            Memory Vault · FSRS-6
-          </Badge>
           <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
-            Review, Vocabulary &amp; Grammar
+            Review
           </h1>
           <p className="text-sm text-ink-muted leading-relaxed">
-            Active recall with Struggle Signal boosting, offline IndexedDB queue,
-            and Egyptian Arabic explanations.
+            Your saved words and grammar, brought back right before you forget
+            them.
           </p>
         </div>
-
-        <Link
-          href="/capture"
-          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
-        >
-          <Plus className="size-4 text-primary" aria-hidden="true" />
-          Quick Capture
-        </Link>
       </header>
 
       <Tabs
@@ -51,15 +37,15 @@ export function VaultView({ initialTab = "review" }: VaultViewProps) {
         <TabsList aria-label="Vault sections">
           <TabsTrigger value="review">
             <Layers className="size-4" aria-hidden="true" />
-            Review Queue
+            Today
           </TabsTrigger>
           <TabsTrigger value="vocab">
             <Library className="size-4" aria-hidden="true" />
-            Vocab Vault
+            Words
           </TabsTrigger>
           <TabsTrigger value="grammar">
             <BookOpen className="size-4" aria-hidden="true" />
-            Grammar Notes
+            Grammar
           </TabsTrigger>
         </TabsList>
 

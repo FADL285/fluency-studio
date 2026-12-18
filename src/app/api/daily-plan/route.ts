@@ -1,4 +1,4 @@
-import { and, eq, lte } from "drizzle-orm";
+import { and, count, eq, lte } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
@@ -39,17 +39,20 @@ export async function GET(request: Request) {
 
     const summary: DailyPlanSummary = {
       dueCardsCount,
+      totalCardsCount: store.cards.length,
+      hasBandEvidence: weaknessData.hasBandEvidence,
       streakCount: store.stats.streakCount,
       weeklyMinutes: store.stats.weeklyMinutes,
       overallCefr: computeOverallCefr(store.profile.cefrBySkill),
       estimatedIeltsBand: weaknessData.bandEstimator.overallBand,
-      weaknessFocusAr: weaknessData.topFocusAr || store.stats.weaknessFocusAr,
+      weaknessFocusAr:
+        weaknessData.personalInsights[0]?.summaryAr ?? "",
     };
 
     return NextResponse.json(
       {
         ...summary,
-        weaknessInsights: weaknessData.insights.slice(0, 3),
+        weaknessInsights: weaknessData.personalInsights.slice(0, 3),
         benchmarkDue: dueInfo,
       },
       { status: 200 },
@@ -57,7 +60,7 @@ export async function GET(request: Request) {
   }
 
   const db = getDb();
-  const [dueRows, profileRows] = await Promise.all([
+  const [dueRows, totalRows, profileRows] = await Promise.all([
     db
       .select({ id: schema.fsrsCards.id })
       .from(schema.fsrsCards)
@@ -67,6 +70,10 @@ export async function GET(request: Request) {
           lte(schema.fsrsCards.due, now),
         ),
       ),
+    db
+      .select({ total: count() })
+      .from(schema.fsrsCards)
+      .where(eq(schema.fsrsCards.userId, user.id)),
     db
       .select()
       .from(schema.userProfile)
@@ -84,20 +91,22 @@ export async function GET(request: Request) {
 
   const summary: DailyPlanSummary = {
     dueCardsCount: dueRows.length,
+    totalCardsCount: Number(totalRows[0]?.total ?? 0),
+    hasBandEvidence: weaknessData.hasBandEvidence,
     streakCount: profileRow?.streakCount ?? 0,
     weeklyMinutes: profileRow?.weeklyMinutes ?? 0,
     overallCefr: computeOverallCefr(cefrBySkill),
     estimatedIeltsBand: weaknessData.bandEstimator.overallBand,
     weaknessFocusAr:
-      weaknessData.topFocusAr ||
-      profileRow?.weaknessFocusAr?.trim() ||
-      "ابدأ بمراجعة الكلمات المستحقة النهاردة وسجّل 3 تعبيرات جديدة من يومك.",
+      weaknessData.personalInsights[0]?.summaryAr ??
+      profileRow?.weaknessFocusAr?.trim() ??
+      "",
   };
 
   return NextResponse.json(
     {
       ...summary,
-      weaknessInsights: weaknessData.insights.slice(0, 3),
+      weaknessInsights: weaknessData.personalInsights.slice(0, 3),
       benchmarkDue: dueInfo,
     },
     { status: 200 },

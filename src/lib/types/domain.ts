@@ -155,4 +155,8 @@ export interface DailyPlanSummary {
   overallCefr: CefrLevel;
   estimatedIeltsBand: number;
   weaknessFocusAr: string;
+  /** All cards the learner owns (due or not), to tell "empty vault" from "all caught up". */
+  totalCardsCount?: number;
+  /** False until an IELTS attempt or benchmark exists, so the UI can hide a guessed band. */
+  hasBandEvidence?: boolean;
 }
