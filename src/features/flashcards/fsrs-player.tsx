@@ -130,8 +130,12 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
           })}`,
         );
         if (res.status === 401 || res.status === 403) {
-          toast.error("Sign in required to load your personal flashcard deck.");
-          return { cards: [], offline: false, totalCards: null, error: null };
+          return {
+            cards: [],
+            offline: false,
+            totalCards: null,
+            error: "Sign in to load your review cards.",
+          };
         }
         if (isScoped && res.status === 404) {
           return {
