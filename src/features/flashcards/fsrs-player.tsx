@@ -346,15 +346,22 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
           return;
         }
       } catch {
-        await enqueueOfflineReview({
-          userId: userScopeId,
-          cardId,
-          rating,
-          reviewedAt: new Date().toISOString(),
-          durationMs,
-        });
+        try {
+          await enqueueOfflineReview({
+            userId: userScopeId,
+            cardId,
+            rating,
+            reviewedAt: new Date().toISOString(),
+            durationMs,
+          });
+        } catch {
+          // Neither the server nor offline storage took the review: keep the card so it can be rated again.
+          toast.error("Could not save this review. Check your connection and try again.");
+          setSubmitting(false);
+          return;
+        }
         queuedOffline = true;
-        await refreshPendingCount();
+        await refreshPendingCount().catch(() => undefined);
       }
 
       const remaining = queue.slice(1);
