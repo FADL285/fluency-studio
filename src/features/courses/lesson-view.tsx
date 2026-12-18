@@ -120,6 +120,18 @@ export function LessonView({ lessonId }: { lessonId: string }) {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      {loadError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/30 bg-danger-soft/60 p-3 text-sm text-danger"
+        >
+          <span>Couldn&apos;t refresh the lesson. {loadError}</span>
+          <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
+
       <header className="flex flex-col gap-3 border-b border-border pb-5">
         <Link
           href={`/courses/${course.id}`}
