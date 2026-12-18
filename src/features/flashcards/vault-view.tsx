@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { BookOpen, Layers, Library } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, BookOpen, Layers, Library } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { FsrsPlayer } from "@/features/flashcards/fsrs-player";
+import { FsrsPlayer, type FsrsReviewScope } from "@/features/flashcards/fsrs-player";
 import { GrammarVault } from "@/features/flashcards/grammar-vault";
 import { VocabVault } from "@/features/flashcards/vocab-vault";
 
@@ -11,10 +12,42 @@ export type VaultTabKey = "review" | "vocab" | "grammar";
 
 export interface VaultViewProps {
   initialTab?: VaultTabKey;
+  /** Review only one lesson or course (from the course pages). */
+  scope?: FsrsReviewScope;
 }
 
-export function VaultView({ initialTab = "review" }: VaultViewProps) {
+export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
   const [activeTab, setActiveTab] = React.useState<VaultTabKey>(initialTab);
+  const [scopeLabel, setScopeLabel] = React.useState<string | null>(null);
+
+  if (scope?.lessonId || scope?.courseId) {
+    const backHref = scope.lessonId
+      ? `/lessons/${scope.lessonId}`
+      : `/courses/${scope.courseId}`;
+    return (
+      <div className="mx-auto flex max-w-4xl flex-col gap-6">
+        <header className="flex flex-col gap-2 border-b border-border pb-5">
+          <Link
+            href={backHref}
+            className="inline-flex w-fit items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink"
+          >
+            <ArrowLeft className="size-3.5" aria-hidden="true" />
+            Back to {scope.lessonId ? "lesson" : "course"}
+          </Link>
+          <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
+            Review{scopeLabel ? `: ${scopeLabel}` : ""}
+          </h1>
+          <p className="text-sm text-ink-muted">
+            Only cards from this {scope.lessonId ? "lesson" : "course"}.{" "}
+            <Link href="/vault" className="font-semibold text-primary hover:underline">
+              Review everything
+            </Link>
+          </p>
+        </header>
+        <FsrsPlayer scope={scope} onScopeLabel={setScopeLabel} />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">

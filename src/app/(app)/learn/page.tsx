@@ -1,25 +1,22 @@
-import Link from "next/link";
 import {
   BookOpen,
   Briefcase,
-  GraduationCap,
-  Layers,
   MessageCircle,
+  NotebookPen,
 } from "lucide-react";
-import { ArText } from "@/components/layout/bidi-text";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CoursesHub } from "@/features/courses/courses-hub";
 import { BusinessTechHub } from "@/features/business-tech/business-tech-hub";
 import { CurriculumHub } from "@/features/curriculum/curriculum-hub";
 import { SlangHub } from "@/features/slang/slang-hub";
 
-type LearnTabKey = "path" | "business-tech" | "slang";
+type LearnTabKey = "course" | "path" | "business-tech" | "slang";
 
 function normalizeTab(tab?: string): LearnTabKey {
-  if (tab === "business-tech" || tab === "slang") {
+  if (tab === "path" || tab === "business-tech" || tab === "slang") {
     return tab;
   }
-  return "path";
+  return "course";
 }
 
 export default async function LearnPage({
@@ -32,37 +29,22 @@ export default async function LearnPage({
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1.5">
-          <Badge variant="primary" className="gap-1">
-            <GraduationCap className="size-3" aria-hidden="true" />
-            Structured Learning Studio
-          </Badge>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
-            Guided Tracks, SWE Tech &amp; Native Slang
-          </h1>
-          <p className="text-sm leading-relaxed text-ink-muted">
-            Follow the complete A1 → C2 path, sharpen Senior SWE async
-            communication, and master real US/UK everyday slang with register
-            awareness.
-          </p>
-          <ArText as="p" className="text-xs text-ink-muted">
-            مسار تعليمي متكامل من A1 لحد C2، مع إنجليزي الشغل لمهندسي البرمجيات
-            والعامية الأمريكية والبريطانية بالشرح المصري الأصيل.
-          </ArText>
-        </div>
-
-        <Link
-          href="/vault"
-          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
-        >
-          <Layers className="size-4 text-primary" aria-hidden="true" />
-          Review FSRS Vault
-        </Link>
+      <header className="flex flex-col gap-1.5 border-b border-border pb-5">
+        <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
+          Learn
+        </h1>
+        <p className="text-sm leading-relaxed text-ink-muted">
+          Your own course, a guided A1 → C2 path, English for work, and
+          everyday slang.
+        </p>
       </header>
 
       <Tabs defaultValue={initialTab}>
         <TabsList aria-label="Learn studio tracks">
+          <TabsTrigger value="course">
+            <NotebookPen className="size-4" aria-hidden="true" />
+            My course
+          </TabsTrigger>
           <TabsTrigger value="path">
             <BookOpen className="size-4" aria-hidden="true" />
             A1 → C2 Path
@@ -76,6 +58,10 @@ export default async function LearnPage({
             Native Slang (US/UK)
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="course" className="pt-2">
+          <CoursesHub />
+        </TabsContent>
 
         <TabsContent value="path" className="pt-2">
           <CurriculumHub />

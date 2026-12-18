@@ -9,6 +9,7 @@ import {
   rowToVocabDto,
   schema,
 } from "@/lib/db";
+import { courseCardKey, getScopedCardKeys } from "@/lib/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
 import { previewReviewIntervals } from "@/lib/fsrs/scheduler";
 import type {
@@ -19,8 +20,9 @@ import type {
 } from "@/lib/types/domain";
 
 /**
- * GET /api/fsrs/cards?includeAll=false
+ * GET /api/fsrs/cards?includeAll=false&lessonId=&courseId=
  * Returns due FSRS cards hydrated with vocab/grammar payloads and 4-rating interval previews.
+ * With lessonId or courseId, only that lesson's/course's cards are returned and counted.
  */
 export async function GET(request: Request) {
   const user = await resolveRequestUser(request);
@@ -30,6 +32,17 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const includeAll = searchParams.get("includeAll") === "true";
+  const lessonId = searchParams.get("lessonId") ?? undefined;
+  const courseId = searchParams.get("courseId") ?? undefined;
+  const scope =
+    lessonId || courseId
+      ? await getScopedCardKeys(user.id, { lessonId, courseId })
+      : null;
+  if ((lessonId || courseId) && !scope) {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
+  const inScope = (card: FsrsCardDto) =>
+    !scope || scope.keys.has(courseCardKey(card.itemType, card.itemId));
   const now = new Date();
   const nowMs = now.getTime();
 
@@ -41,7 +54,7 @@ export async function GET(request: Request) {
 
   if (!isDatabaseConfigured()) {
     const store = getDemoStore();
-    const sorted = [...store.cards].sort(
+    const sorted = store.cards.filter(inScope).sort(
       (a, b) => new Date(a.due).getTime() - new Date(b.due).getTime(),
     );
     const dueOnly = sorted.filter(
@@ -58,34 +71,47 @@ export async function GET(request: Request) {
       ? eq(schema.fsrsCards.userId, user.id)
       : and(eq(schema.fsrsCards.userId, user.id), lte(schema.fsrsCards.due, now));
 
-    const [targetCardRows, totalCountRows, dueCountRows] = await Promise.all([
-      db
+    if (scope) {
+      // Course scopes are small; load the user's cards and keep the ones in scope.
+      const scopedRows = await db
         .select()
         .from(schema.fsrsCards)
-        .where(targetCondition)
-        .orderBy(asc(schema.fsrsCards.due)),
-      db
-        .select({ value: count() })
-        .from(schema.fsrsCards)
-        .where(eq(schema.fsrsCards.userId, user.id)),
-      includeAll
-        ? db
-            .select({ value: count() })
-            .from(schema.fsrsCards)
-            .where(
-              and(
-                eq(schema.fsrsCards.userId, user.id),
-                lte(schema.fsrsCards.due, now),
-              ),
-            )
-        : Promise.resolve(null),
-    ]);
-
-    targetCards = targetCardRows.map(rowToFsrsCardDto);
-    totalCards = Number(totalCountRows[0]?.value ?? targetCards.length);
-    totalDue = includeAll
-      ? Number(dueCountRows?.[0]?.value ?? 0)
-      : targetCards.length;
+        .where(eq(schema.fsrsCards.userId, user.id))
+        .orderBy(asc(schema.fsrsCards.due));
+      const scoped = scopedRows.map(rowToFsrsCardDto).filter(inScope);
+      const dueScoped = scoped.filter((card) => new Date(card.due).getTime() <= nowMs);
+      targetCards = includeAll ? scoped : dueScoped;
+      totalCards = scoped.length;
+      totalDue = dueScoped.length;
+    } else {
+      const [targetCardRows, totalCountRows, dueCountRows] = await Promise.all([
+        db
+          .select()
+          .from(schema.fsrsCards)
+          .where(targetCondition)
+          .orderBy(asc(schema.fsrsCards.due)),
+        db
+          .select({ value: count() })
+          .from(schema.fsrsCards)
+          .where(eq(schema.fsrsCards.userId, user.id)),
+        includeAll
+          ? db
+              .select({ value: count() })
+              .from(schema.fsrsCards)
+              .where(
+                and(
+                  eq(schema.fsrsCards.userId, user.id),
+                  lte(schema.fsrsCards.due, now),
+                ),
+              )
+          : Promise.resolve(null),
+      ]);
+      targetCards = targetCardRows.map(rowToFsrsCardDto);
+      totalCards = Number(totalCountRows[0]?.value ?? targetCards.length);
+      totalDue = includeAll
+        ? Number(dueCountRows?.[0]?.value ?? 0)
+        : targetCards.length;
+    }
 
     const vocabIds = Array.from(
       new Set(
@@ -155,6 +181,7 @@ export async function GET(request: Request) {
       dueCards,
       totalDue,
       totalCards,
+      ...(scope ? { scopeLabel: scope.label } : {}),
     },
     { status: 200 },
   );

@@ -7,6 +7,7 @@ import {
   isDatabaseConfigured,
   schema,
 } from "@/lib/db";
+import { getCourseHomeForUser } from "@/lib/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
 import {
   getBenchmarksForUser,
@@ -26,9 +27,11 @@ export async function GET(request: Request) {
   }
 
   const now = new Date();
-  const [{ dueInfo }, weaknessData] = await Promise.all([
+  const [{ dueInfo }, weaknessData, courseHome] = await Promise.all([
     getBenchmarksForUser(user.id),
     getWeaknessInsightsForUser(user.id),
+    // Course tables may not exist yet (before `pnpm db:push`); Today still loads.
+    getCourseHomeForUser(user.id).catch(() => null),
   ]);
 
   if (!isDatabaseConfigured()) {
@@ -41,6 +44,7 @@ export async function GET(request: Request) {
       dueCardsCount,
       totalCardsCount: store.cards.length,
       hasBandEvidence: weaknessData.hasBandEvidence,
+      courseHome,
       streakCount: store.stats.streakCount,
       weeklyMinutes: store.stats.weeklyMinutes,
       overallCefr: computeOverallCefr(store.profile.cefrBySkill),
@@ -93,6 +97,7 @@ export async function GET(request: Request) {
     dueCardsCount: dueRows.length,
     totalCardsCount: Number(totalRows[0]?.total ?? 0),
     hasBandEvidence: weaknessData.hasBandEvidence,
+    courseHome,
     streakCount: profileRow?.streakCount ?? 0,
     weeklyMinutes: profileRow?.weeklyMinutes ?? 0,
     overallCefr: computeOverallCefr(cefrBySkill),
