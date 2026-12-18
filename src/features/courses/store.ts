@@ -628,12 +628,14 @@ export async function addGrammarToLessonForUser(
     const demo = getDemoStore();
     demo.grammar.unshift(note);
     demo.cards.unshift(card);
+    await linkItemToLesson(lesson, "grammar", note.id, now);
+    await touchLessonAndCourse(lesson, now);
   } else {
     const db = getDb();
     const embedding = await generateEmbedding768(
       `${note.title} — ${note.explanationAr}`,
     ).catch(() => null);
-    // Note, card and lesson link land together, so a failed save leaves nothing behind.
+    // Note, card, lesson link and activity time land together, so a failed save leaves nothing behind.
     await db.batch([
       db.insert(schema.grammarNotes).values({
         id: note.id,
@@ -674,13 +676,16 @@ export async function addGrammarToLessonForUser(
         itemId: note.id,
         createdAt: now,
       }),
+      db
+        .update(schema.courseLessons)
+        .set({ updatedAt: now })
+        .where(eq(schema.courseLessons.id, lesson.id)),
+      db
+        .update(schema.courses)
+        .set({ updatedAt: now })
+        .where(eq(schema.courses.id, lesson.courseId)),
     ]);
   }
-
-  if (!isDatabaseConfigured()) {
-    await linkItemToLesson(lesson, "grammar", note.id, now);
-  }
-  await touchLessonAndCourse(lesson, now).catch(() => undefined);
   return note;
 }
 
