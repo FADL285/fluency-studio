@@ -65,6 +65,18 @@ function titleTokens(title: string): string[] {
     .filter((token) => token.length > 0 && !TITLE_FILLER.has(token));
 }
 
+const GENERIC_LABEL_WORDS = new Set([
+  "modal", "modals", "verb", "verbs", "tense", "tenses", "grammar", "rule", "rules", "focus",
+  "review", "revision", "structure", "structures", "language", "point", "points", "key",
+  "unit", "lesson", "session", "part", "topic",
+]);
+
+/** A label like "Modals", "Grammar focus" or "Unit 3" that says nothing about which rule it is. */
+function isGenericLabel(label: string): boolean {
+  const tokens = normalizeLemma(label).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return tokens.length > 0 && tokens.every((token) => GENERIC_LABEL_WORDS.has(token) || /^\d+$/.test(token));
+}
+
 /**
  * True when two grammar rule titles name the same rule ("First conditional"
  * and "The first conditional (real future)"). Every meaningful word must match,
@@ -75,7 +87,8 @@ export function isSameGrammarTopic(a: string, b: string): boolean {
   // before a colon may be dropped, but every remaining word must still match.
   const variants = (title: string) => {
     const colon = title.indexOf(":");
-    return colon > 0 && title.slice(colon + 1).trim() ? [title, title.slice(colon + 1)] : [title];
+    const rest = colon > 0 ? title.slice(colon + 1) : "";
+    return rest.trim() && isGenericLabel(title.slice(0, colon)) ? [title, rest] : [title];
   };
   return variants(a).some((left) => variants(b).some((right) => sameTitleTokens(left, right)));
 }
