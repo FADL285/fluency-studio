@@ -52,3 +52,31 @@ export interface ContinueLessonDto {
   dueCount: number;
   itemCount: number;
 }
+
+/** A word or phrase pulled out of class slides, before the learner saves it. */
+export interface ImportedWord {
+  term: string;
+  meaningAr: string;
+  exampleEn: string;
+}
+
+/** A grammar rule pulled out of class slides, before the learner saves it. */
+export interface ImportedGrammar {
+  title: string;
+  explanationAr: string;
+  examples: string[];
+}
+
+/** What the AI found in one session's slides; nothing is saved yet. */
+export interface SessionImportPreview {
+  sessionTitle: string;
+  words: ImportedWord[];
+  grammar: ImportedGrammar[];
+}
+
+export interface SessionImportResult {
+  lessonId: string;
+  words: AddWordsResult;
+  grammarAdded: number;
+  grammarFailed: string[];
+}

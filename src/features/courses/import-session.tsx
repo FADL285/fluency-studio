@@ -1,0 +1,376 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Check, FileText, Link2, Loader2, Sparkles, X } from "lucide-react";
+import { toast } from "sonner";
+import { ArText, EnText } from "@/components/layout/bidi-text";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { courseRequest, pluralize } from "@/features/courses/api";
+import type {
+  SessionImportPreview,
+  SessionImportResult,
+} from "@/lib/courses/types";
+import { cn } from "@/lib/utils";
+
+type Source = "link" | "text";
+
+function CheckRow({
+  checked,
+  onToggle,
+  label,
+  children,
+}: {
+  checked: boolean;
+  onToggle: () => void;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <li>
+      <label
+        className={cn(
+          "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors",
+          checked
+            ? "border-primary/40 bg-primary-soft/40"
+            : "border-border bg-surface opacity-60",
+        )}
+      >
+        <input
+          type="checkbox"
+          className="peer sr-only"
+          checked={checked}
+          onChange={onToggle}
+          aria-label={label}
+        />
+        <span
+          aria-hidden="true"
+          className={cn(
+            "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-md border peer-focus-visible:ring-2 peer-focus-visible:ring-primary",
+            checked ? "border-primary bg-primary text-primary-foreground" : "border-border-strong",
+          )}
+        >
+          {checked ? <Check className="size-3.5" /> : null}
+        </span>
+        <span className="min-w-0 flex-1 space-y-1">{children}</span>
+      </label>
+    </li>
+  );
+}
+
+/**
+ * Turns one class session's slides (Gamma / Genially link or pasted text) into
+ * a new lesson: the AI suggests the words and grammar, the learner picks what to keep.
+ */
+export function ImportSessionCard({
+  courseId,
+  onClose,
+}: {
+  courseId: string;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [source, setSource] = React.useState<Source>("link");
+  const [link, setLink] = React.useState("");
+  const [text, setText] = React.useState("");
+  const [reading, setReading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [preview, setPreview] = React.useState<SessionImportPreview | null>(null);
+  const [title, setTitle] = React.useState("");
+  const [keptWords, setKeptWords] = React.useState<boolean[]>([]);
+  const [keptGrammar, setKeptGrammar] = React.useState<boolean[]>([]);
+  const [saving, setSaving] = React.useState(false);
+
+  const canRead = source === "link" ? link.trim().length > 0 : text.trim().length >= 40;
+
+  const readSlides = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!canRead || reading) return;
+    setReading(true);
+    setError(null);
+    try {
+      const { preview: result } = await courseRequest<{ preview: SessionImportPreview }>(
+        `/api/courses/${courseId}/import/preview`,
+        { method: "POST", body: source === "link" ? { url: link } : { text } },
+      );
+      setPreview(result);
+      setTitle(result.sessionTitle);
+      setKeptWords(result.words.map(() => true));
+      setKeptGrammar(result.grammar.map(() => true));
+    } catch (requestError) {
+      setError((requestError as Error).message);
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const wordCount = keptWords.filter(Boolean).length;
+  const grammarCount = keptGrammar.filter(Boolean).length;
+
+  const save = async () => {
+    if (!preview || saving || !title.trim() || wordCount + grammarCount === 0) return;
+    setSaving(true);
+    try {
+      const { result } = await courseRequest<{ result: SessionImportResult }>(
+        `/api/courses/${courseId}/import`,
+        {
+          method: "POST",
+          body: {
+            title,
+            words: preview.words.filter((_, i) => keptWords[i]),
+            grammar: preview.grammar.filter((_, i) => keptGrammar[i]),
+          },
+        },
+      );
+      const failed = result.words.failed.length + result.grammarFailed.length;
+      const saved = `Saved ${pluralize(result.words.added + result.words.alreadySaved, "word")} and ${pluralize(result.grammarAdded, "rule")}.`;
+      if (failed > 0) toast.warning(`${saved} ${failed} couldn't be saved; add them from the lesson.`);
+      else toast.success(saved);
+      window.dispatchEvent(new Event("fluency:vocab-updated"));
+      router.push(`/lessons/${result.lessonId}`);
+    } catch (requestError) {
+      toast.error((requestError as Error).message);
+      setSaving(false);
+    }
+  };
+
+  const toggle = (setter: React.Dispatch<React.SetStateAction<boolean[]>>, index: number) =>
+    setter((current) => current.map((value, i) => (i === index ? !value : value)));
+
+  return (
+    <Card className="flex flex-col gap-4 p-4 sm:p-5" aria-labelledby="import-session-heading">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h3 id="import-session-heading" className="font-display text-lg font-bold text-ink">
+            Import a session from slides
+          </h3>
+          <p className="text-sm text-ink-muted">
+            {preview
+              ? "Keep what you want to review, then save it as a new lesson."
+              : "We read the slides and pull out the vocabulary and grammar. You choose what to keep."}
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Close import"
+          onClick={onClose}
+          disabled={saving}
+        >
+          <X className="size-4" aria-hidden="true" />
+        </Button>
+      </div>
+
+      {!preview ? (
+        <form onSubmit={readSlides} className="flex flex-col gap-3">
+          <div role="tablist" aria-label="Slides source" className="flex gap-2">
+            {(
+              [
+                { id: "link", label: "Slides link", Icon: Link2 },
+                { id: "text", label: "Paste text", Icon: FileText },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={source === id}
+                onClick={() => {
+                  setSource(id);
+                  setError(null);
+                }}
+                className={cn(
+                  "inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
+                  source === id
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-border text-ink-muted hover:text-ink",
+                )}
+              >
+                <Icon className="size-4" aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {source === "link" ? (
+            <>
+              <label className="sr-only" htmlFor="import-link">
+                Gamma or Genially link
+              </label>
+              <Input
+                id="import-link"
+                type="url"
+                inputMode="url"
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                placeholder="https://…gamma.site/ or https://view.genially.com/…"
+                readOnly={reading}
+              />
+              <p className="text-xs text-ink-muted">
+                Works with Gamma and Genially links. If a link doesn&apos;t open, paste the text instead.
+              </p>
+            </>
+          ) : (
+            <>
+              <label className="sr-only" htmlFor="import-text">
+                Slide text
+              </label>
+              <Textarea
+                id="import-text"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                rows={6}
+                dir="auto"
+                readOnly={reading}
+                placeholder="Open the slides, select everything (Ctrl/⌘ + A), copy, and paste here."
+              />
+            </>
+          )}
+
+          {error ? (
+            <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">
+              {error}
+            </p>
+          ) : null}
+
+          <Button type="submit" disabled={!canRead || reading} className="w-fit gap-2">
+            {reading ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Sparkles className="size-4" aria-hidden="true" />
+            )}
+            {reading ? "Reading the slides…" : "Read the slides"}
+          </Button>
+          {reading ? (
+            <p className="text-xs text-ink-muted" aria-live="polite">
+              This can take up to a minute.
+            </p>
+          ) : null}
+        </form>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="import-title" className="text-sm font-semibold text-ink">
+              Lesson name
+            </label>
+            <Input
+              id="import-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={160}
+              placeholder="Session 7: Life experiences"
+              readOnly={saving}
+            />
+          </div>
+
+          {preview.words.length > 0 ? (
+            <section className="flex flex-col gap-2" aria-labelledby="import-words-heading">
+              <div className="flex items-center justify-between gap-2">
+                <h4 id="import-words-heading" className="text-sm font-semibold text-ink">
+                  Words ({wordCount}/{preview.words.length})
+                </h4>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setKeptWords(preview.words.map(() => wordCount === 0))}
+                  disabled={saving}
+                >
+                  {wordCount === 0 ? "Keep all" : "Clear all"}
+                </Button>
+              </div>
+              <ul className="flex flex-col gap-2">
+                {preview.words.map((word, index) => (
+                  <CheckRow
+                    key={word.term}
+                    checked={keptWords[index] ?? false}
+                    onToggle={() => toggle(setKeptWords, index)}
+                    label={`Keep ${word.term}`}
+                  >
+                    <EnText as="span" className="block font-semibold text-ink">
+                      {word.term}
+                    </EnText>
+                    {word.meaningAr ? (
+                      <ArText as="span" className="block text-sm text-ink">
+                        {word.meaningAr}
+                      </ArText>
+                    ) : null}
+                    {word.exampleEn ? (
+                      <EnText as="span" className="block text-xs italic text-ink-muted">
+                        {word.exampleEn}
+                      </EnText>
+                    ) : null}
+                  </CheckRow>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {preview.grammar.length > 0 ? (
+            <section className="flex flex-col gap-2" aria-labelledby="import-grammar-heading">
+              <h4 id="import-grammar-heading" className="text-sm font-semibold text-ink">
+                Grammar ({grammarCount}/{preview.grammar.length})
+              </h4>
+              <ul className="flex flex-col gap-2">
+                {preview.grammar.map((rule, index) => (
+                  <CheckRow
+                    key={`${rule.title}-${index}`}
+                    checked={keptGrammar[index] ?? false}
+                    onToggle={() => toggle(setKeptGrammar, index)}
+                    label={`Keep ${rule.title}`}
+                  >
+                    <EnText as="span" className="block font-semibold text-ink">
+                      {rule.title}
+                    </EnText>
+                    <ArText as="span" className="block whitespace-pre-line text-sm text-ink">
+                      {rule.explanationAr}
+                    </ArText>
+                    {rule.examples.length > 0 ? (
+                      <span className="mt-1 block space-y-0.5">
+                        {rule.examples.map((example) => (
+                          <EnText
+                            key={example}
+                            as="span"
+                            className="block text-xs italic text-ink-muted"
+                          >
+                            {example}
+                          </EnText>
+                        ))}
+                      </span>
+                    ) : null}
+                  </CheckRow>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-10 -mx-4 -mb-4 flex items-center gap-2 rounded-b-2xl border-t border-border bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:-mb-5 sm:px-5 pe-20 md:bottom-0 md:pe-5">
+            <Button
+              onClick={() => void save()}
+              disabled={saving || !title.trim() || wordCount + grammarCount === 0}
+              className="gap-2"
+            >
+              {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+              {saving
+                ? "Saving…"
+                : `Save ${pluralize(wordCount, "word")} and ${pluralize(grammarCount, "rule")}`}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setPreview(null);
+                setError(null);
+              }}
+              disabled={saving}
+            >
+              Back
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}

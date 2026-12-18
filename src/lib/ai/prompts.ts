@@ -115,3 +115,45 @@ export function buildHighlightActionPrompt(params: {
     .filter(Boolean)
     .join("\n");
 }
+
+/**
+ * Asks for the study material in one class session's slides: the session's
+ * topic, its target vocabulary, and its grammar rules with examples.
+ */
+export function buildSessionExtractionPrompt(params: { slideText: string }): string {
+  return [
+    "Below is the text of one English class session's slides (a Gamma deck or a Genially pre-session).",
+    "Extract only what the learner should keep reviewing:",
+    "- sessionTitle: the session's topic in English, with its number if the slides show it (e.g. \"Session 7: Life experiences\").",
+    "- words: the target vocabulary and phrases the session teaches (from Vocabulary / Phrases / Useful language slides, and key phrases highlighted in reading or listening). Use the dictionary form of each term. Skip names, instructions and everyday words a B1 learner already knows.",
+    "- grammar: each grammar rule the session teaches, with a short explanation and the example sentences from the slides (add one or two of your own only if the slides have none).",
+    "Ignore warm-ups, discussion questions, exercise instructions, answer keys, links and teacher notes.",
+    "Write meaningAr and explanationAr in natural Egyptian Arabic. Keep English examples exactly as the slides write them when they exist.",
+    "Return ONLY valid JSON with this shape:",
+    JSON.stringify(
+      {
+        sessionTitle: "Session 7: Life experiences",
+        words: [
+          {
+            term: "look on the bright side",
+            meaningAr: "تبص للجانب الحلو من الموضوع",
+            exampleEn: "Try to look on the bright side.",
+          },
+        ],
+        grammar: [
+          {
+            title: "First conditional",
+            explanationAr: "بنستخدمه لما نتكلم عن حاجة ممكن تحصل في المستقبل ونتيجتها: If + present, will + verb.",
+            examples: ["If it rains, we'll stay at home."],
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    "Slides:",
+    "\"\"\"",
+    params.slideText,
+    "\"\"\"",
+  ].join("\n");
+}

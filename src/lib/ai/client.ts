@@ -7,9 +7,12 @@ import {
 import {
   buildEgyptianArabicSystemPrompt,
   buildHighlightActionPrompt,
+  buildSessionExtractionPrompt,
   buildWordLookupPrompt,
   type PromptTaskContext,
 } from "@/lib/ai/prompts";
+import { normalizeSessionPreview } from "@/lib/courses/extract";
+import type { SessionImportPreview } from "@/lib/courses/types";
 import type { IncomingVocabPayload } from "@/lib/fsrs/dedup";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type {
@@ -479,6 +482,31 @@ async function runGeminiJson<T>(params: {
   });
 
   return { data: result.data, cached: result.cached };
+}
+
+/** Thrown when slide import is asked for but no Gemini key is configured. */
+export class AiUnavailableError extends Error {
+  constructor() {
+    super("AI import needs a Gemini API key on the server.");
+    this.name = "AiUnavailableError";
+  }
+}
+
+/**
+ * Reads one class session's slide text and returns its topic, vocabulary and
+ * grammar rules (Egyptian Arabic meanings), validated and capped. Cached by text.
+ */
+export async function extractSessionContent(params: {
+  slideText: string;
+}): Promise<SessionImportPreview> {
+  if (!isGeminiConfigured()) throw new AiUnavailableError();
+  const { data } = await runGeminiJson<unknown>({
+    task: "session_extract",
+    cacheInput: params.slideText,
+    context: "grammar",
+    prompt: buildSessionExtractionPrompt(params),
+  });
+  return normalizeSessionPreview(data);
 }
 
 /**

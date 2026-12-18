@@ -569,6 +569,7 @@ export async function addWordsToLessonForUser(
         sourceType: "course",
         tags: course ? [course.title] : [],
         meaningArOverride: word.meaning,
+        contextSentence: word.example || undefined,
       });
       await linkItemToLesson(lesson, "vocab", capture.item.id, now);
       return { ok: true, status: capture.status === "created" ? "created" : "deduplicated" };

@@ -3,12 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronRight, Layers, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, Layers, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { courseRequest, isNotFound, pluralize } from "@/features/courses/api";
+import { ImportSessionCard } from "@/features/courses/import-session";
 import { CourseProgressLine } from "@/features/courses/progress-line";
 import type { CourseDetailDto, LessonSummaryDto } from "@/lib/courses/types";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ export function CourseView({ courseId }: { courseId: string }) {
   const [adding, setAdding] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  const [importing, setImporting] = React.useState(false);
 
   React.useEffect(() => {
     let active = true;
@@ -177,31 +179,46 @@ export function CourseView({ courseId }: { courseId: string }) {
           </ol>
         ) : (
           <p className="text-sm text-ink-muted">
-            No lessons yet. Add the lesson you just had in class.
+            No lessons yet. Import the session you just had from its slides, or add it by hand.
           </p>
         )}
 
-        <form onSubmit={addLesson} className="flex flex-col gap-2 sm:flex-row">
-          <label className="sr-only" htmlFor="new-lesson-title">
-            New lesson name
-          </label>
-          <Input
-            id="new-lesson-title"
-            value={lessonTitle}
-            onChange={(e) => setLessonTitle(e.target.value)}
-            placeholder={`Lesson ${lessons.length + 1}: e.g. Present perfect`}
-            maxLength={160}
-            className="flex-1"
-          />
-          <Button type="submit" disabled={!lessonTitle.trim() || adding} className="gap-2">
-            {adding ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Plus className="size-4" aria-hidden="true" />
-            )}
-            Add lesson
+        {importing ? (
+          <ImportSessionCard courseId={course.id} onClose={() => setImporting(false)} />
+        ) : (
+          <Button
+            variant={lessons.length === 0 ? "primary" : "outline"}
+            className="w-fit gap-2"
+            onClick={() => setImporting(true)}
+          >
+            <Sparkles className="size-4" aria-hidden="true" />
+            Import a session from slides
           </Button>
-        </form>
+        )}
+
+        {importing ? null : (
+          <form onSubmit={addLesson} className="flex flex-col gap-2 sm:flex-row">
+            <label className="sr-only" htmlFor="new-lesson-title">
+              New lesson name
+            </label>
+            <Input
+              id="new-lesson-title"
+              value={lessonTitle}
+              onChange={(e) => setLessonTitle(e.target.value)}
+              placeholder={`Lesson ${lessons.length + 1}: e.g. Present perfect`}
+              maxLength={160}
+              className="flex-1"
+            />
+            <Button type="submit" disabled={!lessonTitle.trim() || adding} className="gap-2">
+              {adding ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="size-4" aria-hidden="true" />
+              )}
+              Add lesson
+            </Button>
+          </form>
+        )}
       </section>
 
       <footer className="border-t border-border pt-4">

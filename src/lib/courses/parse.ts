@@ -4,6 +4,8 @@ export const MAX_WORDS_PER_PASTE = 40;
 export interface ParsedWordLine {
   term: string;
   meaning?: string;
+  /** Example sentence from the class material, kept as the word's context. */
+  example?: string;
 }
 
 const BULLET_PREFIX = /^\s*(?:[-*•▪◦·]|\d+[.)])\s+/;
