@@ -1,4 +1,3 @@
-import { isOwnerEmail, isInviteOnlyMode } from "@/lib/auth/invitations";
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -12,7 +11,7 @@ import {
 } from "@/lib/auth/session";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
-import type { UserProfileDto } from "@/lib/types/domain";
+import { getProfileForUser } from "@/lib/profile/load";
 
 const profilePatchSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -33,70 +32,6 @@ const profileActionSchema = z.discriminatedUnion("action", [
     id: z.string().trim().min(1),
   }),
 ]);
-
-async function loadLiveProfile(
-  user: NonNullable<Awaited<ReturnType<typeof resolveRequestUser>>>,
-): Promise<UserProfileDto> {
-  const db = getDb();
-  const access = { isOwner: isOwnerEmail(user.email), inviteOnlyMode: isInviteOnlyMode() };
-  const [existing] = await db
-    .select()
-    .from(schema.userProfile)
-    .where(eq(schema.userProfile.userId, user.id))
-    .limit(1);
-
-  if (existing) {
-    return {
-      userId: user.id,
-      name: user.name,
-      email: user.email,
-      cefrBySkill: existing.cefrBySkill,
-      targetIeltsBand: existing.targetIeltsBand,
-      dailyGoalMinutes: existing.dailyGoalMinutes,
-      preferredAccent: existing.preferredAccent,
-      ieltsTrack: existing.ieltsTrack,
-      ...access,
-      isDemoMode: false,
-    };
-  }
-
-  const now = new Date();
-  const defaultSkill = {
-    reading: "B2",
-    listening: "B2",
-    writing: "B1",
-    speaking: "B1",
-  } as const;
-
-  await db.insert(schema.userProfile).values({
-    id: crypto.randomUUID(),
-    userId: user.id,
-    cefrBySkill: { ...defaultSkill },
-    targetIeltsBand: 8.0,
-    dailyGoalMinutes: 30,
-    preferredAccent: "US",
-    ieltsTrack: "general",
-    streakCount: 0,
-    weeklyMinutes: 0,
-    weaknessFocusAr:
-      "أهلاً بك في Fluency Studio! ابدأ بأول مراجعة أو سجّل كلمة جديدة من السياق.",
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  return {
-    userId: user.id,
-    name: user.name,
-    email: user.email,
-    cefrBySkill: { ...defaultSkill },
-    targetIeltsBand: 8.0,
-    dailyGoalMinutes: 30,
-    preferredAccent: "US",
-    ieltsTrack: "general",
-    ...access,
-    isDemoMode: false,
-  };
-}
 
 /**
  * GET /api/profile
@@ -128,7 +63,7 @@ export async function GET(request: Request) {
 
   const db = getDb();
   const [profile, keyRows] = await Promise.all([
-    loadLiveProfile(user),
+    getProfileForUser(user),
     db
       .select({
         id: schema.apikey.id,
@@ -213,7 +148,7 @@ export async function PATCH(request: Request) {
   }
 
   const db = getDb();
-  const current = await loadLiveProfile(user);
+  const current = await getProfileForUser(user);
   const now = new Date();
 
   if (updates.name) {

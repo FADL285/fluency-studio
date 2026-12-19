@@ -9,7 +9,6 @@ import { QuickCaptureSheet } from "@/components/layout/quick-capture-sheet";
 import { TopBar } from "@/components/layout/top-bar";
 import { RagTutorDrawer } from "@/features/assistant/rag-tutor-drawer";
 import { HttpError } from "@/lib/query/fetch-json";
-import { queryKeys } from "@/lib/query/keys";
 import { QueryProvider, invalidateStudyData } from "@/lib/query/query-provider";
 import { useDailyPlanQuery, useProfileQuery } from "@/lib/query/study-queries";
 import type { DailyPlanSummary, UserProfileDto } from "@/lib/types/domain";
@@ -86,10 +85,7 @@ function StudioShell({ children, initialDemoMode = false }: Omit<AppShellProps, 
   }, [profileError, initialDemoMode, queryClient, router]);
 
   const loadSession = React.useCallback(async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.profile() }),
-      invalidateStudyData(queryClient),
-    ]);
+    await invalidateStudyData(queryClient);
   }, [queryClient]);
 
   const isDemoMode = profile?.isDemoMode ?? initialDemoMode;

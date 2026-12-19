@@ -8,11 +8,11 @@ import {
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { HttpError } from "./fetch-json";
-import { PERSISTED_QUERY_ROOTS, STUDY_DATA_ROOTS } from "./keys";
+import { PERSISTED_QUERY_ROOTS, STUDY_DATA_ROOTS, queryKeys } from "./keys";
 import { createQueryPersister, removePersistedQueryCache } from "./persister";
 
 /** Bump when a persisted response shape changes, so old device caches are dropped. */
-const CACHE_VERSION = "1";
+const CACHE_VERSION = "2";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function makeQueryClient(): QueryClient {
@@ -66,7 +66,7 @@ export function QueryProvider({
   React.useEffect(() => {
     // Existing app events already announce every study-data write; map them to invalidations.
     const onStudyUpdate = () => void invalidateStudyData(client);
-    const onSpeakingUpdate = () => void client.invalidateQueries({ queryKey: ["daily-plan"] });
+    const onSpeakingUpdate = () => void client.invalidateQueries({ queryKey: queryKeys.me() });
     const onAuthChange = () => {
       client.clear();
       void removePersistedQueryCache();

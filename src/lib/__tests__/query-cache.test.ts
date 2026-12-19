@@ -6,14 +6,14 @@ import {
   makeQueryClient,
   shouldPersistQuery,
 } from "@/lib/query/query-provider";
-import { fetchDailyPlan, fetchProfile } from "@/lib/query/study-queries";
+import { fetchMe } from "@/lib/query/study-queries";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 function stubFetch(status: number, body: unknown) {
-  const fetchMock = vi.fn(async () =>
+  const fetchMock = vi.fn(async (..._args: unknown[]) =>
     new Response(JSON.stringify(body), {
       status,
       headers: { "content-type": "application/json" },
@@ -41,15 +41,31 @@ it("uses the fallback message when the server sends no error text", async () => 
   });
 });
 
-it("unwraps the profile and daily plan payload shapes", async () => {
-  stubFetch(200, { profile: { userId: "u1", name: "Mona" }, apiKeys: [] });
-  expect(await fetchProfile()).toMatchObject({ userId: "u1" });
+it("reads profile and daily plan from one /api/me response", async () => {
+  const fetchMock = stubFetch(200, {
+    profile: { userId: "u1", name: "Mona" },
+    dailyPlan: { dueCardsCount: 3, totalCardsCount: 10 },
+  });
+  expect(await fetchMe()).toMatchObject({
+    profile: { userId: "u1" },
+    dailyPlan: { dueCardsCount: 3 },
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledWith("/api/me", expect.anything());
+});
 
-  stubFetch(200, { dueCardsCount: 3, totalCardsCount: 10 });
-  expect(await fetchDailyPlan()).toMatchObject({ dueCardsCount: 3 });
-
-  stubFetch(200, { summary: { dueCardsCount: 0, totalCardsCount: 0 } });
-  expect(await fetchDailyPlan()).toMatchObject({ dueCardsCount: 0 });
+it("serves the shell's profile and plan from the demo store in one request", async () => {
+  vi.stubEnv("DATABASE_URL", "");
+  try {
+    const { GET } = await import("@/app/api/me/route");
+    const response = await GET(new Request("http://localhost/api/me"));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { profile: { userId: string }; dailyPlan: { dueCardsCount: number } };
+    expect(body.profile.userId).toBeTruthy();
+    expect(typeof body.dailyPlan.dueCardsCount).toBe("number");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("does not retry client errors but retries server and network errors", () => {
@@ -64,7 +80,7 @@ it("does not retry client errors but retries server and network errors", () => {
 
 it("persists only successful study queries", async () => {
   const client = makeQueryClient();
-  await client.prefetchQuery({ queryKey: queryKeys.dailyPlan(), queryFn: () => ({ dueCardsCount: 1 }) });
+  await client.prefetchQuery({ queryKey: queryKeys.me(), queryFn: () => ({ profile: null, dailyPlan: null }) });
   await client.prefetchQuery({ queryKey: ["media"], queryFn: () => [] });
   await client.prefetchQuery({
     queryKey: queryKeys.vocab({}),
@@ -73,18 +89,18 @@ it("persists only successful study queries", async () => {
   });
 
   const cache = client.getQueryCache();
-  expect(shouldPersistQuery(cache.find({ queryKey: queryKeys.dailyPlan() })!)).toBe(true);
+  expect(shouldPersistQuery(cache.find({ queryKey: queryKeys.me() })!)).toBe(true);
   expect(shouldPersistQuery(cache.find({ queryKey: ["media"] })!)).toBe(false);
   expect(shouldPersistQuery(cache.find({ queryKey: queryKeys.vocab({}) })!)).toBe(false);
 });
 
-it("marks plan, vocabulary and grammar stale after a study write, and leaves the profile", async () => {
+it("marks the shell data, vocabulary and grammar stale after a study write, and nothing else", async () => {
   const client = makeQueryClient();
   for (const key of [
-    queryKeys.profile(),
-    queryKeys.dailyPlan(),
+    queryKeys.me(),
     queryKeys.vocab({ cefr: "B1" }),
     queryKeys.grammar({}),
+    ["media"],
   ]) {
     await client.prefetchQuery({ queryKey: key, queryFn: () => ({ ok: true }) });
   }
@@ -92,8 +108,8 @@ it("marks plan, vocabulary and grammar stale after a study write, and leaves the
   await invalidateStudyData(client);
 
   const cache = client.getQueryCache();
-  expect(cache.find({ queryKey: queryKeys.profile() })?.isStale()).toBe(false);
-  expect(cache.find({ queryKey: queryKeys.dailyPlan() })?.state.isInvalidated).toBe(true);
+  expect(cache.find({ queryKey: ["media"] })?.state.isInvalidated).toBe(false);
+  expect(cache.find({ queryKey: queryKeys.me() })?.state.isInvalidated).toBe(true);
   expect(cache.find({ queryKey: queryKeys.vocab({ cefr: "B1" }) })?.state.isInvalidated).toBe(true);
   expect(cache.find({ queryKey: queryKeys.grammar({}) })?.state.isInvalidated).toBe(true);
 });
