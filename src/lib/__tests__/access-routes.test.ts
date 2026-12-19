@@ -45,7 +45,7 @@ beforeEach(() => {
   vi.stubEnv("BETTER_AUTH_URL", origin);
   vi.stubEnv("GOOGLE_CLIENT_ID", "");
   vi.stubEnv("OWNER_EMAIL", " OWNER@example.org ");
-  getSession.mockResolvedValue({ user: { id: "owner", email: owner[2] } });
+  getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: "owner", email: owner[2] } });
   verifyApiKey.mockResolvedValue({ valid: true, key: { referenceId: "friend" } });
 });
 afterEach(() => {
@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 it("refuses a suspended member despite cached browser or API-key credentials", async () => {
-  getSession.mockResolvedValue({ user: { id: "friend", email: owner[2] } });
+  getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: "friend", email: owner[2] } });
   rows(revoked);
   expect(await getCurrentUser()).toBeNull();
   rows(revoked);
@@ -74,10 +74,10 @@ for (const [method, route] of Object.entries({
   it(`${method} rejects anonymous, member, API-key and mixed callers`, async () => {
     getSession.mockResolvedValueOnce(null);
     expect((await route(request())).status).toBe(401);
-    getSession.mockResolvedValue({ user: { id: "friend" } });
+    getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: "friend" } });
     rows(friend);
     expect((await route(request())).status).toBe(403);
-    getSession.mockResolvedValue({ user: { id: "owner" } });
+    getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: "owner" } });
     rows(owner);
     expect((await route(request({ authorization: "Bearer token" }))).status).toBe(403);
     expect((await route(request({ "x-api-key": "key", cookie: "session=owner" }))).status).toBe(403);
@@ -306,7 +306,7 @@ it("prevents restoring an account whose invitation never completed", async () =>
 
 it("exposes the owner flag only for the current database identity", async () => {
   for (const user of [owner, friend]) {
-    getSession.mockResolvedValue({ user: { id: user[0] } });
+    getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: user[0] } });
     rows(user);
     rows(["id", user[0]]);
     rows();
@@ -355,7 +355,7 @@ it("scopes vault data and curriculum progress to each caller, including the owne
   const { GET: curriculum } = await import("@/app/api/curriculum/route");
   for (const identity of [owner, friend]) {
     query.mockClear();
-    getSession.mockResolvedValue({ user: { id: identity[0] } });
+    getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: identity[0] } });
     rows(identity);
     rows();
     rows();
@@ -375,7 +375,7 @@ it("scopes vault data and curriculum progress to each caller, including the owne
 });
 
 it("deletes only the freshly minted key when suspension races key creation", async () => {
-  getSession.mockResolvedValue({ user: { id: "friend" } });
+  getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: "friend" } });
   rows(friend);
   createApiKey.mockResolvedValue({
     id: "fresh-key", key: "secret-material", createdAt: new Date(), enabled: true,
@@ -394,7 +394,7 @@ it("deletes only the freshly minted key when suspension races key creation", asy
 });
 
 it("returns the fresh key when the member is still active", async () => {
-  getSession.mockResolvedValue({ user: { id: "friend" } });
+  getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: "friend" } });
   rows(friend);
   createApiKey.mockResolvedValue({
     id: "fresh-key", key: "secret-material", createdAt: new Date(), enabled: true,
@@ -404,6 +404,11 @@ it("returns the fresh key when the member is still active", async () => {
   expect(response.status).toBe(201);
   expect((await response.json()).apiKey.key).toBe("secret-material");
   expect(query).toHaveBeenCalledTimes(2);
+});
+
+it("rejects a session whose row was deleted (sign-out, suspension, restore)", async () => {
+  query.mockResolvedValueOnce({ rows: [] });
+  expect(await getCurrentUser()).toBeNull();
 });
 
 it("denies revoked owners access through both the session and the API key", async () => {
@@ -505,7 +510,7 @@ it.each(["demo", "stale", "revoked", "error"])("renders both auth pages for %s",
   if (mode === "stale") getSession.mockResolvedValue(null);
   if (mode === "error") getSession.mockRejectedValue(new Error("offline"));
   if (mode === "revoked") {
-    getSession.mockResolvedValue({ user: { id: "friend" } });
+    getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: "friend" } });
     query.mockResolvedValue({ rows: [revoked] });
   }
   expect((await login({ searchParams: Promise.resolve({ next: "/vault" }) })).props.nextPath).toBe("/vault");

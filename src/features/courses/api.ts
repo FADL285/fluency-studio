@@ -40,6 +40,11 @@ export async function courseRequest<T>(
   return data as T;
 }
 
+/** Tells cached screens (Today's next step, Review) that courses or lessons changed. */
+export function announceCourseChange(): void {
+  window.dispatchEvent(new CustomEvent("fluency:vocab-updated", { detail: { source: "courses" } }));
+}
+
 export function pluralize(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }

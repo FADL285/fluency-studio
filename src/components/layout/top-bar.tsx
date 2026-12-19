@@ -4,8 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { signOut } from "@/lib/auth/client";
+import { removePersistedQueryCache } from "@/lib/query/persister";
 import { ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -156,6 +158,7 @@ function AccountMenu({
   userName, userEmail, isOwner, isDemoMode, isLoadingSession,
 }: TopBarProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [open, setOpen] = React.useState(false);
   const [pending, setPending] = React.useState(false);
   const root = React.useRef<HTMLDivElement>(null);
@@ -212,6 +215,12 @@ function AccountMenu({
         localStorage.setItem("fluency:auth-event", String(Date.now()));
       } catch {
         // Ignore storage quota or private-mode restrictions.
+      }
+      // Remove this device's copy of the learner's data before leaving the app: the wipe
+      // also stops this tab's persister, so no queued write brings the data back.
+      queryClient.clear();
+      if (!(await removePersistedQueryCache())) {
+        toast.warning("Signed out, but this device's saved study data could not be cleared.");
       }
       setOpen(false);
       router.replace("/login");

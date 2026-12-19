@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -15,6 +16,8 @@ import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { fetchJson } from "@/lib/query/fetch-json";
+import { queryKeys } from "@/lib/query/keys";
 import type { GrammarMiniQuizItem, GrammarNoteDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -125,56 +128,30 @@ function GrammarMiniQuizBlock({ items }: { items: GrammarMiniQuizItem[] }) {
 }
 
 export function GrammarVault() {
-  const [notes, setNotes] = React.useState<GrammarNoteDto[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
   const [cefr, setCefr] = React.useState<string>("All");
-
-  const fetchGrammarNotes = React.useCallback(async (level: string) => {
-    const params = new URLSearchParams();
-    if (level !== "All") params.set("cefr", level);
-    const response = await fetch(`/api/grammar?${params.toString()}`);
-    if (!response.ok) {
-      throw new Error("Failed to load grammar notes.");
-    }
-    const data = (await response.json()) as { notes?: GrammarNoteDto[] };
-    return data.notes ?? [];
-  }, []);
-
-  const loadGrammar = React.useCallback(
-    async (level = cefr) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const loaded = await fetchGrammarNotes(level);
-        setNotes(loaded);
-      } catch {
-        setError("Could not load grammar notes right now.");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [cefr, fetchGrammarNotes],
+  const filters = React.useMemo(
+    () => (cefr === "All" ? {} : { cefr }) as Record<string, string>,
+    [cefr],
   );
-
-  React.useEffect(() => {
-    let active = true;
-    void fetchGrammarNotes(cefr)
-      .then((loaded) => {
-        if (!active) return;
-        setError(null);
-        setNotes(loaded);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError("Could not load grammar notes right now.");
-        setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [cefr, fetchGrammarNotes]);
+  const grammarQuery = useQuery({
+    queryKey: queryKeys.grammar(filters),
+    queryFn: async ({ signal }) => {
+      const data = await fetchJson<{ notes?: GrammarNoteDto[] }>(
+        `/api/grammar?${new URLSearchParams(filters).toString()}`,
+        { signal, fallbackMessage: "Failed to load grammar notes." },
+      );
+      return data.notes ?? [];
+    },
+    placeholderData: keepPreviousData,
+  });
+  const notes = grammarQuery.data ?? [];
+  // Never show "nothing found" from the previous filter's results while the new one loads.
+  const loading = grammarQuery.isPending || (grammarQuery.isPlaceholderData && notes.length === 0);
+  const error =
+    grammarQuery.isError && notes.length === 0
+      ? "Could not load grammar notes right now."
+      : null;
+  const loadGrammar = () => grammarQuery.refetch();
 
   return (
     <div className="flex flex-col gap-5">

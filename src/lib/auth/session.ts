@@ -1,4 +1,5 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
+import { cache } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { headers } from "next/headers";
 import { getAuth } from "@/lib/auth/auth";
@@ -39,9 +40,38 @@ export async function activeUser(id: string): Promise<AuthenticatedUser | null> 
 }
 
 /**
- * Returns the active session user, or the deterministic Local Demo User when DATABASE_URL is unset.
+ * Active user behind a live, unexpired session row, checked with users.accessStatus in one
+ * query. Keep this check if Better Auth's session cookie cache is ever turned on: that cache
+ * would otherwise vouch for a session that was deleted or a user who was suspended.
  */
-export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
+export async function activeSessionUser(
+  sessionId: string,
+  userId: string,
+): Promise<AuthenticatedUser | null> {
+  const { users, sessions } = schema;
+  const [user] = await getDb()
+    .select({ id: users.id, name: users.name, email: users.email, accessStatus: users.accessStatus })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        eq(sessions.userId, userId),
+        gt(sessions.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  if (user?.accessStatus !== "active") return null;
+  return { id: user.id, name: user.name, email: user.email, isDemoMode: false };
+}
+
+/**
+ * Returns the active session user, or the deterministic Local Demo User when DATABASE_URL is unset.
+ * Memoized per server render, so a layout and its page share one lookup.
+ */
+export const getCurrentUser = cache(readCurrentUser);
+
+async function readCurrentUser(): Promise<AuthenticatedUser | null> {
   if (!isDatabaseConfigured()) {
     return DEMO_USER;
   }
@@ -51,10 +81,10 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
     const session = await getAuth().api.getSession({
       headers: requestHeaders,
     });
-    if (!session?.user) {
+    if (!session?.user || !session.session) {
       return null;
     }
-    return await activeUser(session.user.id);
+    return await activeSessionUser(session.session.id, session.user.id);
   } catch (err) {
     unstable_rethrow(err);
     return null;

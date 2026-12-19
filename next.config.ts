@@ -1,6 +1,14 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // Reuse a visited page's server payload for 5 min (the session cookie cache's age), so
+    // switching tabs does not wait on a serverless round trip or a cold database. Pages here
+    // are mostly shells; live data comes from the client query cache, and API calls still
+    // check the session (a 401 sends the shell to login). Writes that change server-rendered
+    // props call router.refresh(), which drops this cache.
+    staleTimes: { dynamic: 300 },
+  },
   images: {
     unoptimized: true,
     remotePatterns: [

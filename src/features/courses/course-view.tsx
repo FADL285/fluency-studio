@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { courseRequest, isNotFound, pluralize } from "@/features/courses/api";
+import { announceCourseChange, courseRequest, isNotFound, pluralize } from "@/features/courses/api";
 import { ImportSessionCard } from "@/features/courses/import-session";
 import { CourseProgressLine } from "@/features/courses/progress-line";
 import type { CourseDetailDto, LessonSummaryDto } from "@/lib/courses/types";
@@ -53,6 +53,7 @@ export function CourseView({ courseId }: { courseId: string }) {
         `/api/courses/${courseId}/lessons`,
         { method: "POST", body: { title: lessonTitle } },
       );
+      announceCourseChange();
       router.push(`/lessons/${lesson.id}`);
     } catch (error) {
       toast.error((error as Error).message);
@@ -64,6 +65,7 @@ export function CourseView({ courseId }: { courseId: string }) {
     setDeleting(true);
     try {
       await courseRequest(`/api/courses/${courseId}`, { method: "DELETE" });
+      announceCourseChange();
       toast.success("Course removed. Your saved words are still in Review.");
       router.push("/learn");
     } catch (error) {

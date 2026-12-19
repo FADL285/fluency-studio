@@ -95,6 +95,13 @@ export function MediaHub({
   const [subscribedFeedIds, setSubscribedFeedIds] = React.useState<string[]>(
     initialSubscribedFeedIds,
   );
+  // router.refresh() after an add sends a fresh server catalog: show it, not the first one.
+  const [syncedItems, setSyncedItems] = React.useState(initialItems);
+  if (syncedItems !== initialItems) {
+    setSyncedItems(initialItems);
+    setItems(initialItems);
+    setSubscribedFeedIds(initialSubscribedFeedIds);
+  }
   const [filterType, setFilterType] = React.useState<MediaTypeFilter>("all");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [loadingList, setLoadingList] = React.useState(false);
@@ -207,6 +214,8 @@ export function MediaHub({
       setImportTitle("");
       setImportTranscript("");
       toast.success("Imported! Opening your 3-Step Listening Ladder…");
+      // The library list is server-rendered and kept in the router cache: drop it first.
+      router.refresh();
       router.push(`/media/${body.item.id}`);
     } catch {
       toast.error("Network error while importing media.");
@@ -244,6 +253,7 @@ export function MediaHub({
       setSubscribedFeedIds((prev) =>
         prev.includes(feed.id) ? prev : [...prev, feed.id],
       );
+      router.refresh();
       toast.success(`Subscribed & loaded latest drill from ${feed.title}!`);
     } catch {
       toast.error("Network error while loading podcast feed.");
@@ -283,6 +293,7 @@ export function MediaHub({
       }
 
       setItems((prev) => [body.item!, ...prev]);
+      router.refresh();
       toast.success(`Loaded ${channel.name} sample into your library!`);
     } catch {
       toast.error("Network error while loading channel sample.");

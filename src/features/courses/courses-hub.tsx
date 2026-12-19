@@ -8,7 +8,7 @@ import { ArText } from "@/components/layout/bidi-text";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { courseRequest, pluralize } from "@/features/courses/api";
+import { announceCourseChange, courseRequest, pluralize } from "@/features/courses/api";
 import { CourseProgressLine } from "@/features/courses/progress-line";
 import type { CourseSummaryDto } from "@/lib/courses/types";
 import { cn } from "@/lib/utils";
@@ -179,6 +179,7 @@ function NewCourseForm({
         method: "POST",
         body: { title, provider: provider || null },
       });
+      announceCourseChange();
       toast.success("Course added. Now add your first lesson.");
       onCreated(course);
     } catch (error) {
