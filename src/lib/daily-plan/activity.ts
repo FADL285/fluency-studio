@@ -1,4 +1,4 @@
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq, gte, lt, lte, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/lib/db";
 import { schema } from "@/lib/db";
 
@@ -81,6 +81,8 @@ export async function getStudyActivity(
         and(
           eq(schema.reviewLogs.userId, userId),
           gte(schema.reviewLogs.reviewedAt, weekStart),
+          // Offline sync keeps client timestamps; ignore any ahead of the server clock.
+          lte(schema.reviewLogs.reviewedAt, now),
         ),
       ),
   ]);
