@@ -179,7 +179,9 @@ function createFluencyMcpServer(userId: string): McpServer {
       const nowMs = Date.now();
 
       const cardByItemId = new Map(
-        snapshot.cards.map((card) => [card.itemId, card]),
+        snapshot.cards
+          .filter((card) => card.itemType === "vocab")
+          .map((card) => [card.itemId, card]),
       );
 
       const struggleVocab = snapshot.vocab
