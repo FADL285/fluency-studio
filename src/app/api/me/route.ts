@@ -13,9 +13,20 @@ export async function GET(request: Request) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // The plan failing must not hide who is signed in: the shell still needs the profile.
   const [profile, dailyPlan] = await Promise.all([
     getProfileForUser(user),
-    buildDailyPlan(user),
+    buildDailyPlan(user).catch((err: unknown) => {
+      console.error("[api/me] daily plan failed", err);
+      return null;
+    }),
   ]);
-  return NextResponse.json({ profile, dailyPlan }, { status: 200 });
+  return NextResponse.json(
+    {
+      profile,
+      dailyPlan,
+      ...(dailyPlan ? {} : { dailyPlanError: "Could not load today's study plan." }),
+    },
+    { status: 200 },
+  );
 }

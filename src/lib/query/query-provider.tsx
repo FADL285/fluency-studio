@@ -68,8 +68,11 @@ export function QueryProvider({
     const onStudyUpdate = () => void invalidateStudyData(client);
     const onSpeakingUpdate = () => void client.invalidateQueries({ queryKey: queryKeys.me() });
     const onAuthChange = () => {
-      client.clear();
       void removePersistedQueryCache();
+      // Unmounted data goes now. Mounted screens refetch: a 401 sends the shell to login,
+      // and a different account makes the shell drop everything and reload.
+      client.removeQueries({ type: "inactive" });
+      void client.refetchQueries({ type: "active" });
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key === "fluency:auth-event") onAuthChange();

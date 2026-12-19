@@ -6,6 +6,7 @@ import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { signOut } from "@/lib/auth/client";
+import { removePersistedQueryCache } from "@/lib/query/persister";
 import { ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -213,8 +214,10 @@ function AccountMenu({
       } catch {
         // Ignore storage quota or private-mode restrictions.
       }
-      // The storage event only reaches other tabs; tell this tab to drop its cached data too.
-      window.dispatchEvent(new Event("fluency:auth-event"));
+      // Remove this device's copy of the learner's data before leaving the app.
+      if (!(await removePersistedQueryCache())) {
+        toast.warning("Signed out, but this device's saved study data could not be cleared.");
+      }
       setOpen(false);
       router.replace("/login");
       router.refresh();

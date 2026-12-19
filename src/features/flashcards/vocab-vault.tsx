@@ -56,7 +56,8 @@ export function VocabVault() {
     placeholderData: keepPreviousData,
   });
   const items = vocabQuery.data ?? [];
-  const loading = vocabQuery.isPending;
+  // Never show "nothing found" from the previous filter's results while the new one loads.
+  const loading = vocabQuery.isPending || (vocabQuery.isPlaceholderData && items.length === 0);
   const error =
     vocabQuery.isError && !vocabQuery.data
       ? "Could not load vocabulary items right now."

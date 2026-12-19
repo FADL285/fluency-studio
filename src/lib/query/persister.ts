@@ -54,7 +54,27 @@ export function createQueryPersister() {
   });
 }
 
-/** Removes the persisted query cache (used on sign-out). */
-export function removePersistedQueryCache(): Promise<void> {
-  return idbStorage.removeItem(QUERY_CACHE_KEY);
+/**
+ * Removes the persisted query cache (used on sign-out). If the entry cannot be deleted,
+ * the whole cache database is deleted instead. Resolves false only if both fail.
+ */
+export async function removePersistedQueryCache(): Promise<boolean> {
+  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") return true;
+  try {
+    const db = await getDb();
+    await db?.delete(STORE, QUERY_CACHE_KEY);
+    return true;
+  } catch {
+    return deleteWholeCacheDb();
+  }
+}
+
+function deleteWholeCacheDb(): Promise<boolean> {
+  dbPromise = null;
+  return new Promise((resolve) => {
+    const request = window.indexedDB.deleteDatabase(DB_NAME);
+    request.onsuccess = () => resolve(true);
+    request.onerror = () => resolve(false);
+    request.onblocked = () => resolve(false);
+  });
 }

@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function stubFetch(status: number, body: unknown) {
-  const fetchMock = vi.fn(async (..._args: unknown[]) =>
+  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () =>
     new Response(JSON.stringify(body), {
       status,
       headers: { "content-type": "application/json" },
@@ -41,6 +41,29 @@ it("uses the fallback message when the server sends no error text", async () => 
   });
 });
 
+it("fails a 2xx response whose body is not JSON, so cached data is kept", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{broken", { status: 200 })));
+  await expect(fetchJson("/api/me", { fallbackMessage: "Could not load." })).rejects.toMatchObject({
+    message: "Could not load.",
+    status: 0,
+  });
+});
+
+it("passes a caller abort through unchanged", async () => {
+  const controller = new AbortController();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }),
+    ),
+  );
+  const pending = fetchJson("/api/me", { signal: controller.signal, fallbackMessage: "x" });
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+});
+
 it("reads profile and daily plan from one /api/me response", async () => {
   const fetchMock = stubFetch(200, {
     profile: { userId: "u1", name: "Mona" },
@@ -63,6 +86,21 @@ it("serves the shell's profile and plan from the demo store in one request", asy
     const body = (await response.json()) as { profile: { userId: string }; dailyPlan: { dueCardsCount: number } };
     expect(body.profile.userId).toBeTruthy();
     expect(typeof body.dailyPlan.dueCardsCount).toBe("number");
+
+    // A failing plan still returns the profile, with the plan error beside it.
+    const summary = await import("@/lib/daily-plan/summary");
+    const spy = vi.spyOn(summary, "buildDailyPlan").mockRejectedValueOnce(new Error("db down"));
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const degraded = (await (await GET(new Request("http://localhost/api/me"))).json()) as {
+      profile: { userId: string } | null;
+      dailyPlan: unknown;
+      dailyPlanError?: string;
+    };
+    expect(degraded.profile?.userId).toBeTruthy();
+    expect(degraded.dailyPlan).toBeNull();
+    expect(degraded.dailyPlanError).toBeTruthy();
+    spy.mockRestore();
+    errSpy.mockRestore();
   } finally {
     vi.unstubAllEnvs();
   }

@@ -145,7 +145,8 @@ export function GrammarVault() {
     placeholderData: keepPreviousData,
   });
   const notes = grammarQuery.data ?? [];
-  const loading = grammarQuery.isPending;
+  // Never show "nothing found" from the previous filter's results while the new one loads.
+  const loading = grammarQuery.isPending || (grammarQuery.isPlaceholderData && notes.length === 0);
   const error =
     grammarQuery.isError && !grammarQuery.data
       ? "Could not load grammar notes right now."

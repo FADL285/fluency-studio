@@ -10,7 +10,8 @@ import { TopBar } from "@/components/layout/top-bar";
 import { RagTutorDrawer } from "@/features/assistant/rag-tutor-drawer";
 import { HttpError } from "@/lib/query/fetch-json";
 import { QueryProvider, invalidateStudyData } from "@/lib/query/query-provider";
-import { useDailyPlanQuery, useProfileQuery } from "@/lib/query/study-queries";
+import { removePersistedQueryCache } from "@/lib/query/persister";
+import { useMeQuery } from "@/lib/query/study-queries";
 import type { DailyPlanSummary, UserProfileDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -52,37 +53,49 @@ export interface AppShellProps {
 export function AppShell({ children, initialDemoMode = false, userId = "anonymous" }: AppShellProps) {
   return (
     <QueryProvider userId={userId}>
-      <StudioShell initialDemoMode={initialDemoMode}>{children}</StudioShell>
+      <StudioShell initialDemoMode={initialDemoMode} userId={userId}>
+        {children}
+      </StudioShell>
     </QueryProvider>
   );
 }
 
-function StudioShell({ children, initialDemoMode = false }: Omit<AppShellProps, "userId">) {
+function StudioShell({
+  children,
+  initialDemoMode = false,
+  userId,
+}: AppShellProps & { userId: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [captureOpen, setCaptureOpen] = React.useState(false);
   const [tutorOpen, setTutorOpen] = React.useState(false);
-  const profileQuery = useProfileQuery();
-  const planQuery = useDailyPlanQuery();
-  const profile = profileQuery.data ?? null;
-  const dailySummary: DailyPlanSummary | null = planQuery.data ?? null;
-  const isLoadingProfile = profileQuery.isPending;
-  const isLoadingSession = profileQuery.isPending || planQuery.isPending;
+  const meQuery = useMeQuery();
+  const profile = meQuery.data?.profile ?? null;
+  const dailySummary: DailyPlanSummary | null = meQuery.data?.dailyPlan ?? null;
+  const isLoadingProfile = meQuery.isPending;
+  const isLoadingSession = meQuery.isPending;
 
-  const profileError = profileQuery.error;
+  const meError = meQuery.error;
   React.useEffect(() => {
-    if (
-      profileError instanceof HttpError &&
-      profileError.status === 401 &&
-      !initialDemoMode
-    ) {
+    if (meError instanceof HttpError && meError.status === 401 && !initialDemoMode) {
       queryClient.clear();
+      void removePersistedQueryCache();
       router.replace(
         `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
       );
       router.refresh();
     }
-  }, [profileError, initialDemoMode, queryClient, router]);
+  }, [meError, initialDemoMode, queryClient, router]);
+
+  // Another account signed in on this browser (e.g. in another tab): never keep or show
+  // its data under this page's user. Drop everything and reload as the current session.
+  const fetchedUserId = profile?.userId;
+  React.useEffect(() => {
+    if (fetchedUserId && fetchedUserId !== userId && userId !== "anonymous") {
+      queryClient.clear();
+      void removePersistedQueryCache().finally(() => window.location.reload());
+    }
+  }, [fetchedUserId, userId, queryClient]);
 
   const loadSession = React.useCallback(async () => {
     await invalidateStudyData(queryClient);

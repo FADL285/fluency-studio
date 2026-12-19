@@ -25,8 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { resolveNextStep } from "@/lib/daily-plan/next-step";
-import { errorMessage } from "@/lib/query/fetch-json";
-import { useDailyPlanQuery } from "@/lib/query/study-queries";
+import { useDailyPlan } from "@/lib/query/study-queries";
 
 const INTERACTIVE_PASSAGE = `Before our afternoon architecture sync, the team was completely swamped with last-minute release tickets. Instead of rambling through twenty Jira items, Sara decided to cut to the chase and isolate the real bottleneck in our API hydration layer.
 
@@ -78,14 +77,9 @@ export default function TodayHomePage() {
   );
 
   // Same cached query as the app shell: no second request, and cached data draws immediately.
-  const planQuery = useDailyPlanQuery();
-  const summary = planQuery.data ?? null;
-  const loading = planQuery.isPending;
-  const error =
-    planQuery.isError && !planQuery.data
-      ? errorMessage(planQuery.error, "Could not load today's study plan.")
-      : null;
-  const reloadDailyPlan = () => planQuery.refetch();
+  const plan = useDailyPlan();
+  const { summary, loading, error } = plan;
+  const reloadDailyPlan = () => plan.refetch();
 
   const greeting = mounted ? getEditorialGreeting() : "Welcome back";
 
@@ -134,7 +128,7 @@ export default function TodayHomePage() {
             <Button
               variant="outline"
               size="sm"
-              disabled={planQuery.isFetching}
+              disabled={plan.isFetching}
               onClick={() => {
                 void reloadDailyPlan();
               }}
