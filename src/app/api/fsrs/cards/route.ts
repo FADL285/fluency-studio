@@ -11,8 +11,12 @@ import {
 } from "@/lib/db";
 import { courseCardKey, getScopedCardKeys } from "@/features/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
-import { applyDailyNewLimit, timeZoneFromRequest } from "@/lib/fsrs/daily-limit";
-import { getDailyPacing } from "@/lib/fsrs/review-settings";
+import {
+  DEFAULT_REVIEW_SETTINGS,
+  applyDailyNewLimit,
+  timeZoneFromRequest,
+} from "@/lib/fsrs/daily-limit";
+import { getDailyPacing, getReviewSettings } from "@/lib/fsrs/review-settings";
 import { previewReviewIntervals } from "@/lib/fsrs/scheduler";
 import type {
   FsrsCardDto,
@@ -44,7 +48,13 @@ export async function GET(request: Request) {
     lessonId || courseId
       ? getScopedCardKeys(user.id, { lessonId, courseId })
       : Promise.resolve(null),
-    getDailyPacing(user.id, timeZoneFromRequest(request), now),
+    // Practice-all ignores the daily limit, so it only needs the session size and must not
+    // fail when today's count can't be read.
+    includeAll
+      ? getReviewSettings(user.id)
+          .catch(() => DEFAULT_REVIEW_SETTINGS)
+          .then((settings) => ({ settings, newLeft: Number.POSITIVE_INFINITY }))
+      : getDailyPacing(user.id, timeZoneFromRequest(request), now),
   ]);
   if ((lessonId || courseId) && !scope) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
@@ -52,8 +62,9 @@ export async function GET(request: Request) {
   const inScope = (card: FsrsCardDto) =>
     !scope || scope.keys.has(courseCardKey(card.itemType, card.itemId));
   let newHeldBack = 0;
-  /** Keeps all due reviews and only today's allowed new cards. */
+  /** Keeps all due reviews and only today's allowed new cards (practice-all keeps every card). */
   const limitDue = (cards: FsrsCardDto[]) => {
+    if (includeAll) return cards;
     const limited = applyDailyNewLimit(cards, (card) => card.state, pacing.newLeft);
     newHeldBack = limited.newHeldBack;
     return limited.cards;
@@ -121,8 +132,7 @@ export async function GET(request: Request) {
               )
           : Promise.resolve(null),
       ]);
-      const rows = targetCardRows.map(rowToFsrsCardDto);
-      targetCards = includeAll ? rows : limitDue(rows);
+      targetCards = limitDue(targetCardRows.map(rowToFsrsCardDto));
       totalCards = Number(totalCountRows[0]?.value ?? targetCards.length);
       totalDue = includeAll
         ? Number(dueCountRows?.[0]?.value ?? 0)

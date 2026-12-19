@@ -14,6 +14,18 @@ const demoSettings = globalThis as typeof globalThis & {
   __fluencyReviewSettings?: ReviewSettings;
 };
 
+/** Postgres `undefined_table` (42P01), on the error or on a wrapped cause. */
+function isMissingTableError(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; current && depth < 4; depth++) {
+    if (typeof current === "object" && (current as { code?: unknown }).code === "42P01") {
+      return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** The learner's pacing settings; defaults when none are saved or the table is missing. */
 export async function getReviewSettings(userId: string): Promise<ReviewSettings> {
   if (!isDatabaseConfigured()) {
@@ -28,8 +40,12 @@ export async function getReviewSettings(userId: string): Promise<ReviewSettings>
     return row ? normalizeReviewSettings(row) : DEFAULT_REVIEW_SETTINGS;
   } catch (err) {
     // Before `pnpm db:push` creates the table, reviews keep working with the defaults.
-    console.warn("[review-settings] using defaults", err);
-    return DEFAULT_REVIEW_SETTINGS;
+    // Any other failure is rethrown so a saved lower limit is never silently replaced.
+    if (isMissingTableError(err)) {
+      console.warn("[review-settings] table missing, using defaults");
+      return DEFAULT_REVIEW_SETTINGS;
+    }
+    throw err;
   }
 }
 

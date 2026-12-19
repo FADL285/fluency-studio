@@ -86,6 +86,8 @@ it("practice-all ignores the limit", async () => {
     await getCards(new Request("https://x.test/api/fsrs/cards?includeAll=true")),
   );
   expect((body.dueCards as unknown[]).length).toBe(45);
+  expect(body.totalDue).toBe(45);
+  expect(body.newHeldBack).toBe(0);
 });
 
 it("saves and validates review settings", async () => {

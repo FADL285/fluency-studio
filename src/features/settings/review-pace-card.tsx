@@ -103,6 +103,7 @@ export function ReviewPaceCard() {
               options={NEW_CARDS_PER_DAY_OPTIONS}
               value={settings.newCardsPerDay}
               busy={saving === "newCardsPerDay"}
+              disabled={saving !== null}
               onChange={(value) => void update("newCardsPerDay", value)}
             />
             <OptionRow
@@ -111,6 +112,7 @@ export function ReviewPaceCard() {
               options={SESSION_SIZE_OPTIONS}
               value={settings.sessionSize}
               busy={saving === "sessionSize"}
+              disabled={saving !== null}
               onChange={(value) => void update("sessionSize", value)}
             />
           </>
@@ -126,6 +128,7 @@ function OptionRow({
   options,
   value,
   busy,
+  disabled,
   onChange,
 }: {
   legend: string;
@@ -133,6 +136,8 @@ function OptionRow({
   options: readonly number[];
   value: number;
   busy: boolean;
+  /** True while either setting is saving: one save at a time. */
+  disabled: boolean;
   onChange: (value: number) => void;
 }) {
   // A value saved from elsewhere (e.g. an API call) still shows as selected.
@@ -154,7 +159,7 @@ function OptionRow({
             key={option}
             type="button"
             aria-pressed={value === option}
-            disabled={busy}
+            disabled={disabled}
             onClick={() => onChange(option)}
             className={cn(
               "min-h-11 cursor-pointer rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums transition-colors disabled:cursor-wait",

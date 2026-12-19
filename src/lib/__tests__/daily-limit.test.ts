@@ -94,6 +94,26 @@ describe("time zones", () => {
     );
   });
 
+  it("uses the first midnight when midnight repeats", () => {
+    // Havana falls back from 01:00 CDT to 00:00 CST on 2026-11-01, so midnight happens twice.
+    const first = new Date("2026-11-01T04:30:00Z");
+    const second = new Date("2026-11-01T05:30:00Z");
+    expect(startOfDayInTimeZone(first, "America/Havana").toISOString()).toBe(
+      "2026-11-01T04:00:00.000Z",
+    );
+    expect(startOfDayInTimeZone(second, "America/Havana").toISOString()).toBe(
+      "2026-11-01T04:00:00.000Z",
+    );
+  });
+
+  it("starts at the first real time when midnight is skipped", () => {
+    // Havana springs forward at 00:00 on 2026-03-08: the day starts at 01:00 CDT (05:00Z).
+    const now = new Date("2026-03-08T15:00:00Z");
+    expect(startOfDayInTimeZone(now, "America/Havana").toISOString()).toBe(
+      "2026-03-08T05:00:00.000Z",
+    );
+  });
+
   it("reads the zone cookie", () => {
     const request = new Request("https://x.test", {
       headers: { cookie: "a=1; fs_tz=Africa%2FCairo; b=2" },

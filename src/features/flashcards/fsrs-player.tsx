@@ -89,6 +89,17 @@ export interface FsrsPlayerProps {
   onScopeLabel?: (label: string) => void;
 }
 
+const SESSION_SIZE_STORAGE_KEY = "fs_review_session_size";
+
+function readSavedSessionSize(): number | null {
+  try {
+    const value = Number(window.localStorage.getItem(SESSION_SIZE_STORAGE_KEY));
+    return Number.isInteger(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 interface CardsPacing {
   newHeldBack: number;
   newCardsPerDay: number | null;
@@ -139,6 +150,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
 
   const cardShownAtRef = React.useRef<number>(0);
   const sessionSizeRef = React.useRef<number>(DEFAULT_REVIEW_SETTINGS.sessionSize);
+
   // Only the latest card load may update the queue (an older due-only load can finish last).
   const loadSeqRef = React.useRef(0);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -233,10 +245,16 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
       pacing: CardsPacing | null = null,
     ) => {
       setLoadError(error);
-      // Offline copies carry no pacing; keep what the last online load said.
-      const size = pacing?.sessionSize ?? sessionSizeRef.current;
+      // Offline copies carry no pacing; use what the last online load saved.
+      const size = pacing?.sessionSize ?? readSavedSessionSize() ?? sessionSizeRef.current;
+      if (!pacing) setSessionSize(size);
       if (pacing) {
         sessionSizeRef.current = pacing.sessionSize;
+        try {
+          window.localStorage.setItem(SESSION_SIZE_STORAGE_KEY, String(pacing.sessionSize));
+        } catch {
+          // Storage may be unavailable (private mode); the size still applies this visit.
+        }
         setSessionSize(pacing.sessionSize);
         setNewHeldBack(pacing.newHeldBack);
         setNewCardsPerDay(pacing.newCardsPerDay);

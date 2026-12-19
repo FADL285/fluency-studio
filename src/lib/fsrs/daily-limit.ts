@@ -108,19 +108,48 @@ function zoneOffsetMs(date: Date, timeZone: string): number {
   return asUtc - Math.floor(date.getTime() / 1000) * 1000;
 }
 
-/** The instant local midnight began on the learner's current day. */
+/** Local calendar parts of an instant in a zone. */
+function localParts(date: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(date);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return { y: get("year"), m: get("month"), d: get("day"), h: get("hour"), min: get("minute") };
+}
+
+/**
+ * The first instant of the learner's current local day. Handles DST: when midnight repeats
+ * (clocks go back at 00:00) the earlier one is used, and when midnight is skipped the day
+ * starts at the first local time that exists.
+ */
 export function startOfDayInTimeZone(now: Date, timeZone: string): Date {
   const zone = resolveTimeZone(timeZone);
-  const offset = zoneOffsetMs(now, zone);
-  const local = new Date(now.getTime() + offset);
-  const localMidnight = Date.UTC(
-    local.getUTCFullYear(),
-    local.getUTCMonth(),
-    local.getUTCDate(),
-  );
-  // Re-check the offset at midnight itself, in case a DST change happened since.
-  const guess = new Date(localMidnight - offset);
-  return new Date(localMidnight - zoneOffsetMs(guess, zone));
+  const today = localParts(now, zone);
+  const localMidnight = Date.UTC(today.y, today.m - 1, today.d);
+  // Every offset the zone could have around this day; real offsets lie within ±14h.
+  const offsets = new Set<number>();
+  for (const hours of [-30, -24, -12, 0, 12]) {
+    offsets.add(zoneOffsetMs(new Date(now.getTime() + hours * 3_600_000), zone));
+  }
+  const candidates = [...offsets]
+    .map((offset) => localMidnight - offset)
+    .filter((ms) => {
+      const p = localParts(new Date(ms), zone);
+      return p.y === today.y && p.m === today.m && p.d === today.d && p.h === 0 && p.min === 0;
+    });
+  if (candidates.length > 0) return new Date(Math.min(...candidates));
+  // Midnight was skipped (clocks jumped forward at 00:00): take the first hour of the day.
+  for (let ms = localMidnight - 14 * 3_600_000; ms <= now.getTime(); ms += 15 * 60_000) {
+    const p = localParts(new Date(ms), zone);
+    if (p.y === today.y && p.m === today.m && p.d === today.d) return new Date(ms);
+  }
+  return new Date(localMidnight - zoneOffsetMs(now, zone));
 }
 
 /** How many more new cards may be introduced today. */
