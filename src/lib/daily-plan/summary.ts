@@ -8,6 +8,7 @@ import {
 } from "@/lib/db";
 import { getCourseHomeForUser } from "@/features/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
+import { getStudyActivity } from "@/lib/daily-plan/activity";
 import {
   getBenchmarksForUser,
   getWeaknessInsightsForUser,
@@ -61,7 +62,7 @@ export async function buildDailyPlan(user: AuthenticatedUser): Promise<DailyPlan
   }
 
   const db = getDb();
-  const [dueRows, totalRows, profileRows] = await Promise.all([
+  const [dueRows, totalRows, profileRows, activity] = await Promise.all([
     db
       .select({ due: count() })
       .from(schema.fsrsCards)
@@ -80,6 +81,7 @@ export async function buildDailyPlan(user: AuthenticatedUser): Promise<DailyPlan
       .from(schema.userProfile)
       .where(eq(schema.userProfile.userId, user.id))
       .limit(1),
+    getStudyActivity(db, user.id, now),
   ]);
 
   const profileRow = profileRows[0];
@@ -95,8 +97,8 @@ export async function buildDailyPlan(user: AuthenticatedUser): Promise<DailyPlan
     totalCardsCount: Number(totalRows[0]?.total ?? 0),
     hasBandEvidence: weaknessData.hasBandEvidence,
     courseHome,
-    streakCount: profileRow?.streakCount ?? 0,
-    weeklyMinutes: profileRow?.weeklyMinutes ?? 0,
+    streakCount: activity.streakCount,
+    weeklyMinutes: activity.weeklyMinutes,
     overallCefr: computeOverallCefr(cefrBySkill),
     estimatedIeltsBand: weaknessData.bandEstimator.overallBand,
     weaknessFocusAr:

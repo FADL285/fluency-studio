@@ -12,6 +12,7 @@ vi.mock("better-auth/adapters/drizzle", () => ({
 const query = vi.fn();
 vi.mock("@neondatabase/serverless", () => ({
   neon: () => ({ query, transaction: (queries: unknown[]) => Promise.all(queries) }),
+  neonConfig: {},
 }));
 
 const owner = "owner@example.com";

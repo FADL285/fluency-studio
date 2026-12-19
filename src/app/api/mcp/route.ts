@@ -355,8 +355,20 @@ export async function POST(request: Request) {
   return handleMcpRequest(request);
 }
 
-export async function GET(request: Request) {
-  return handleMcpRequest(request);
+/**
+ * The server is stateless (no session ids), so it never pushes server-initiated messages.
+ * Opening the optional GET SSE stream would only hold the function open until the platform
+ * timeout, so answer 405 as the Streamable HTTP spec allows.
+ */
+export function GET() {
+  return NextResponse.json(
+    {
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Method not allowed. Use POST for MCP requests." },
+      id: null,
+    },
+    { status: 405, headers: { Allow: "POST, DELETE" } },
+  );
 }
 
 export async function DELETE(request: Request) {
