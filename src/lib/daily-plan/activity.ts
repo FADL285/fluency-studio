@@ -1,4 +1,4 @@
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/lib/db";
 import { schema } from "@/lib/db";
 
@@ -10,8 +10,10 @@ export const DEFAULT_REVIEW_MS = 20_000;
 /** One review never counts for more than this, so an idle open card can't inflate minutes. */
 export const MAX_REVIEW_MS = 120_000;
 
-/** Longest streak we look back for. */
-const STREAK_LOOKBACK_DAYS = 400;
+/** Days of review history read per query while walking back through a streak. */
+const STREAK_PAGE_DAYS = 400;
+/** Hard stop for the walk (about 22 years), so a bad clock can't loop forever. */
+const STREAK_MAX_PAGES = 20;
 
 /** Returns the YYYY-MM-DD calendar day of `date` in the study time zone. */
 export function studyDayKey(date: Date, timeZone = STUDY_TIME_ZONE): string {
@@ -34,14 +36,18 @@ function previousDayKey(dayKey: string): string {
  * so when there is no review yet today, counting starts from yesterday.
  */
 export function computeStreak(dayKeys: Iterable<string>, todayKey: string): number {
-  const days = new Set(dayKeys);
+  return walkStreak(new Set(dayKeys), todayKey).streak;
+}
+
+/** Returns the streak and the first missing day before it. */
+function walkStreak(days: ReadonlySet<string>, todayKey: string) {
   let cursor = days.has(todayKey) ? todayKey : previousDayKey(todayKey);
   let streak = 0;
   while (days.has(cursor)) {
     streak += 1;
     cursor = previousDayKey(cursor);
   }
-  return streak;
+  return { streak, breakKey: cursor };
 }
 
 /** Converts summed review time to whole minutes. */
@@ -63,21 +69,11 @@ export async function getStudyActivity(
   userId: string,
   now = new Date(),
 ): Promise<StudyActivity> {
-  const lookbackStart = new Date(now.getTime() - STREAK_LOOKBACK_DAYS * 86_400_000);
   const weekStart = new Date(now.getTime() - 7 * 86_400_000);
-  const localDay = sql<string>`to_char(${schema.reviewLogs.reviewedAt} at time zone 'UTC' at time zone ${STUDY_TIME_ZONE}, 'YYYY-MM-DD')`;
   const cappedMs = sql<number>`coalesce(sum(least(coalesce(${schema.reviewLogs.durationMs}, ${DEFAULT_REVIEW_MS}), ${MAX_REVIEW_MS})), 0)`;
 
-  const [dayRows, minuteRows] = await Promise.all([
-    db
-      .selectDistinct({ day: localDay })
-      .from(schema.reviewLogs)
-      .where(
-        and(
-          eq(schema.reviewLogs.userId, userId),
-          gte(schema.reviewLogs.reviewedAt, lookbackStart),
-        ),
-      ),
+  const [streakCount, minuteRows] = await Promise.all([
+    getStreak(db, userId, now),
     db
       .select({ totalMs: cappedMs })
       .from(schema.reviewLogs)
@@ -90,10 +86,39 @@ export async function getStudyActivity(
   ]);
 
   return {
-    streakCount: computeStreak(
-      dayRows.map((row) => row.day),
-      studyDayKey(now),
-    ),
+    streakCount,
     weeklyMinutes: reviewMsToMinutes(Number(minuteRows[0]?.totalMs ?? 0)),
   };
+}
+
+/**
+ * Reads review days one page at a time, going further back only while the streak
+ * still reaches the oldest fully loaded day, so long streaks are never cut short.
+ */
+async function getStreak(db: AppDatabase, userId: string, now: Date): Promise<number> {
+  const localDay = sql<string>`to_char(${schema.reviewLogs.reviewedAt} at time zone 'UTC' at time zone ${STUDY_TIME_ZONE}, 'YYYY-MM-DD')`;
+  const todayKey = studyDayKey(now);
+  const days = new Set<string>();
+  let windowEnd = now;
+
+  for (let page = 0; page < STREAK_MAX_PAGES; page += 1) {
+    const windowStart = new Date(windowEnd.getTime() - STREAK_PAGE_DAYS * 86_400_000);
+    const rows = await db
+      .selectDistinct({ day: localDay })
+      .from(schema.reviewLogs)
+      .where(
+        and(
+          eq(schema.reviewLogs.userId, userId),
+          gte(schema.reviewLogs.reviewedAt, windowStart),
+          lt(schema.reviewLogs.reviewedAt, windowEnd),
+        ),
+      );
+    for (const row of rows) days.add(row.day);
+
+    const { streak, breakKey } = walkStreak(days, todayKey);
+    // The window's first day is only partly loaded; stop once the gap is in a full day.
+    if (breakKey > studyDayKey(windowStart)) return streak;
+    windowEnd = windowStart;
+  }
+  return walkStreak(days, todayKey).streak;
 }
