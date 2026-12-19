@@ -103,13 +103,24 @@ describe("recall card prompts", () => {
     expect(
       maskTermInSentence("We need to reconcile the two reports before Friday.", "reconcile"),
     ).toBe("We need to _____ the two reports before Friday.");
-    expect(maskTermInSentence("She keeps procrastinating.", "procrastinate")).toBeNull();
+    expect(maskTermInSentence("She keeps procrastinating.", "procrastinate")).toBe(
+      "She keeps _____.",
+    );
+    expect(maskTermInSentence("They reconciled the accounts.", "reconcile")).toBe(
+      "They _____ the accounts.",
+    );
     expect(maskTermInSentence("He procrastinates a lot.", "procrastinate")).toBe(
       "He _____ a lot.",
     );
     expect(maskTermInSentence("Let's touch base tomorrow.", "touch base")).toBe(
       "Let's _____ tomorrow.",
     );
+  });
+
+  it("never blanks a different word that merely starts with the term", () => {
+    expect(maskTermInSentence("Show me your card.", "car")).toBeNull();
+    expect(maskTermInSentence("The band played.", "ban")).toBeNull();
+    expect(maskTermInSentence("Two cars passed.", "car")).toBe("Two _____ passed.");
   });
 
   it("returns null instead of leaking the answer when the term is missing", () => {

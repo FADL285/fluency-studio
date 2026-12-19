@@ -19,10 +19,13 @@ function escapeRegExp(value: string): string {
 export function maskTermInSentence(sentence: string, term: string): string | null {
   const trimmed = term.trim();
   if (!trimmed) return null;
-  const pattern = new RegExp(
-    `\\b${escapeRegExp(trimmed)}(?:s|es|ed|d|ing)?\\b`,
-    "gi",
-  );
+  // Inflections are built from the term itself, so "car" never matches "card"
+  // while "reconcile" still matches "reconciled" and "reconciling".
+  const escaped = escapeRegExp(trimmed);
+  const alternatives = /e$/i.test(trimmed)
+    ? [`${escaped}(?:s|d)?`, `${escapeRegExp(trimmed.slice(0, -1))}ing`]
+    : [`${escaped}(?:s|es|ed|ing)?`];
+  const pattern = new RegExp(`\\b(?:${alternatives.join("|")})\\b`, "gi");
   if (!pattern.test(sentence)) return null;
   return sentence.replace(pattern, "_____");
 }
