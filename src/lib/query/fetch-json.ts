@@ -23,7 +23,11 @@ export async function fetchJson<T>(
   try {
     const response = await fetch(url, { signal: combined, cache: "no-store" });
     if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as unknown;
+      // Only a non-JSON error body falls back; a timeout or abort while reading still rejects.
+      const body = (await response.json().catch((err: unknown) => {
+        if (err instanceof SyntaxError) return null;
+        throw err;
+      })) as unknown;
       const serverMessage =
         body && typeof body === "object" && "error" in body && typeof body.error === "string"
           ? body.error

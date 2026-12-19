@@ -64,6 +64,19 @@ it("passes a caller abort through unchanged", async () => {
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
 });
 
+it("passes a caller abort during a non-2xx body read through unchanged", async () => {
+  const controller = new AbortController();
+  const response = new Response("{}", { status: 500 });
+  vi.spyOn(response, "json").mockImplementation(() => {
+    controller.abort();
+    return Promise.reject(new DOMException("aborted", "AbortError"));
+  });
+  vi.stubGlobal("fetch", vi.fn(async () => response));
+  await expect(
+    fetchJson("/api/me", { signal: controller.signal, fallbackMessage: "x" }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+});
+
 it("reads profile and daily plan from one /api/me response", async () => {
   const fetchMock = stubFetch(200, {
     profile: { userId: "u1", name: "Mona" },
