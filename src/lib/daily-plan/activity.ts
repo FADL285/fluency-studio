@@ -111,7 +111,10 @@ async function getStreak(db: AppDatabase, userId: string, now: Date): Promise<nu
         and(
           eq(schema.reviewLogs.userId, userId),
           gte(schema.reviewLogs.reviewedAt, windowStart),
-          lt(schema.reviewLogs.reviewedAt, windowEnd),
+          // First page includes a review stamped exactly now; later pages stay half-open.
+          windowEnd === now
+            ? lte(schema.reviewLogs.reviewedAt, windowEnd)
+            : lt(schema.reviewLogs.reviewedAt, windowEnd),
         ),
       );
     for (const row of rows) days.add(row.day);
