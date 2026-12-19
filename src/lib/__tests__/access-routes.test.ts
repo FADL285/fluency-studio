@@ -406,7 +406,7 @@ it("returns the fresh key when the member is still active", async () => {
   expect(query).toHaveBeenCalledTimes(2);
 });
 
-it("rejects a cookie-cached session whose row was deleted (sign-out, suspension, restore)", async () => {
+it("rejects a session whose row was deleted (sign-out, suspension, restore)", async () => {
   query.mockResolvedValueOnce({ rows: [] });
   expect(await getCurrentUser()).toBeNull();
 });

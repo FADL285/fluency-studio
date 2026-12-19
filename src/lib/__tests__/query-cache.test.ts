@@ -1,12 +1,14 @@
+import { onlineManager } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { errorMessage, fetchJson, HttpError } from "@/lib/query/fetch-json";
 import { queryKeys } from "@/lib/query/keys";
 import {
   invalidateStudyData,
+  isUnauthorized,
   makeQueryClient,
   shouldPersistQuery,
 } from "@/lib/query/query-provider";
-import { fetchMe } from "@/lib/query/study-queries";
+import { fetchMe, keepLastGoodPlan, type MeResponse } from "@/lib/query/study-queries";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -163,4 +165,38 @@ it("marks the shell data, vocabulary and grammar stale after a study write, and 
   expect(cache.find({ queryKey: queryKeys.me() })?.state.isInvalidated).toBe(true);
   expect(cache.find({ queryKey: queryKeys.vocab({ cefr: "B1" }) })?.state.isInvalidated).toBe(true);
   expect(cache.find({ queryKey: queryKeys.grammar({}) })?.state.isInvalidated).toBe(true);
+});
+
+it("keeps the last good plan when only the plan fails on refresh", () => {
+  const good = { profile: null, dailyPlan: { dueCardsCount: 4 } } as unknown as MeResponse;
+  const failed = { profile: null, dailyPlan: null, dailyPlanError: "boom" } as MeResponse;
+  expect(keepLastGoodPlan(good, failed)).toMatchObject({ dailyPlan: { dueCardsCount: 4 }, dailyPlanError: "boom" });
+  // No earlier plan: the failure stays visible.
+  expect(keepLastGoodPlan(undefined, failed).dailyPlan).toBeNull();
+  // A real new plan always wins.
+  const fresh = { profile: null, dailyPlan: { dueCardsCount: 1 } } as unknown as MeResponse;
+  expect(keepLastGoodPlan(good, fresh)).toBe(fresh);
+});
+
+it("treats only HTTP 401 as signed out", () => {
+  expect(isUnauthorized(new HttpError("x", 401))).toBe(true);
+  expect(isUnauthorized(new HttpError("x", 403))).toBe(false);
+  expect(isUnauthorized(new HttpError("x", 0))).toBe(false);
+  expect(isUnauthorized(new Error("x"))).toBe(false);
+});
+
+it("fails a first load with no cache instead of pausing while offline", async () => {
+  const client = makeQueryClient();
+  onlineManager.setOnline(false);
+  try {
+    // Network errors are retried; while offline a paused retry would never settle.
+    const result = client.fetchQuery({
+      queryKey: ["vocab", "offline"],
+      queryFn: () => Promise.reject(new HttpError("Network error.", 0)),
+      retryDelay: 0,
+    });
+    await expect(result).rejects.toMatchObject({ status: 0 });
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });

@@ -11,7 +11,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { courseRequest, isNotFound, pluralize } from "@/features/courses/api";
+import { announceCourseChange, courseRequest, isNotFound, pluralize } from "@/features/courses/api";
 import { CourseProgressLine } from "@/features/courses/progress-line";
 import { containsArabic, MAX_WORDS_PER_PASTE, parseWordLines } from "@/lib/courses/parse";
 import type { AddWordsResult, LessonDetailDto } from "@/lib/courses/types";
@@ -73,6 +73,7 @@ export function LessonView({ lessonId }: { lessonId: string }) {
     if (!detail) return;
     try {
       await courseRequest(`/api/lessons/${lessonId}`, { method: "DELETE" });
+      announceCourseChange();
       toast.success("Lesson removed. Its words stay in Review.");
       router.push(`/courses/${detail.course.id}`);
     } catch (error) {

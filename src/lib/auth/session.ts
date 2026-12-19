@@ -40,8 +40,9 @@ export async function activeUser(id: string): Promise<AuthenticatedUser | null> 
 }
 
 /**
- * Active user behind a live session row. Better Auth's cookie cache can vouch for a session
- * that was deleted (sign-out elsewhere, suspension then restore), so the row is checked here.
+ * Active user behind a live, unexpired session row, checked with users.accessStatus in one
+ * query. Keep this check if Better Auth's session cookie cache is ever turned on: that cache
+ * would otherwise vouch for a session that was deleted or a user who was suspended.
  */
 export async function activeSessionUser(
   sessionId: string,

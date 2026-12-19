@@ -46,19 +46,31 @@ const idbStorage = {
   },
 };
 
+// Bumped by every wipe. A persister only writes while its generation is current, so a
+// throttled write still queued from before sign-out can never land after the wipe.
+let generation = 0;
+
 export function createQueryPersister() {
+  const own = generation;
   return createAsyncStoragePersister({
-    storage: idbStorage,
+    storage: {
+      getItem: idbStorage.getItem,
+      removeItem: idbStorage.removeItem,
+      setItem: (key: string, value: string) =>
+        own === generation ? idbStorage.setItem(key, value) : Promise.resolve(),
+    },
     key: QUERY_CACHE_KEY,
     throttleTime: 1000,
   });
 }
 
 /**
- * Removes the persisted query cache (used on sign-out). If the entry cannot be deleted,
- * the whole cache database is deleted instead. Resolves false only if both fail.
+ * Removes the persisted query cache (sign-out, 401) and stops every existing persister from
+ * writing again. If the entry cannot be deleted, the whole cache database is deleted instead.
+ * Resolves false only if both fail.
  */
 export async function removePersistedQueryCache(): Promise<boolean> {
+  generation += 1;
   if (typeof window === "undefined" || typeof window.indexedDB === "undefined") return true;
   try {
     const db = await getDb();

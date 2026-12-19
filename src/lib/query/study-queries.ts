@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DailyPlanResponse } from "@/lib/daily-plan/summary";
 import type { UserProfileDto } from "@/lib/types/domain";
 import { errorMessage, fetchJson } from "./fetch-json";
@@ -29,11 +29,22 @@ export async function fetchMe(signal?: AbortSignal): Promise<MeResponse> {
   };
 }
 
+/**
+ * When only the plan failed on the server, keep the last good plan instead of replacing it
+ * with null. The error stays on the result, so a screen with no plan still shows it.
+ */
+export function keepLastGoodPlan(previous: MeResponse | undefined, next: MeResponse): MeResponse {
+  if (next.dailyPlan || !next.dailyPlanError || !previous?.dailyPlan) return next;
+  return { ...next, dailyPlan: previous.dailyPlan };
+}
+
 /** Profile and daily plan come from one cached /api/me request shared by the shell and pages. */
 export function useMeQuery() {
+  const client = useQueryClient();
   return useQuery({
     queryKey: queryKeys.me(),
-    queryFn: ({ signal }) => fetchMe(signal),
+    queryFn: async ({ signal }) =>
+      keepLastGoodPlan(client.getQueryData<MeResponse>(queryKeys.me()), await fetchMe(signal)),
   });
 }
 

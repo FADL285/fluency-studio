@@ -8,7 +8,6 @@ import { BottomNav } from "@/components/layout/bottom-nav";
 import { QuickCaptureSheet } from "@/components/layout/quick-capture-sheet";
 import { TopBar } from "@/components/layout/top-bar";
 import { RagTutorDrawer } from "@/features/assistant/rag-tutor-drawer";
-import { HttpError } from "@/lib/query/fetch-json";
 import { QueryProvider, invalidateStudyData } from "@/lib/query/query-provider";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { useMeQuery } from "@/lib/query/study-queries";
@@ -51,8 +50,21 @@ export interface AppShellProps {
 }
 
 export function AppShell({ children, initialDemoMode = false, userId = "anonymous" }: AppShellProps) {
+  const router = useRouter();
+  // Demo mode has no session to lose; otherwise a 401 anywhere means signed out.
+  const onUnauthorized = React.useCallback(() => {
+    router.replace(
+      `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+    );
+    router.refresh();
+  }, [router]);
   return (
-    <QueryProvider userId={userId}>
+    // Keyed by user: another account gets a fresh client and persister, never this one's.
+    <QueryProvider
+      key={userId}
+      userId={userId}
+      onUnauthorized={initialDemoMode ? undefined : onUnauthorized}
+    >
       <StudioShell initialDemoMode={initialDemoMode} userId={userId}>
         {children}
       </StudioShell>
@@ -65,7 +77,6 @@ function StudioShell({
   initialDemoMode = false,
   userId,
 }: AppShellProps & { userId: string }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const [captureOpen, setCaptureOpen] = React.useState(false);
   const [tutorOpen, setTutorOpen] = React.useState(false);
@@ -74,18 +85,6 @@ function StudioShell({
   const dailySummary: DailyPlanSummary | null = meQuery.data?.dailyPlan ?? null;
   const isLoadingProfile = meQuery.isPending;
   const isLoadingSession = meQuery.isPending;
-
-  const meError = meQuery.error;
-  React.useEffect(() => {
-    if (meError instanceof HttpError && meError.status === 401 && !initialDemoMode) {
-      queryClient.clear();
-      void removePersistedQueryCache();
-      router.replace(
-        `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
-      );
-      router.refresh();
-    }
-  }, [meError, initialDemoMode, queryClient, router]);
 
   // Another account signed in on this browser (e.g. in another tab): never keep or show
   // its data under this page's user. Drop everything and reload as the current session.

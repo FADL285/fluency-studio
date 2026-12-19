@@ -24,8 +24,9 @@ export function makeQueryClient(): QueryClient {
         // Must be at least the persister's maxAge, or restored entries are dropped right away.
         gcTime: DAY_MS,
         refetchOnWindowFocus: true,
-        // Serve cached data even when the phone reports offline.
-        networkMode: "offlineFirst",
+        // Always try the request: cached data still shows offline, and a first load with no
+        // cache fails with an error the screen can show, instead of pausing until online.
+        networkMode: "always",
         retry: (failureCount, error) =>
           !(error instanceof HttpError && error.status >= 400 && error.status < 500) &&
           failureCount < 2,
@@ -43,6 +44,10 @@ export function shouldPersistQuery(query: Query): boolean {
   );
 }
 
+export function isUnauthorized(error: unknown): boolean {
+  return error instanceof HttpError && error.status === 401;
+}
+
 export function invalidateStudyData(client: QueryClient): Promise<void> {
   return Promise.all(
     STUDY_DATA_ROOTS.map((root) => client.invalidateQueries({ queryKey: [root] })),
@@ -55,13 +60,35 @@ export function invalidateStudyData(client: QueryClient): Promise<void> {
  */
 export function QueryProvider({
   userId,
+  onUnauthorized,
   children,
 }: {
   userId: string;
+  /** Called once when any query gets a 401, after this device's cached data is dropped. */
+  onUnauthorized?: () => void;
   children: React.ReactNode;
 }) {
   const [client] = React.useState(makeQueryClient);
   const [persister] = React.useState(createQueryPersister);
+  const onUnauthorizedRef = React.useRef(onUnauthorized);
+  React.useEffect(() => {
+    onUnauthorizedRef.current = onUnauthorized;
+  }, [onUnauthorized]);
+
+  React.useEffect(() => {
+    // A 401 from any screen's query (not only the shell's) means the session is gone, even
+    // when that screen still shows cached data: drop the data and leave the app once.
+    let handled = false;
+    return client.getQueryCache().subscribe((event) => {
+      if (handled || !onUnauthorizedRef.current) return;
+      if (event.type !== "updated" || event.action.type !== "error") return;
+      if (!isUnauthorized(event.action.error)) return;
+      handled = true;
+      client.clear();
+      void removePersistedQueryCache();
+      onUnauthorizedRef.current();
+    });
+  }, [client]);
 
   React.useEffect(() => {
     // Existing app events already announce every study-data write; map them to invalidations.

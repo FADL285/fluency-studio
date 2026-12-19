@@ -5,6 +5,7 @@ import { TopBar } from "@/components/layout/top-bar";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 vi.mock("@/lib/auth/client", () => ({ signOut: vi.fn() }));
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ clear: vi.fn() }) }));
 
 it.each([
   [false, true, "Owner", "Sign Out"],

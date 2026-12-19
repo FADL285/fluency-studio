@@ -88,12 +88,6 @@ function createAuthInstance() {
         }
       }),
     },
-    session: {
-      // Signed session snapshot in a cookie: Better Auth skips its own session + user lookups.
-      // getCurrentUser still checks the session row and users.accessStatus in one query,
-      // so sign-out, suspension and revocation stay immediate.
-      cookieCache: { enabled: true, maxAge: 5 * 60, strategy: "compact" },
-    },
     rateLimit: {
       enabled: true,
       customRules: {
