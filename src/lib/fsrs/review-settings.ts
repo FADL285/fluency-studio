@@ -37,21 +37,28 @@ export async function saveReviewSettings(
   userId: string,
   input: Partial<ReviewSettings>,
 ): Promise<ReviewSettings> {
-  const current = await getReviewSettings(userId);
-  const next = normalizeReviewSettings({ ...current, ...input });
   if (!isDatabaseConfigured()) {
+    const current = demoSettings.__fluencyReviewSettings ?? DEFAULT_REVIEW_SETTINGS;
+    const next = normalizeReviewSettings({ ...current, ...input });
     demoSettings.__fluencyReviewSettings = next;
     return next;
   }
+  // Only the fields sent are written, in one upsert, so two saves of different fields
+  // can't overwrite each other with stale values.
+  const full = normalizeReviewSettings({ ...DEFAULT_REVIEW_SETTINGS, ...input });
+  const changed: Partial<ReviewSettings> = {};
+  if (input.newCardsPerDay !== undefined) changed.newCardsPerDay = full.newCardsPerDay;
+  if (input.sessionSize !== undefined) changed.sessionSize = full.sessionSize;
   const now = new Date();
-  await getDb()
+  const [row] = await getDb()
     .insert(schema.reviewSettings)
-    .values({ userId, ...next, updatedAt: now })
+    .values({ userId, ...full, updatedAt: now })
     .onConflictDoUpdate({
       target: schema.reviewSettings.userId,
-      set: { ...next, updatedAt: now },
-    });
-  return next;
+      set: { ...changed, updatedAt: now },
+    })
+    .returning();
+  return normalizeReviewSettings(row);
 }
 
 /** New cards rated for the first time since `since` (a review log keeps the state before rating). */
