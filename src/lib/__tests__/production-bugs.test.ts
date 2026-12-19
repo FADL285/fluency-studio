@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   computeStreak,
   getStudyActivity,
@@ -164,6 +164,14 @@ describe("Neon cold-start retry", () => {
 
 describe("MCP GET", () => {
   const url = "http://localhost:3000/api/mcp";
+
+  // Run in Local Demo Mode regardless of the developer's environment.
+  beforeEach(() => {
+    vi.stubEnv("DATABASE_URL", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
   it("still advertises OAuth discovery to unauthenticated clients", async () => {
     const response = await mcpGet(new Request(url));

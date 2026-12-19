@@ -81,7 +81,11 @@ export async function buildDailyPlan(user: AuthenticatedUser): Promise<DailyPlan
       .from(schema.userProfile)
       .where(eq(schema.userProfile.userId, user.id))
       .limit(1),
-    getStudyActivity(db, user.id, now),
+    // Streak and minutes are extras: if they fail, Today still loads with zeros.
+    getStudyActivity(db, user.id, now).catch((error: unknown) => {
+      console.error("[daily-plan] study activity unavailable", error);
+      return { streakCount: 0, weeklyMinutes: 0 };
+    }),
   ]);
 
   const profileRow = profileRows[0];
