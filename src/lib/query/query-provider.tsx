@@ -1,0 +1,103 @@
+"use client";
+
+import * as React from "react";
+import {
+  QueryClient,
+  defaultShouldDehydrateQuery,
+  type Query,
+} from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { HttpError } from "./fetch-json";
+import { PERSISTED_QUERY_ROOTS, STUDY_DATA_ROOTS } from "./keys";
+import { createQueryPersister, removePersistedQueryCache } from "./persister";
+
+/** Bump when a persisted response shape changes, so old device caches are dropped. */
+const CACHE_VERSION = "1";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function makeQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        // Fresh for 30s: tab switches reuse data; older data is shown at once and refreshed behind it.
+        staleTime: 30_000,
+        // Must be at least the persister's maxAge, or restored entries are dropped right away.
+        gcTime: DAY_MS,
+        refetchOnWindowFocus: true,
+        // Serve cached data even when the phone reports offline.
+        networkMode: "offlineFirst",
+        retry: (failureCount, error) =>
+          !(error instanceof HttpError && error.status >= 400 && error.status < 500) &&
+          failureCount < 2,
+      },
+    },
+  });
+}
+
+export function shouldPersistQuery(query: Query): boolean {
+  const root = query.queryKey[0];
+  return (
+    typeof root === "string" &&
+    PERSISTED_QUERY_ROOTS.has(root) &&
+    defaultShouldDehydrateQuery(query)
+  );
+}
+
+export function invalidateStudyData(client: QueryClient): Promise<void> {
+  return Promise.all(
+    STUDY_DATA_ROOTS.map((root) => client.invalidateQueries({ queryKey: [root] })),
+  ).then(() => undefined);
+}
+
+/**
+ * Client data cache for the signed-in app. Entries persist in IndexedDB per user,
+ * so reopening the PWA draws the last known data immediately and refreshes it in the background.
+ */
+export function QueryProvider({
+  userId,
+  children,
+}: {
+  userId: string;
+  children: React.ReactNode;
+}) {
+  const [client] = React.useState(makeQueryClient);
+  const [persister] = React.useState(createQueryPersister);
+
+  React.useEffect(() => {
+    // Existing app events already announce every study-data write; map them to invalidations.
+    const onStudyUpdate = () => void invalidateStudyData(client);
+    const onSpeakingUpdate = () => void client.invalidateQueries({ queryKey: ["daily-plan"] });
+    const onAuthChange = () => {
+      client.clear();
+      void removePersistedQueryCache();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "fluency:auth-event") onAuthChange();
+    };
+    window.addEventListener("fluency:vocab-updated", onStudyUpdate);
+    window.addEventListener("fluency:speaking-updated", onSpeakingUpdate);
+    window.addEventListener("fluency:auth-event", onAuthChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("fluency:vocab-updated", onStudyUpdate);
+      window.removeEventListener("fluency:speaking-updated", onSpeakingUpdate);
+      window.removeEventListener("fluency:auth-event", onAuthChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [client]);
+
+  return (
+    <PersistQueryClientProvider
+      client={client}
+      persistOptions={{
+        persister,
+        maxAge: DAY_MS,
+        // A different user (or cache version) on this device never sees the previous cache.
+        buster: `${CACHE_VERSION}:${userId}`,
+        dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+      }}
+    >
+      {children}
+    </PersistQueryClientProvider>
+  );
+}

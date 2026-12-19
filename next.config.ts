@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // Reuse a visited page's server payload for 30s, so switching tabs back and forth
+    // does not wait on a serverless round trip. Live data comes from the client query cache.
+    staleTimes: { dynamic: 30 },
+  },
   images: {
     unoptimized: true,
     remotePatterns: [

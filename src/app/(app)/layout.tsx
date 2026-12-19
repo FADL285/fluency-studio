@@ -11,6 +11,11 @@ export default async function AppGroupLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  if (!(await getCurrentUser())) redirect("/login");
-  return <AppShell initialDemoMode={!isDatabaseConfigured()}>{children}</AppShell>;
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  return (
+    <AppShell initialDemoMode={!isDatabaseConfigured()} userId={user.id}>
+      {children}
+    </AppShell>
+  );
 }

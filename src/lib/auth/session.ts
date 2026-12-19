@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { cache } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { headers } from "next/headers";
 import { getAuth } from "@/lib/auth/auth";
@@ -40,8 +41,11 @@ export async function activeUser(id: string): Promise<AuthenticatedUser | null> 
 
 /**
  * Returns the active session user, or the deterministic Local Demo User when DATABASE_URL is unset.
+ * Memoized per server render, so a layout and its page share one lookup.
  */
-export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
+export const getCurrentUser = cache(readCurrentUser);
+
+async function readCurrentUser(): Promise<AuthenticatedUser | null> {
   if (!isDatabaseConfigured()) {
     return DEMO_USER;
   }

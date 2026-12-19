@@ -23,18 +23,9 @@ import { ArText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import type { WeaknessInsightDto } from "@/lib/ielts/types";
 import { resolveNextStep } from "@/lib/daily-plan/next-step";
-import type { DailyPlanSummary } from "@/lib/types/domain";
-
-interface ExtendedDailyPlanSummary extends DailyPlanSummary {
-  weaknessInsights?: WeaknessInsightDto[];
-  benchmarkDue?: {
-    isDue: boolean;
-    daysSinceLast: number | null;
-    lastTestDate: string | null;
-  };
-}
+import { errorMessage } from "@/lib/query/fetch-json";
+import { useDailyPlanQuery } from "@/lib/query/study-queries";
 
 const INTERACTIVE_PASSAGE = `Before our afternoon architecture sync, the team was completely swamped with last-minute release tickets. Instead of rambling through twenty Jira items, Sara decided to cut to the chase and isolate the real bottleneck in our API hydration layer.
 
@@ -47,43 +38,6 @@ function getEditorialGreeting(): string {
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";
-}
-
-async function requestDailyPlan(signal?: AbortSignal): Promise<{
-  summary: ExtendedDailyPlanSummary | null;
-  error: string | null;
-  aborted: boolean;
-}> {
-  try {
-    const response = await fetch("/api/daily-plan", { signal });
-    const body = (await response.json().catch(() => null)) as
-      | ExtendedDailyPlanSummary
-      | { summary?: ExtendedDailyPlanSummary; error?: string }
-      | null;
-
-    if (!response.ok) {
-      const message =
-        (body && "error" in body && body.error) ||
-        "Could not load today's study plan.";
-      return { summary: null, error: message, aborted: false };
-    }
-
-    const resolved =
-      body && "summary" in body && body.summary
-        ? body.summary
-        : (body as ExtendedDailyPlanSummary | null);
-
-    return { summary: resolved, error: null, aborted: false };
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      return { summary: null, error: null, aborted: true };
-    }
-    return {
-      summary: null,
-      error: "Network error while loading today's studio plan.",
-      aborted: false,
-    };
-  }
 }
 
 const MORE_PRACTICE = [
@@ -122,53 +76,17 @@ export default function TodayHomePage() {
     () => false,
   );
 
-  const [summary, setSummary] = React.useState<ExtendedDailyPlanSummary | null>(
-    null,
-  );
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+  // Same cached query as the app shell: no second request, and cached data draws immediately.
+  const planQuery = useDailyPlanQuery();
+  const summary = planQuery.data ?? null;
+  const loading = planQuery.isPending;
+  const error =
+    planQuery.isError && !planQuery.data
+      ? errorMessage(planQuery.error, "Could not load today's study plan.")
+      : null;
+  const reloadDailyPlan = () => planQuery.refetch();
 
   const greeting = mounted ? getEditorialGreeting() : "Welcome back";
-
-  const reloadDailyPlan = React.useCallback(async () => {
-    const result = await requestDailyPlan();
-    if (result.aborted) return;
-    if (result.error) {
-      setError(result.error);
-    } else {
-      setError(null);
-      if (result.summary) {
-        setSummary(result.summary);
-      }
-    }
-    setLoading(false);
-  }, []);
-
-  React.useEffect(() => {
-    const controller = new AbortController();
-    void requestDailyPlan(controller.signal).then((result) => {
-      if (result.aborted || controller.signal.aborted) return;
-      if (result.error) {
-        setError(result.error);
-      } else {
-        setError(null);
-        if (result.summary) {
-          setSummary(result.summary);
-        }
-      }
-      setLoading(false);
-    });
-
-    const handleRefresh = () => {
-      void reloadDailyPlan();
-    };
-    window.addEventListener("fluency:vocab-updated", handleRefresh);
-
-    return () => {
-      controller.abort();
-      window.removeEventListener("fluency:vocab-updated", handleRefresh);
-    };
-  }, [reloadDailyPlan]);
 
   const firstName = profile?.name?.split(" ")[0] ?? "there";
   const dailyGoalMinutes = profile?.dailyGoalMinutes ?? 20;
@@ -215,8 +133,8 @@ export default function TodayHomePage() {
             <Button
               variant="outline"
               size="sm"
+              disabled={planQuery.isFetching}
               onClick={() => {
-                setLoading(true);
                 void reloadDailyPlan();
               }}
             >

@@ -2,11 +2,16 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { QuickCaptureSheet } from "@/components/layout/quick-capture-sheet";
 import { TopBar } from "@/components/layout/top-bar";
 import { RagTutorDrawer } from "@/features/assistant/rag-tutor-drawer";
+import { HttpError } from "@/lib/query/fetch-json";
+import { queryKeys } from "@/lib/query/keys";
+import { QueryProvider, invalidateStudyData } from "@/lib/query/query-provider";
+import { useDailyPlanQuery, useProfileQuery } from "@/lib/query/study-queries";
 import type { DailyPlanSummary, UserProfileDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -41,101 +46,51 @@ export function useStudioSession(): StudioSessionState {
 export interface AppShellProps {
   children: React.ReactNode;
   initialDemoMode?: boolean;
+  /** Scopes the on-device query cache, so another account never sees this one's data. */
+  userId?: string;
 }
 
-export function AppShell({ children, initialDemoMode = false }: AppShellProps) {
+export function AppShell({ children, initialDemoMode = false, userId = "anonymous" }: AppShellProps) {
+  return (
+    <QueryProvider userId={userId}>
+      <StudioShell initialDemoMode={initialDemoMode}>{children}</StudioShell>
+    </QueryProvider>
+  );
+}
+
+function StudioShell({ children, initialDemoMode = false }: Omit<AppShellProps, "userId">) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [captureOpen, setCaptureOpen] = React.useState(false);
   const [tutorOpen, setTutorOpen] = React.useState(false);
-  const [profile, setProfile] = React.useState<UserProfileDto | null>(null);
-  const [dailySummary, setDailySummary] =
-    React.useState<DailyPlanSummary | null>(null);
-  const [isLoadingProfile, setIsLoadingProfile] = React.useState(true);
-  const [isLoadingPlan, setIsLoadingPlan] = React.useState(true);
-  const isLoadingSession = isLoadingProfile || isLoadingPlan;
+  const profileQuery = useProfileQuery();
+  const planQuery = useDailyPlanQuery();
+  const profile = profileQuery.data ?? null;
+  const dailySummary: DailyPlanSummary | null = planQuery.data ?? null;
+  const isLoadingProfile = profileQuery.isPending;
+  const isLoadingSession = profileQuery.isPending || planQuery.isPending;
 
-  const loadSession = React.useCallback(async (signal?: AbortSignal) => {
-    const profileTimeout = AbortSignal.timeout(15_000);
-    const planTimeout = AbortSignal.timeout(15_000);
-    const profileSignal = signal ? AbortSignal.any([signal, profileTimeout]) : profileTimeout;
-    const planSignal = signal ? AbortSignal.any([signal, planTimeout]) : planTimeout;
-
-    const loadProfile = fetch("/api/profile", { signal: profileSignal, cache: "no-store" })
-      .then(async (res) => {
-        if (res.status === 401 && !initialDemoMode && typeof window !== "undefined") {
-          setProfile(null);
-          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
-          router.refresh();
-          return;
-        }
-        if (!res.ok) return;
-        const raw = (await res.json().catch(() => null)) as
-          | UserProfileDto
-          | { profile?: UserProfileDto }
-          | null;
-        if (raw) {
-          const resolved = "profile" in raw && raw.profile ? raw.profile : (raw as UserProfileDto);
-          if ("userId" in resolved) {
-            setProfile(resolved);
-          }
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!signal?.aborted) {
-          setIsLoadingProfile(false);
-        }
-      });
-
-    const loadPlan = fetch("/api/daily-plan", { signal: planSignal, cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) return;
-        const raw = (await res.json().catch(() => null)) as
-          | DailyPlanSummary
-          | { summary?: DailyPlanSummary; isDemoMode?: boolean }
-          | null;
-        if (raw) {
-          const resolved =
-            "summary" in raw && raw.summary
-              ? raw.summary
-              : (raw as DailyPlanSummary);
-          if ("dueCardsCount" in resolved) {
-            setDailySummary(resolved);
-          }
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!signal?.aborted) {
-          setIsLoadingPlan(false);
-        }
-      });
-
-    await Promise.allSettled([loadProfile, loadPlan]);
-  }, [initialDemoMode, router]);
-
+  const profileError = profileQuery.error;
   React.useEffect(() => {
-    const controller = new AbortController();
-    void loadSession(controller.signal);
+    if (
+      profileError instanceof HttpError &&
+      profileError.status === 401 &&
+      !initialDemoMode
+    ) {
+      queryClient.clear();
+      router.replace(
+        `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+      );
+      router.refresh();
+    }
+  }, [profileError, initialDemoMode, queryClient, router]);
 
-    const onVocabUpdate = () => {
-      void loadSession();
-    };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === "fluency:auth-event") {
-        setProfile(null);
-        void loadSession();
-      }
-    };
-    window.addEventListener("fluency:vocab-updated", onVocabUpdate);
-    window.addEventListener("storage", onStorage);
-
-    return () => {
-      controller.abort();
-      window.removeEventListener("fluency:vocab-updated", onVocabUpdate);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, [loadSession]);
+  const loadSession = React.useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.profile() }),
+      invalidateStudyData(queryClient),
+    ]);
+  }, [queryClient]);
 
   const isDemoMode = profile?.isDemoMode ?? initialDemoMode;
   const overallCefr = dailySummary?.overallCefr ?? "B2";

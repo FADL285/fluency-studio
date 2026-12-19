@@ -88,6 +88,11 @@ function createAuthInstance() {
         }
       }),
     },
+    session: {
+      // Signed session snapshot in a cookie: skips the session-table lookup on most requests.
+      // Suspension stays immediate because getCurrentUser still checks users.accessStatus.
+      cookieCache: { enabled: true, maxAge: 5 * 60, strategy: "compact" },
+    },
     rateLimit: {
       enabled: true,
       customRules: {

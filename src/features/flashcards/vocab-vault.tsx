@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Flame, RefreshCw, Search, Tag } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
@@ -9,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { fetchJson } from "@/lib/query/fetch-json";
+import { queryKeys } from "@/lib/query/keys";
 import type { VocabItemDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -22,50 +25,43 @@ const SOURCE_FILTERS = [
 ] as const;
 
 export function VocabVault() {
-  const [items, setItems] = React.useState<VocabItemDto[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-
   const [query, setQuery] = React.useState("");
   const [cefr, setCefr] = React.useState<string>("All");
   const [source, setSource] = React.useState<string>("All");
-
-  const loadVocab = React.useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      if (query.trim()) params.set("q", query.trim());
-      if (cefr !== "All") params.set("cefr", cefr);
-      if (source !== "All") params.set("source", source);
-
-      const response = await fetch(`/api/vocab?${params.toString()}`);
-      if (!response.ok) {
-        throw new Error("Could not load vocabulary vault.");
-      }
-      const data = (await response.json()) as { items?: VocabItemDto[] };
-      setItems(data.items ?? []);
-    } catch {
-      setError("Could not load vocabulary items right now.");
-    } finally {
-      setLoading(false);
-    }
-  }, [cefr, query, source]);
+  const [debouncedQuery, setDebouncedQuery] = React.useState("");
 
   React.useEffect(() => {
-    const timer = setTimeout(() => {
-      void loadVocab();
-    }, 160);
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 160);
     return () => clearTimeout(timer);
-  }, [loadVocab]);
+  }, [query]);
 
-  React.useEffect(() => {
-    const handleUpdate = () => {
-      void loadVocab();
-    };
-    window.addEventListener("fluency:vocab-updated", handleUpdate);
-    return () => window.removeEventListener("fluency:vocab-updated", handleUpdate);
-  }, [loadVocab]);
+  const filters = React.useMemo(() => {
+    const next: Record<string, string> = {};
+    if (debouncedQuery) next.q = debouncedQuery;
+    if (cefr !== "All") next.cefr = cefr;
+    if (source !== "All") next.source = source;
+    return next;
+  }, [cefr, debouncedQuery, source]);
+
+  // Cached per filter set; saving or reviewing a word invalidates it app-wide.
+  const vocabQuery = useQuery({
+    queryKey: queryKeys.vocab(filters),
+    queryFn: async ({ signal }) => {
+      const data = await fetchJson<{ items?: VocabItemDto[] }>(
+        `/api/vocab?${new URLSearchParams(filters).toString()}`,
+        { signal, fallbackMessage: "Could not load vocabulary vault." },
+      );
+      return data.items ?? [];
+    },
+    placeholderData: keepPreviousData,
+  });
+  const items = vocabQuery.data ?? [];
+  const loading = vocabQuery.isPending;
+  const error =
+    vocabQuery.isError && !vocabQuery.data
+      ? "Could not load vocabulary items right now."
+      : null;
+  const loadVocab = () => vocabQuery.refetch();
 
   return (
     <div className="flex flex-col gap-5">

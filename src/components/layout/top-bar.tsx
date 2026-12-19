@@ -213,6 +213,8 @@ function AccountMenu({
       } catch {
         // Ignore storage quota or private-mode restrictions.
       }
+      // The storage event only reaches other tabs; tell this tab to drop its cached data too.
+      window.dispatchEvent(new Event("fluency:auth-event"));
       setOpen(false);
       router.replace("/login");
       router.refresh();
