@@ -12,6 +12,7 @@ import {
 import { courseCardKey, getScopedCardKeys } from "@/features/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
 import { previewReviewIntervals } from "@/lib/fsrs/scheduler";
+import { baseItemType, isVocabCardType } from "@/lib/fsrs/siblings";
 import type {
   FsrsCardDto,
   FsrsDueCardView,
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
   const inScope = (card: FsrsCardDto) =>
-    !scope || scope.keys.has(courseCardKey(card.itemType, card.itemId));
+    !scope || scope.keys.has(courseCardKey(baseItemType(card.itemType), card.itemId));
   const now = new Date();
   const nowMs = now.getTime();
 
@@ -116,7 +117,7 @@ export async function GET(request: Request) {
     const vocabIds = Array.from(
       new Set(
         targetCards
-          .filter((card) => card.itemType === "vocab")
+          .filter((card) => isVocabCardType(card.itemType))
           .map((card) => card.itemId),
       ),
     );
@@ -167,7 +168,9 @@ export async function GET(request: Request) {
       const previewIntervals = await previewReviewIntervals(card, now);
       return {
         card,
-        ...(card.itemType === "vocab" ? { vocab: vocabMap.get(card.itemId) } : {}),
+        ...(isVocabCardType(card.itemType)
+          ? { vocab: vocabMap.get(card.itemId) }
+          : {}),
         ...(card.itemType === "grammar"
           ? { grammar: grammarMap.get(card.itemId) }
           : {}),

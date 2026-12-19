@@ -9,6 +9,8 @@ import {
   schema,
 } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
+import { ensureSiblingCardsInMemory, shouldEnsureSiblings } from "@/lib/fsrs/siblings";
+import { siblingInsertStatements } from "@/lib/fsrs/siblings-db";
 import { reviewFsrsCard } from "@/lib/fsrs/scheduler";
 import type { FsrsCardDto } from "@/lib/types/domain";
 
@@ -80,6 +82,7 @@ export async function POST(request: Request) {
         reviewDate,
       );
       store.cards[cardIdx] = nextCard;
+      ensureSiblingCardsInMemory(store.cards, store.vocab, nextCard, reviewDate);
       store.syncedReviewKeys.add(idempotencyKey);
       store.reviewLogs.push({
         id: entry.id ?? crypto.randomUUID(),
@@ -191,6 +194,9 @@ export async function POST(request: Request) {
         reviewedAt: reviewDate,
         createdAt: now,
       }),
+      ...(shouldEnsureSiblings(nextCard)
+        ? siblingInsertStatements(db, nextCard, reviewDate)
+        : []),
     ]);
 
     updatedCardMap.set(nextCard.id, nextCard);

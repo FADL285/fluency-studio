@@ -1,7 +1,16 @@
 export type CefrLevel = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
 export type VocabType = "word" | "idiom" | "phrasal_verb" | "slang" | "correction";
 export type RegisterType = "formal" | "work_safe" | "casual_only";
-export type FsrsItemType = "vocab" | "grammar" | "correction";
+/**
+ * `vocab` is the recognition card (English -> meaning). `vocab_reverse` (meaning -> English)
+ * and `vocab_listen` (audio -> word) are recall cards for the same word, see `lib/fsrs/siblings`.
+ */
+export type FsrsItemType =
+  | "vocab"
+  | "vocab_reverse"
+  | "vocab_listen"
+  | "grammar"
+  | "correction";
 export type FsrsRatingKey = "again" | "hard" | "good" | "easy";
 export type AccentPreference = "US" | "UK";
 export type IeltsTrack = "general" | "academic";
