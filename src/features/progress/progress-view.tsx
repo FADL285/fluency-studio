@@ -145,7 +145,7 @@ function HistoryCard({ data }: { data: ProgressResponse }) {
       <CardContent className="flex flex-col gap-4 p-5">
         <SectionTitle hint={`${activeDays} of ${data.history.length} days`}>Last 12 weeks</SectionTitle>
         <ol
-          className="grid grid-flow-col grid-rows-7 gap-[3px]"
+          className="grid w-full max-w-xl grid-flow-col grid-rows-7 gap-[3px] self-center"
           style={{ gridTemplateColumns: `repeat(${Math.ceil(data.history.length / 7)}, minmax(0, 1fr))` }}
           aria-label="Study minutes per day for the last 12 weeks"
         >
@@ -169,7 +169,7 @@ function HistoryCard({ data }: { data: ProgressResponse }) {
             );
           })}
         </ol>
-        <div className="flex items-center justify-between gap-3 text-xs text-ink-muted">
+        <div className="flex w-full max-w-xl items-center justify-between gap-3 self-center text-xs text-ink-muted">
           <span>{dateLabel(data.history[0]?.day ?? data.todayKey)}</span>
           <span className="flex items-center gap-1" aria-hidden="true">
             Less

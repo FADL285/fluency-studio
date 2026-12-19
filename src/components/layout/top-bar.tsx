@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { signOut } from "@/lib/auth/client";
 import { removePersistedQueryCache } from "@/lib/query/persister";
-import { ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
+import { BarChart3, ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { CefrLevel } from "@/lib/types/domain";
@@ -267,6 +267,18 @@ function AccountMenu({
           <Badge variant="primary">{isDemoMode ? "Demo Mode" : isOwner ? "Owner" : "Member"}</Badge>
         </div>
         <div id={menuId} role="menu" aria-label="Account">
+          <Link
+            role="menuitem"
+            tabIndex={-1}
+            href="/progress"
+            className={itemClass}
+            onClick={() => {
+              trigger.current?.focus();
+              setOpen(false);
+            }}
+          >
+            <BarChart3 size={18} aria-hidden /> Progress &amp; reminder
+          </Link>
           <Link
             role="menuitem"
             tabIndex={-1}

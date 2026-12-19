@@ -51,6 +51,17 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
 
 export class PushPermissionError extends Error {}
 
+/** The browser's push service can hang (offline, blocked network); never leave the switch stuck. */
+const SUBSCRIBE_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), SUBSCRIBE_TIMEOUT_MS);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Asks for permission (must run from a tap) and returns a subscription for the server's key.
  * Reuses the existing one when it was made for the same key.
@@ -78,10 +89,10 @@ export async function subscribeThisDevice(publicKey: string): Promise<PushSubscr
       subscription = null;
     }
   }
-  subscription ??= await reg.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: key,
-  });
+  subscription ??= await withTimeout(
+    reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }),
+    "The browser's notification service didn't answer. Check your connection and try again.",
+  );
   return subscription.toJSON();
 }
 
