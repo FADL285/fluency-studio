@@ -15,7 +15,7 @@ import { getAuth } from "@/lib/auth/auth";
 const records: MemoryDB = {};
 const query = vi.fn();
 vi.mock("better-auth/adapters/drizzle", () => ({ drizzleAdapter: () => memoryAdapter(records) }));
-vi.mock("@neondatabase/serverless", () => ({ neon: () => ({ query }) }));
+vi.mock("@neondatabase/serverless", () => ({ neon: () => ({ query }), neonConfig: {} }));
 const requestHeaders = vi.fn();
 vi.mock("next/headers", () => ({ headers: () => requestHeaders() }));
 const origin = "https://studio.example";

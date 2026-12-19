@@ -342,7 +342,19 @@ async function handleMcpRequest(request: Request): Promise<Response> {
   }, { issuer: origin, resource: `${origin}/api/mcp`, requiredScopes: ["mcp:tools"] })(request);
 }
 
+function methodNotAllowed() {
+  return NextResponse.json(
+    {
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Method not allowed. Use POST for MCP requests." },
+      id: null,
+    },
+    { status: 405, headers: { Allow: "POST, DELETE" } },
+  );
+}
+
 async function serve(request: Request, userId: string) {
+  if (request.method === "GET") return methodNotAllowed();
   const server = createFluencyMcpServer(userId);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
@@ -357,6 +369,12 @@ export async function POST(request: Request) {
   return handleMcpRequest(request);
 }
 
+/**
+ * The server is stateless (no session ids), so it never pushes server-initiated messages.
+ * GET still goes through auth so unauthenticated clients get the OAuth discovery 401,
+ * but an authorized GET answers 405 instead of opening an SSE stream that would only
+ * hold the function open until the platform timeout.
+ */
 export async function GET(request: Request) {
   return handleMcpRequest(request);
 }
