@@ -836,3 +836,17 @@ export const lessonItems = pgTable(
     index("lesson_items_user_item_idx").on(t.userId, t.itemType, t.itemId),
   ],
 );
+
+// ============================================================================
+// 29: Review pacing (daily new-card limit and session size)
+// ============================================================================
+
+/** One row per learner; missing rows (or a missing table) mean the defaults apply. */
+export const reviewSettings = pgTable("review_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  newCardsPerDay: integer("new_cards_per_day").notNull().default(15),
+  sessionSize: integer("session_size").notNull().default(20),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});

@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DailyPlanResponse } from "@/lib/daily-plan/summary";
 import type { UserProfileDto } from "@/lib/types/domain";
+import { rememberDeviceTimeZone } from "@/lib/fsrs/daily-limit";
 import { errorMessage, fetchJson } from "./fetch-json";
 import { queryKeys } from "./keys";
 
@@ -18,6 +19,8 @@ export interface MeResponse {
 const PLAN_FALLBACK = "Could not load today's study plan.";
 
 export async function fetchMe(signal?: AbortSignal): Promise<MeResponse> {
+  // Today's due count depends on when the learner's day starts.
+  rememberDeviceTimeZone();
   const raw = await fetchJson<Partial<MeResponse> | null>("/api/me", {
     signal,
     fallbackMessage: PLAN_FALLBACK,
