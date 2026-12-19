@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { neon, neonConfig } from "@neondatabase/serverless";
 import { drizzle, type NeonHttpDatabase } from "drizzle-orm/neon-http";
 import type {
   CefrLevel,
@@ -6,6 +6,7 @@ import type {
   GrammarNoteDto,
   VocabItemDto,
 } from "@/lib/types/domain";
+import { createNeonRetryFetch } from "./neon-retry";
 import * as schema from "./schema";
 
 export type AppDatabase = NeonHttpDatabase<typeof schema>;
@@ -37,6 +38,8 @@ export function getDb(): AppDatabase {
     return globalForDb.__fluencyStudioDb;
   }
 
+  // Global-only setting: every Neon HTTP query (Drizzle and Better Auth) retries cold starts.
+  neonConfig.fetchFunction ??= createNeonRetryFetch();
   const client = neon(url);
   const db = drizzle({ client, schema });
   globalForDb.__fluencyStudioDb = db;

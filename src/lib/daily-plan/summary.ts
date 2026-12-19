@@ -10,6 +10,7 @@ import {
 } from "@/lib/db";
 import { getCourseHomeForUser } from "@/features/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
+import { getStudyActivity } from "@/lib/daily-plan/activity";
 import {
   getBenchmarksForUser,
   getWeaknessInsightsForUser,
@@ -75,7 +76,7 @@ export async function buildDailyPlan(
   }
 
   const db = getDb();
-  const [dueRows, totalRows, profileRows] = await Promise.all([
+  const [dueRows, totalRows, profileRows, activity] = await Promise.all([
     db
       .select({ state: schema.fsrsCards.state, due: count() })
       .from(schema.fsrsCards)
@@ -95,6 +96,11 @@ export async function buildDailyPlan(
       .from(schema.userProfile)
       .where(eq(schema.userProfile.userId, user.id))
       .limit(1),
+    // Streak and minutes are extras: if they fail, Today still loads with zeros.
+    getStudyActivity(db, user.id, now).catch((error: unknown) => {
+      console.error("[daily-plan] study activity unavailable", error);
+      return { streakCount: 0, weeklyMinutes: 0 };
+    }),
   ]);
 
   const profileRow = profileRows[0];
@@ -120,8 +126,8 @@ export async function buildDailyPlan(
     totalCardsCount: Number(totalRows[0]?.total ?? 0),
     hasBandEvidence: weaknessData.hasBandEvidence,
     courseHome,
-    streakCount: profileRow?.streakCount ?? 0,
-    weeklyMinutes: profileRow?.weeklyMinutes ?? 0,
+    streakCount: activity.streakCount,
+    weeklyMinutes: activity.weeklyMinutes,
     overallCefr: computeOverallCefr(cefrBySkill),
     estimatedIeltsBand: weaknessData.bandEstimator.overallBand,
     weaknessFocusAr:
