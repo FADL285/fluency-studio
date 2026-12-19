@@ -106,14 +106,20 @@ function StudioShell({
   }, [fetchedUserId, userId, queryClient]);
 
   // Tell other tabs which account this browser is signed in as now (see QueryProvider).
+  // Only once the server has confirmed it for this tab's cookie: a late-mounting shell
+  // rendered for an earlier account must never announce that account again.
+  const confirmedUserId =
+    fetchedUserId && fetchedUserId === userId && !meQuery.isPlaceholderData && meQuery.isFetchedAfterMount
+      ? fetchedUserId
+      : null;
   React.useEffect(() => {
-    if (userId === "anonymous") return;
+    if (!confirmedUserId) return;
     try {
-      localStorage.setItem(ACTIVE_USER_KEY, userId);
+      localStorage.setItem(ACTIVE_USER_KEY, confirmedUserId);
     } catch {
       // Storage blocked: the shell's profile check still catches an account change.
     }
-  }, [userId]);
+  }, [confirmedUserId]);
 
   const loadSession = React.useCallback(async () => {
     await invalidateStudyData(queryClient);

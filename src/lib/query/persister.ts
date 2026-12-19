@@ -79,16 +79,25 @@ export function stopQueryPersisting(): void {
 export async function removePersistedQueryCache(options?: { buster?: string }): Promise<boolean> {
   stopQueryPersisting();
   if (typeof window === "undefined" || typeof window.indexedDB === "undefined") return true;
+  const buster = options?.buster;
   try {
     const db = await getDb();
-    if (options?.buster !== undefined) {
-      const saved = (await db?.get(STORE, QUERY_CACHE_KEY)) as string | undefined;
-      if (!saved || snapshotBuster(saved) !== options.buster) return true;
+    if (!db) return true;
+    if (buster === undefined) {
+      await db.delete(STORE, QUERY_CACHE_KEY);
+      return true;
     }
-    await db?.delete(STORE, QUERY_CACHE_KEY);
+    // Read, compare and delete in one transaction, so a snapshot another tab writes in
+    // between is never deleted on the strength of an older label.
+    const tx = db.transaction(STORE, "readwrite");
+    const saved = (await tx.store.get(QUERY_CACHE_KEY)) as string | undefined;
+    if (saved && snapshotBuster(saved) === buster) await tx.store.delete(QUERY_CACHE_KEY);
+    await tx.done;
     return true;
   } catch {
-    return deleteWholeCacheDb();
+    // Only a full sign-out may fall back to deleting everything; a scoped cleanup must
+    // not take another account's snapshot with it.
+    return buster === undefined ? deleteWholeCacheDb() : false;
   }
 }
 

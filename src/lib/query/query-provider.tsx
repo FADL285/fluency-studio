@@ -95,10 +95,12 @@ export function QueryProvider({
       if (!isUnauthorized(event.action.error)) return;
       handled = true;
       client.clear();
-      void removePersistedQueryCache();
+      // A 401 only proves this tab's session ended: remove this user's snapshot, not one
+      // another account may have saved since.
+      void removePersistedQueryCache({ buster: cacheBuster(userId) });
       onUnauthorizedRef.current();
     });
-  }, [client]);
+  }, [client, userId]);
 
   React.useEffect(() => {
     // Existing app events already announce every study-data write; map them to invalidations.
