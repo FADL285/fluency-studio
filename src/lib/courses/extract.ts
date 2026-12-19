@@ -220,14 +220,45 @@ export function stripHiddenBlocks(html: string): string {
   return parts.join("");
 }
 
-export function htmlToText(html: string): string {
-  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  const title = titleMatch ? decodeHtmlEntities(titleMatch[1]).trim() : "";
+/** The page's <title> text, found with forward-only searches. */
+function pageTitle(html: string): string {
+  const lower = html.toLowerCase();
+  const open = lower.indexOf("<title");
+  if (open === -1) return "";
+  const tagEnd = lower.indexOf(">", open);
+  if (tagEnd === -1) return "";
+  const close = lower.indexOf("</title", tagEnd + 1);
+  if (close === -1) return "";
+  return decodeHtmlEntities(html.slice(tagEnd + 1, close)).trim();
+}
 
-  const body = stripHiddenBlocks(html)
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|h[1-6]|tr|section|article|blockquote|td|th)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ");
+/**
+ * Replaces every remaining tag with a space in one pass. Once a "<" has no
+ * ">" after it, no later "<" can either, so the rest is kept as text.
+ */
+function stripTags(html: string): string {
+  const parts: string[] = [];
+  let cursor = 0;
+  for (;;) {
+    const open = html.indexOf("<", cursor);
+    if (open === -1) break;
+    const close = html.indexOf(">", open + 1);
+    if (close === -1) break;
+    parts.push(html.slice(cursor, open), " ");
+    cursor = close + 1;
+  }
+  parts.push(html.slice(cursor));
+  return parts.join("");
+}
+
+export function htmlToText(html: string): string {
+  const title = pageTitle(html);
+
+  const body = stripTags(
+    stripHiddenBlocks(html)
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|h[1-6]|tr|section|article|blockquote|td|th)>/gi, "\n"),
+  );
   let text = collapseLines(decodeHtmlEntities(body));
 
   // Very little visible text means the deck is drawn by script: read its data.
