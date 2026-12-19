@@ -53,3 +53,85 @@ self.addEventListener("fetch", (event) => {
     }),
   );
 });
+
+// ---------------------------------------------------------------------------
+// Daily review reminder (Web Push)
+// ---------------------------------------------------------------------------
+
+/** Only paths inside this app may be opened from a notification. */
+function safeAppPath(value) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
+    return "/";
+  }
+  return value;
+}
+
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { body: event.data ? event.data.text() : "" };
+  }
+  const title = typeof payload.title === "string" && payload.title ? payload.title : "Time to review";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: typeof payload.body === "string" ? payload.body : "",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/badge-96.png",
+      tag: typeof payload.tag === "string" ? payload.tag : "daily-review",
+      data: { url: safeAppPath(payload.url) },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(safeAppPath(event.notification.data?.url), self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
+      const client = clients.find((c) => new URL(c.url).origin === self.location.origin);
+      if (client) {
+        await client.focus();
+        if ("navigate" in client) {
+          return client.navigate(target).catch(() => undefined);
+        }
+        return undefined;
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
+});
+
+// The browser rotated the subscription: save the new one so reminders keep arriving.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const settings = await fetch("/api/reminders", { credentials: "same-origin" }).then((r) =>
+        r.ok ? r.json() : null,
+      );
+      if (!settings?.publicKey) return;
+      const padding = "=".repeat((4 - (settings.publicKey.length % 4)) % 4);
+      const raw = atob((settings.publicKey + padding).replace(/-/g, "+").replace(/_/g, "/"));
+      const key = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+      const subscription = await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: key,
+      });
+      await fetch("/api/reminders", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subscription: subscription.toJSON() }),
+      });
+      if (event.oldSubscription?.endpoint) {
+        await fetch("/api/reminders", {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: event.oldSubscription.endpoint }),
+        });
+      }
+    })().catch(() => undefined),
+  );
+});
