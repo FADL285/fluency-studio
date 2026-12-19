@@ -9,11 +9,22 @@ import {
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { HttpError } from "./fetch-json";
 import { PERSISTED_QUERY_ROOTS, STUDY_DATA_ROOTS, queryKeys } from "./keys";
-import { createQueryPersister, removePersistedQueryCache } from "./persister";
+import {
+  createQueryPersister,
+  removePersistedQueryCache,
+  stopQueryPersisting,
+} from "./persister";
 
 /** Bump when a persisted response shape changes, so old device caches are dropped. */
 const CACHE_VERSION = "2";
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Set by each signed-in app tab, so other tabs learn when this browser changes account. */
+export const ACTIVE_USER_KEY = "fluency:active-user";
+
+/** Label of a user's on-device snapshot: restore ignores a snapshot with another label. */
+export function cacheBuster(userId: string): string {
+  return `${CACHE_VERSION}:${userId}`;
+}
 
 export function makeQueryClient(): QueryClient {
   return new QueryClient({
@@ -94,14 +105,23 @@ export function QueryProvider({
     const onStudyUpdate = () => void invalidateStudyData(client);
     const onSpeakingUpdate = () => void client.invalidateQueries({ queryKey: queryKeys.me() });
     const onAuthChange = () => {
+      // Signed out in this browser: drop this tab's data at once, without waiting on the
+      // network, then leave the app. resetQueries also clears what mounted screens show.
       void removePersistedQueryCache();
-      // Unmounted data goes now. Mounted screens refetch: a 401 sends the shell to login,
-      // and a different account makes the shell drop everything and reload.
-      client.removeQueries({ type: "inactive" });
-      void client.refetchQueries({ type: "active" });
+      void client.resetQueries();
+      client.clear();
+      onUnauthorizedRef.current?.();
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key === "fluency:auth-event") onAuthChange();
+      // Another account opened the app in this browser: its cookie now answers this tab's
+      // requests too. Stop saving at once (so its data is never filed under this user) and
+      // reload as the current session. The new account's snapshot is left alone.
+      if (event.key === ACTIVE_USER_KEY && event.newValue && event.newValue !== userId) {
+        stopQueryPersisting();
+        client.clear();
+        window.location.reload();
+      }
     };
     window.addEventListener("fluency:vocab-updated", onStudyUpdate);
     window.addEventListener("fluency:speaking-updated", onSpeakingUpdate);
@@ -113,7 +133,7 @@ export function QueryProvider({
       window.removeEventListener("fluency:auth-event", onAuthChange);
       window.removeEventListener("storage", onStorage);
     };
-  }, [client]);
+  }, [client, userId]);
 
   return (
     <PersistQueryClientProvider
@@ -122,7 +142,7 @@ export function QueryProvider({
         persister,
         maxAge: DAY_MS,
         // A different user (or cache version) on this device never sees the previous cache.
-        buster: `${CACHE_VERSION}:${userId}`,
+        buster: cacheBuster(userId),
         dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
       }}
     >

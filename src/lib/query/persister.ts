@@ -64,20 +64,40 @@ export function createQueryPersister() {
   });
 }
 
+/** Stops every persister created so far in this tab from writing again. */
+export function stopQueryPersisting(): void {
+  generation += 1;
+}
+
 /**
  * Removes the persisted query cache (sign-out, 401) and stops every existing persister from
- * writing again. If the entry cannot be deleted, the whole cache database is deleted instead.
+ * writing again. With `buster`, only a snapshot saved under that label is removed, so a tab
+ * that finds out late about an account change never erases the new account's snapshot.
+ * If the entry cannot be deleted, the whole cache database is deleted instead.
  * Resolves false only if both fail.
  */
-export async function removePersistedQueryCache(): Promise<boolean> {
-  generation += 1;
+export async function removePersistedQueryCache(options?: { buster?: string }): Promise<boolean> {
+  stopQueryPersisting();
   if (typeof window === "undefined" || typeof window.indexedDB === "undefined") return true;
   try {
     const db = await getDb();
+    if (options?.buster !== undefined) {
+      const saved = (await db?.get(STORE, QUERY_CACHE_KEY)) as string | undefined;
+      if (!saved || snapshotBuster(saved) !== options.buster) return true;
+    }
     await db?.delete(STORE, QUERY_CACHE_KEY);
     return true;
   } catch {
     return deleteWholeCacheDb();
+  }
+}
+
+function snapshotBuster(saved: string): string | null {
+  try {
+    const parsed = JSON.parse(saved) as { buster?: unknown };
+    return typeof parsed.buster === "string" ? parsed.buster : null;
+  } catch {
+    return null;
   }
 }
 

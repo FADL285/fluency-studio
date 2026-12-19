@@ -8,7 +8,12 @@ import { BottomNav } from "@/components/layout/bottom-nav";
 import { QuickCaptureSheet } from "@/components/layout/quick-capture-sheet";
 import { TopBar } from "@/components/layout/top-bar";
 import { RagTutorDrawer } from "@/features/assistant/rag-tutor-drawer";
-import { QueryProvider, invalidateStudyData } from "@/lib/query/query-provider";
+import {
+  ACTIVE_USER_KEY,
+  QueryProvider,
+  cacheBuster,
+  invalidateStudyData,
+} from "@/lib/query/query-provider";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { useMeQuery } from "@/lib/query/study-queries";
 import type { DailyPlanSummary, UserProfileDto } from "@/lib/types/domain";
@@ -92,9 +97,23 @@ function StudioShell({
   React.useEffect(() => {
     if (fetchedUserId && fetchedUserId !== userId && userId !== "anonymous") {
       queryClient.clear();
-      void removePersistedQueryCache().finally(() => window.location.reload());
+      // Remove only this user's snapshot (it may hold the other account's answers); the
+      // other account's own snapshot, if it saved one already, stays.
+      void removePersistedQueryCache({ buster: cacheBuster(userId) }).finally(() =>
+        window.location.reload(),
+      );
     }
   }, [fetchedUserId, userId, queryClient]);
+
+  // Tell other tabs which account this browser is signed in as now (see QueryProvider).
+  React.useEffect(() => {
+    if (userId === "anonymous") return;
+    try {
+      localStorage.setItem(ACTIVE_USER_KEY, userId);
+    } catch {
+      // Storage blocked: the shell's profile check still catches an account change.
+    }
+  }, [userId]);
 
   const loadSession = React.useCallback(async () => {
     await invalidateStudyData(queryClient);
