@@ -58,12 +58,19 @@ self.addEventListener("fetch", (event) => {
 // Daily review reminder (Web Push)
 // ---------------------------------------------------------------------------
 
-/** Only paths inside this app may be opened from a notification. */
+/**
+ * Only pages of this app may be opened from a notification. The URL is resolved the way the
+ * browser would (so "/\\evil.test" or "//evil.test" cannot escape) and kept only if same-origin.
+ */
 function safeAppPath(value) {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
+  if (typeof value !== "string" || !value.startsWith("/")) return "/";
+  try {
+    const url = new URL(value, self.location.origin);
+    if (url.origin !== self.location.origin) return "/";
+    return url.pathname + url.search + url.hash;
+  } catch {
     return "/";
   }
-  return value;
 }
 
 self.addEventListener("push", (event) => {

@@ -79,11 +79,8 @@ export async function saveReminderSettings(
   const now = new Date();
   const set: Partial<typeof schema.studyReminders.$inferInsert> = { updatedAt: now };
   if (update.enabled !== undefined) set.enabled = update.enabled;
-  if (update.hour !== undefined) {
-    set.reminderHour = update.hour;
-    // A new time today should still fire today if it has not passed yet.
-    set.lastSentDay = null;
-  }
+  // lastSentDay is kept: moving the hour never sends a second reminder on the same day.
+  if (update.hour !== undefined) set.reminderHour = update.hour;
   await getDb()
     .insert(schema.studyReminders)
     .values({

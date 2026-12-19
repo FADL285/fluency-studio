@@ -155,3 +155,14 @@ describe("daily reminder on Postgres", () => {
     await db.update(schema.users).set({ accessStatus: "active" });
   });
 });
+
+describe("changing the reminder hour", () => {
+  it("never sends a second reminder on the same day", async () => {
+    const store = await import("@/lib/reminders/store");
+    await store.saveReminderSettings(USER, { enabled: true, hour: 8 });
+    const morning = new Date("2026-12-22T07:05:00Z"); // 09:05 Cairo
+    expect(await store.claimDueReminders(morning, 9)).toEqual([USER]);
+    await store.saveReminderSettings(USER, { hour: 10 });
+    expect(await store.claimDueReminders(new Date("2026-12-22T08:05:00Z"), 10)).toEqual([]);
+  });
+});
