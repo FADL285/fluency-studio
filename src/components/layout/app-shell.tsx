@@ -15,6 +15,7 @@ import {
   invalidateStudyData,
 } from "@/lib/query/query-provider";
 import { removePersistedQueryCache } from "@/lib/query/persister";
+import { confirmedAccount } from "@/lib/query/account";
 import { useMeQuery } from "@/lib/query/study-queries";
 import type { DailyPlanSummary, UserProfileDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
@@ -108,10 +109,13 @@ function StudioShell({
   // Tell other tabs which account this browser is signed in as now (see QueryProvider).
   // Only once the server has confirmed it for this tab's cookie: a late-mounting shell
   // rendered for an earlier account must never announce that account again.
-  const confirmedUserId =
-    fetchedUserId && fetchedUserId === userId && !meQuery.isPlaceholderData && meQuery.isFetchedAfterMount
-      ? fetchedUserId
-      : null;
+  const confirmedUserId = confirmedAccount({
+    shellUserId: userId,
+    fetchedUserId,
+    isSuccess: meQuery.isSuccess,
+    isFetchedAfterMount: meQuery.isFetchedAfterMount,
+    isPlaceholderData: meQuery.isPlaceholderData,
+  });
   React.useEffect(() => {
     if (!confirmedUserId) return;
     try {

@@ -1,6 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { errorMessage, fetchJson, HttpError } from "@/lib/query/fetch-json";
+import { confirmedAccount } from "@/lib/query/account";
 import { queryKeys } from "@/lib/query/keys";
 import {
   invalidateStudyData,
@@ -226,4 +227,15 @@ it("fails a first load with no cache instead of pausing while offline", async ()
   } finally {
     onlineManager.setOnline(true);
   }
+});
+
+it("announces an account only after a successful /api/me answer in this tab", () => {
+  const base = { shellUserId: "a", fetchedUserId: "a", isSuccess: true, isFetchedAfterMount: true, isPlaceholderData: false };
+  expect(confirmedAccount(base)).toBe("a");
+  // Cached A profile kept after this tab's request failed: not proof A is signed in.
+  expect(confirmedAccount({ ...base, isSuccess: false })).toBeNull();
+  // Restored from the device, no answer yet in this tab.
+  expect(confirmedAccount({ ...base, isFetchedAfterMount: false })).toBeNull();
+  // Server answered for another account.
+  expect(confirmedAccount({ ...base, fetchedUserId: "b" })).toBeNull();
 });
