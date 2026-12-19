@@ -1,4 +1,6 @@
 import { and, count, eq, lte } from "drizzle-orm";
+import { countDueWithLimit, NEW_CARD_STATE } from "@/lib/fsrs/daily-limit";
+import { getDailyPacing } from "@/lib/fsrs/review-settings";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import {
   computeOverallCefr,
@@ -21,27 +23,39 @@ export interface DailyPlanResponse extends DailyPlanSummary {
 }
 
 /**
- * Live FSRS due card count, streak, weekly minutes, overall CEFR, estimated IELTS band,
+ * Live FSRS due card count (with the daily new-card limit applied), streak, weekly minutes, overall CEFR, estimated IELTS band,
  * Egyptian Arabic weakness focus, ranked Weakness-First Coaching Insights, 30-day EF SET due flag,
  * and the learner's course home.
  */
-export async function buildDailyPlan(user: AuthenticatedUser): Promise<DailyPlanResponse> {
+export async function buildDailyPlan(
+  user: AuthenticatedUser,
+  timeZone = "UTC",
+): Promise<DailyPlanResponse> {
   const now = new Date();
-  const [{ dueInfo }, weaknessData, courseHome] = await Promise.all([
+  const [{ dueInfo }, weaknessData, courseHome, pacing] = await Promise.all([
     getBenchmarksForUser(user.id),
     getWeaknessInsightsForUser(user.id),
     // Course tables may not exist yet (before `pnpm db:push`); Today still loads.
     getCourseHomeForUser(user.id).catch(() => null),
+    getDailyPacing(user.id, timeZone, now),
   ]);
 
   if (!isDatabaseConfigured()) {
     const store = getDemoStore();
-    const dueCardsCount = store.cards.filter(
+    const dueCards = store.cards.filter(
       (card) => new Date(card.due).getTime() <= now.getTime(),
-    ).length;
+    );
+    const dueNew = dueCards.filter((card) => card.state === NEW_CARD_STATE).length;
+    const limited = countDueWithLimit({
+      dueReviews: dueCards.length - dueNew,
+      dueNew,
+      newLeft: pacing.newLeft,
+    });
 
     const summary: DailyPlanSummary = {
-      dueCardsCount,
+      dueCardsCount: limited.due,
+      newCardsWaiting: limited.newHeldBack,
+      newCardsPerDay: pacing.settings.newCardsPerDay,
       totalCardsCount: store.cards.length,
       hasBandEvidence: weaknessData.hasBandEvidence,
       courseHome,
@@ -63,14 +77,15 @@ export async function buildDailyPlan(user: AuthenticatedUser): Promise<DailyPlan
   const db = getDb();
   const [dueRows, totalRows, profileRows] = await Promise.all([
     db
-      .select({ due: count() })
+      .select({ state: schema.fsrsCards.state, due: count() })
       .from(schema.fsrsCards)
       .where(
         and(
           eq(schema.fsrsCards.userId, user.id),
           lte(schema.fsrsCards.due, now),
         ),
-      ),
+      )
+      .groupBy(schema.fsrsCards.state),
     db
       .select({ total: count() })
       .from(schema.fsrsCards)
@@ -90,8 +105,18 @@ export async function buildDailyPlan(user: AuthenticatedUser): Promise<DailyPlan
     speaking: "B1",
   };
 
+  let dueNew = 0;
+  let dueReviews = 0;
+  for (const row of dueRows) {
+    if (row.state === NEW_CARD_STATE) dueNew += Number(row.due);
+    else dueReviews += Number(row.due);
+  }
+  const limited = countDueWithLimit({ dueReviews, dueNew, newLeft: pacing.newLeft });
+
   const summary: DailyPlanSummary = {
-    dueCardsCount: Number(dueRows[0]?.due ?? 0),
+    dueCardsCount: limited.due,
+    newCardsWaiting: limited.newHeldBack,
+    newCardsPerDay: pacing.settings.newCardsPerDay,
     totalCardsCount: Number(totalRows[0]?.total ?? 0),
     hasBandEvidence: weaknessData.hasBandEvidence,
     courseHome,

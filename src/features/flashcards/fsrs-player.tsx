@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import {
   CheckCircle2,
   CloudOff,
+  Coffee,
   Flame,
   Layers,
   Plus,
@@ -31,6 +33,10 @@ import {
   syncPendingReviews,
 } from "@/lib/fsrs/offline-db";
 import { containsArabic } from "@/lib/courses/parse";
+import {
+  DEFAULT_REVIEW_SETTINGS,
+  rememberDeviceTimeZone,
+} from "@/lib/fsrs/daily-limit";
 import type { FsrsDueCardView, FsrsRatingKey } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -83,6 +89,26 @@ export interface FsrsPlayerProps {
   onScopeLabel?: (label: string) => void;
 }
 
+interface CardsPacing {
+  newHeldBack: number;
+  newCardsPerDay: number | null;
+  sessionSize: number;
+}
+
+/** Tells the learner that more new words are scheduled for the next days, and where to change it. */
+function NewCardsWaitingNote({ waiting, perDay }: { waiting: number; perDay: number | null }) {
+  return (
+    <p className="rounded-xl border border-border bg-surface/70 px-3 py-2 text-sm text-ink-muted">
+      <span className="font-semibold text-ink">{waiting}</span>{" "}
+      new {waiting === 1 ? "word is" : "words are"} waiting for the next days
+      {perDay ? ` (${perDay} a day)` : ""}.{" "}
+      <Link href="/settings#review-pace" className="font-semibold text-primary underline-offset-2 hover:underline">
+        Change
+      </Link>
+    </p>
+  );
+}
+
 function buildCardsQuery(includeAll: boolean, scope?: FsrsReviewScope): string {
   const params = new URLSearchParams();
   if (includeAll) params.set("includeAll", "true");
@@ -98,7 +124,6 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
   const userScopeId = profile?.userId ?? "demo-learner-local";
 
   const [queue, setQueue] = React.useState<FsrsDueCardView[]>([]);
-  const [totalInitial, setTotalInitial] = React.useState(0);
   const [completedCount, setCompletedCount] = React.useState(0);
   const [flipped, setFlipped] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
@@ -113,9 +138,18 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
   const [syncing, setSyncing] = React.useState(false);
 
   const cardShownAtRef = React.useRef<number>(0);
+  const sessionSizeRef = React.useRef<number>(DEFAULT_REVIEW_SETTINGS.sessionSize);
   // Only the latest card load may update the queue (an older due-only load can finish last).
   const loadSeqRef = React.useRef(0);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  // Short sessions: the due queue is worked through in chunks of `sessionSize` cards,
+  // with a break screen between chunks so a long queue never feels endless.
+  const [sessionSize, setSessionSize] = React.useState(DEFAULT_REVIEW_SETTINGS.sessionSize);
+  const [chunkTotal, setChunkTotal] = React.useState(0);
+  const [chunkDone, setChunkDone] = React.useState(0);
+  // Due new cards the daily limit held back for the next days.
+  const [newHeldBack, setNewHeldBack] = React.useState(0);
+  const [newCardsPerDay, setNewCardsPerDay] = React.useState<number | null>(null);
   const scopeLessonId = scope?.lessonId;
   const scopeCourseId = scope?.courseId;
   const isScoped = Boolean(scopeLessonId || scopeCourseId);
@@ -123,6 +157,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
   const fetchCardsSnapshot = React.useCallback(
     async (includeAll = false) => {
       try {
+        rememberDeviceTimeZone();
         const res = await fetch(
           `/api/fsrs/cards${buildCardsQuery(includeAll, {
             lessonId: scopeLessonId,
@@ -135,6 +170,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             offline: false,
             totalCards: null,
             error: "Sign in to load your review cards.",
+            pacing: null,
           };
         }
         if (isScoped && res.status === 404) {
@@ -143,6 +179,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             offline: false,
             totalCards: null,
             error: "This lesson or course doesn't exist anymore.",
+            pacing: null,
           };
         }
         if (!res.ok) {
@@ -152,6 +189,9 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
           dueCards?: FsrsDueCardView[];
           totalCards?: number;
           scopeLabel?: string;
+          newHeldBack?: number;
+          newCardsPerDay?: number;
+          sessionSize?: number;
         };
         if (data.scopeLabel) onScopeLabel?.(data.scopeLabel);
         const cards = data.dueCards ?? [];
@@ -161,7 +201,12 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
         if (!includeAll && !isScoped) {
           await cacheDueCards(cards, userScopeId);
         }
-        return { cards, offline: false, totalCards, error: null };
+        const pacing: CardsPacing = {
+          newHeldBack: data.newHeldBack ?? 0,
+          newCardsPerDay: data.newCardsPerDay ?? null,
+          sessionSize: data.sessionSize ?? DEFAULT_REVIEW_SETTINGS.sessionSize,
+        };
+        return { cards, offline: false, totalCards, error: null, pacing };
       } catch {
         if (isScoped) {
           return {
@@ -169,10 +214,11 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             offline: false,
             totalCards: null,
             error: "Couldn't load these cards. Check your connection and try again.",
+            pacing: null,
           };
         }
         const cached = await getCachedDueCards(userScopeId);
-        return { cards: cached, offline: true, totalCards: null, error: null };
+        return { cards: cached, offline: true, totalCards: null, error: null, pacing: null };
       }
     },
     [isScoped, onScopeLabel, scopeCourseId, scopeLessonId, userScopeId],
@@ -184,11 +230,21 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
       offline: boolean,
       totalCards: number | null = null,
       error: string | null = null,
+      pacing: CardsPacing | null = null,
     ) => {
       setLoadError(error);
+      // Offline copies carry no pacing; keep what the last online load said.
+      const size = pacing?.sessionSize ?? sessionSizeRef.current;
+      if (pacing) {
+        sessionSizeRef.current = pacing.sessionSize;
+        setSessionSize(pacing.sessionSize);
+        setNewHeldBack(pacing.newHeldBack);
+        setNewCardsPerDay(pacing.newCardsPerDay);
+      }
+      setChunkTotal(Math.min(size, cards.length));
+      setChunkDone(0);
       setDeckSize(totalCards);
       setQueue(cards);
-      setTotalInitial(cards.length);
       setCompletedCount(0);
       setFlipped(false);
       setUsingOfflineCache(offline);
@@ -203,9 +259,9 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
       const seq = ++loadSeqRef.current;
       setLoading(true);
       setPracticeAllMode(includeAll);
-      const { cards, offline, totalCards, error } = await fetchCardsSnapshot(includeAll);
+      const { cards, offline, totalCards, error, pacing } = await fetchCardsSnapshot(includeAll);
       if (seq !== loadSeqRef.current) return;
-      applyCardsSnapshot(cards, offline, totalCards, error);
+      applyCardsSnapshot(cards, offline, totalCards, error, pacing);
     },
     [applyCardsSnapshot, fetchCardsSnapshot],
   );
@@ -266,9 +322,9 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
     let active = true;
 
     const seq = ++loadSeqRef.current;
-    void fetchCardsSnapshot(false).then(({ cards, offline, totalCards, error }) => {
+    void fetchCardsSnapshot(false).then(({ cards, offline, totalCards, error, pacing }) => {
       if (!active || seq !== loadSeqRef.current) return;
-      applyCardsSnapshot(cards, offline, totalCards, error);
+      applyCardsSnapshot(cards, offline, totalCards, error, pacing);
     });
     void getPendingOfflineReviews(userScopeId).then((pending) => {
       if (!active) return;
@@ -309,7 +365,16 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
     };
   }, [handleSyncPending, loadCards]);
 
-  const current = queue[0] ?? null;
+  // Between chunks the learner gets a break screen instead of the next card.
+  const onBreak = queue.length > 0 && chunkTotal > 0 && chunkDone >= chunkTotal;
+  const current = onBreak ? null : (queue[0] ?? null);
+
+  const startNextChunk = React.useCallback(() => {
+    setChunkTotal(Math.min(sessionSize, queue.length));
+    setChunkDone(0);
+    setFlipped(false);
+    cardShownAtRef.current = Date.now();
+  }, [queue.length, sessionSize]);
 
   const handleRate = React.useCallback(
     async (rating: FsrsRatingKey) => {
@@ -367,6 +432,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
       const remaining = queue.slice(1);
       setQueue(remaining);
       setCompletedCount((prev) => prev + 1);
+      setChunkDone((prev) => prev + 1);
       setFlipped(false);
       cardShownAtRef.current = Date.now();
       // The review is already recorded; a browser storage failure must not block the next card.
@@ -504,17 +570,19 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
       </div>
       ) : null}
 
-      {totalInitial > 0 ? (
+      {chunkTotal > 0 && !onBreak && current ? (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
             <span>
-              Session Progress · {completedCount} / {totalInitial} reviewed
+              {chunkDone} / {chunkTotal} in this session
             </span>
-            <span className="font-mono">{queue.length} left</span>
+            {queue.length > chunkTotal - chunkDone ? (
+              <span>{queue.length - (chunkTotal - chunkDone)} more after</span>
+            ) : null}
           </div>
           <Progress
-            value={completedCount}
-            max={totalInitial}
+            value={chunkDone}
+            max={chunkTotal}
             label="Review session progress"
           />
         </div>
@@ -527,6 +595,34 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             <div className="h-12 w-64 rounded-xl bg-surface-muted motion-safe:animate-pulse" />
             <div className="h-24 w-full rounded-xl bg-surface-muted motion-safe:animate-pulse" />
           </div>
+        </Card>
+      ) : onBreak ? (
+        <Card className="border-primary/25 bg-gradient-to-br from-surface to-primary-soft/35 p-6 sm:p-10 text-center">
+          <CardContent className="mx-auto flex max-w-md flex-col items-center gap-4 p-0">
+            <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-success-soft text-success">
+              <Coffee className="size-7" aria-hidden="true" />
+            </span>
+            <div className="space-y-2">
+              <h2 className="font-display text-2xl font-bold text-ink">
+                Session done: {chunkDone} {chunkDone === 1 ? "card" : "cards"}
+              </h2>
+              <ArText as="p" className="text-base text-ink-muted text-center">
+                {`برافو! فاضل ${queue.length} ${queue.length === 1 ? "كارت" : "كروت"} النهاردة. كمّل دلوقتي، أو خد بريك وارجع بعدين.`}
+              </ArText>
+            </div>
+            <div className="flex w-full flex-col gap-2.5 pt-2 sm:w-auto sm:flex-row sm:justify-center">
+              <Button variant="primary" onClick={startNextChunk} className="gap-2">
+                <RotateCw className="size-4" aria-hidden="true" />
+                Keep going ({Math.min(sessionSize, queue.length)} more)
+              </Button>
+              <Link
+                href="/"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+              >
+                Done for now
+              </Link>
+            </div>
+          </CardContent>
         </Card>
       ) : !current && loadError ? (
         <Card className="p-6 sm:p-10 text-center">
@@ -598,6 +694,9 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                     ? "مفيش كروت مستحقة من الدرس ده دلوقتي. تقدر تتمرن عليه كله لو عايز."
                     : "ممتاز! مفيش كروت مستحقة دلوقتي. تقدر تضيف كلمات جديدة أو تتمرن على كل الكروت."}
               </ArText>
+              {newHeldBack > 0 && !practiceAllMode ? (
+                <NewCardsWaitingNote waiting={newHeldBack} perDay={newCardsPerDay} />
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
               <Button
