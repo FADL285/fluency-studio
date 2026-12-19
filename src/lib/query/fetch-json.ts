@@ -23,9 +23,11 @@ export async function fetchJson<T>(
   try {
     const response = await fetch(url, { signal: combined, cache: "no-store" });
     if (!response.ok) {
-      // Only a non-JSON error body falls back; a timeout or abort while reading still rejects.
+      // A non-JSON error body falls back to the default message. A timeout or abort while
+      // reading still rejects, except that a 401 stays a 401 so the app signs out cleanly.
       const body = (await response.json().catch((err: unknown) => {
         if (err instanceof SyntaxError) return null;
+        if (response.status === 401 && !signal?.aborted) return null;
         throw err;
       })) as unknown;
       const serverMessage =

@@ -95,6 +95,13 @@ export function MediaHub({
   const [subscribedFeedIds, setSubscribedFeedIds] = React.useState<string[]>(
     initialSubscribedFeedIds,
   );
+  // router.refresh() after an add sends a fresh server catalog: show it, not the first one.
+  const [syncedItems, setSyncedItems] = React.useState(initialItems);
+  if (syncedItems !== initialItems) {
+    setSyncedItems(initialItems);
+    setItems(initialItems);
+    setSubscribedFeedIds(initialSubscribedFeedIds);
+  }
   const [filterType, setFilterType] = React.useState<MediaTypeFilter>("all");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [loadingList, setLoadingList] = React.useState(false);

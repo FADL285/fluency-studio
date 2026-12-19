@@ -35,6 +35,8 @@ export async function fetchMe(signal?: AbortSignal): Promise<MeResponse> {
  */
 export function keepLastGoodPlan(previous: MeResponse | undefined, next: MeResponse): MeResponse {
   if (next.dailyPlan || !next.dailyPlanError || !previous?.dailyPlan) return next;
+  // Only ever reuse a plan that belongs to the same account.
+  if (!next.profile?.userId || previous.profile?.userId !== next.profile.userId) return next;
   return { ...next, dailyPlan: previous.dailyPlan };
 }
 

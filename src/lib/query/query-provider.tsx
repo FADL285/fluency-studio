@@ -37,11 +37,10 @@ export function makeQueryClient(): QueryClient {
 
 export function shouldPersistQuery(query: Query): boolean {
   const root = query.queryKey[0];
-  return (
-    typeof root === "string" &&
-    PERSISTED_QUERY_ROOTS.has(root) &&
-    defaultShouldDehydrateQuery(query)
-  );
+  if (typeof root !== "string" || !PERSISTED_QUERY_ROOTS.has(root)) return false;
+  // A failed background refresh (e.g. offline) keeps its last good data on the device;
+  // a query that never succeeded has nothing worth saving.
+  return defaultShouldDehydrateQuery(query) || (query.state.status === "error" && query.state.data !== undefined);
 }
 
 export function isUnauthorized(error: unknown): boolean {

@@ -82,7 +82,10 @@ export async function removePersistedQueryCache(): Promise<boolean> {
 }
 
 function deleteWholeCacheDb(): Promise<boolean> {
+  // An open connection in this tab would block the delete: close it first.
+  const pending = dbPromise;
   dbPromise = null;
+  void pending?.then((db) => db.close(), () => undefined);
   return new Promise((resolve) => {
     const request = window.indexedDB.deleteDatabase(DB_NAME);
     request.onsuccess = () => resolve(true);

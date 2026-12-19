@@ -147,6 +147,25 @@ it("persists only successful study queries", async () => {
   expect(shouldPersistQuery(cache.find({ queryKey: queryKeys.vocab({}) })!)).toBe(false);
 });
 
+it("keeps saving the last good data after a background refresh fails offline", async () => {
+  const client = makeQueryClient();
+  const key = queryKeys.grammar({});
+  await client.prefetchQuery({ queryKey: key, queryFn: () => [{ id: "g1" }] });
+  await client
+    .fetchQuery({ queryKey: key, queryFn: () => Promise.reject(new HttpError("offline", 0)), retry: false, staleTime: 0 })
+    .catch(() => undefined);
+  const query = client.getQueryCache().find({ queryKey: key })!;
+  expect(query.state.status).toBe("error");
+  expect(shouldPersistQuery(query)).toBe(true);
+});
+
+it("keeps a 401 a 401 when its error body cannot be read", async () => {
+  const response = new Response("{}", { status: 401 });
+  vi.spyOn(response, "json").mockRejectedValue(new TypeError("body stream broke"));
+  vi.stubGlobal("fetch", vi.fn(async () => response));
+  await expect(fetchJson("/api/vocab", { fallbackMessage: "x" })).rejects.toMatchObject({ status: 401 });
+});
+
 it("marks the shell data, vocabulary and grammar stale after a study write, and nothing else", async () => {
   const client = makeQueryClient();
   for (const key of [
@@ -168,14 +187,22 @@ it("marks the shell data, vocabulary and grammar stale after a study write, and 
 });
 
 it("keeps the last good plan when only the plan fails on refresh", () => {
-  const good = { profile: null, dailyPlan: { dueCardsCount: 4 } } as unknown as MeResponse;
-  const failed = { profile: null, dailyPlan: null, dailyPlanError: "boom" } as MeResponse;
+  const good = { profile: { userId: "u1" }, dailyPlan: { dueCardsCount: 4 } } as unknown as MeResponse;
+  const failed = { profile: { userId: "u1" }, dailyPlan: null, dailyPlanError: "boom" } as unknown as MeResponse;
   expect(keepLastGoodPlan(good, failed)).toMatchObject({ dailyPlan: { dueCardsCount: 4 }, dailyPlanError: "boom" });
   // No earlier plan: the failure stays visible.
   expect(keepLastGoodPlan(undefined, failed).dailyPlan).toBeNull();
   // A real new plan always wins.
   const fresh = { profile: null, dailyPlan: { dueCardsCount: 1 } } as unknown as MeResponse;
   expect(keepLastGoodPlan(good, fresh)).toBe(fresh);
+});
+
+it("never mixes one account's plan into another account's profile", () => {
+  const a = { profile: { userId: "a" }, dailyPlan: { dueCardsCount: 4 } } as unknown as MeResponse;
+  const bFailed = { profile: { userId: "b" }, dailyPlan: null, dailyPlanError: "boom" } as unknown as MeResponse;
+  expect(keepLastGoodPlan(a, bFailed).dailyPlan).toBeNull();
+  const aFailed = { profile: { userId: "a" }, dailyPlan: null, dailyPlanError: "boom" } as unknown as MeResponse;
+  expect(keepLastGoodPlan(a, aFailed).dailyPlan).toMatchObject({ dueCardsCount: 4 });
 });
 
 it("treats only HTTP 401 as signed out", () => {

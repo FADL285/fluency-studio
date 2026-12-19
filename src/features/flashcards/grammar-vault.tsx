@@ -148,7 +148,7 @@ export function GrammarVault() {
   // Never show "nothing found" from the previous filter's results while the new one loads.
   const loading = grammarQuery.isPending || (grammarQuery.isPlaceholderData && notes.length === 0);
   const error =
-    grammarQuery.isError && !grammarQuery.data
+    grammarQuery.isError && notes.length === 0
       ? "Could not load grammar notes right now."
       : null;
   const loadGrammar = () => grammarQuery.refetch();
