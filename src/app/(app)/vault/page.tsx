@@ -10,8 +10,18 @@ function normalizeTab(tab?: string): VaultTabKey {
 export default async function VaultPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; lessonId?: string; courseId?: string }>;
 }) {
   const params = await searchParams;
-  return <VaultView initialTab={normalizeTab(params.tab)} />;
+  const scope =
+    params.lessonId || params.courseId
+      ? { lessonId: params.lessonId, courseId: params.courseId }
+      : undefined;
+  return (
+    <VaultView
+      key={params.lessonId ?? params.courseId ?? "all"}
+      initialTab={normalizeTab(params.tab)}
+      scope={scope}
+    />
+  );
 }

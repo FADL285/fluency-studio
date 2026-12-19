@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { toast } from "sonner";
-import { Link2, Loader2, PlusCircle, Sparkles } from "lucide-react";
+import { FileUp, Link2, Loader2, PlusCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -141,6 +142,20 @@ export function QuickCaptureSheet({
             FSRS priority automatically.
           </DrawerDescription>
         </DrawerHeader>
+
+        <Link
+          href="/import"
+          onClick={() => onOpenChange(false)}
+          className="mb-4 flex min-h-11 items-center gap-3 rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-sm text-ink transition-colors hover:border-primary/40 hover:bg-primary-soft/40"
+        >
+          <FileUp className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">Import a lesson, PDF or page</span>
+            <span className="block text-xs text-ink-muted">
+              Find words and grammar to review, skipping what you already have
+            </span>
+          </span>
+        </Link>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 pb-2">
           <div className="flex flex-col gap-1.5">

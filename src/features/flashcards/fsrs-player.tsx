@@ -27,8 +27,10 @@ import {
   enqueueOfflineReview,
   getCachedDueCards,
   getPendingOfflineReviews,
+  removeCachedDueCard,
   syncPendingReviews,
 } from "@/lib/fsrs/offline-db";
+import { containsArabic } from "@/lib/courses/parse";
 import type { FsrsDueCardView, FsrsRatingKey } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -68,11 +70,29 @@ export function isSelfFsrsUpdateEvent(event: Event): boolean {
   return (event as CustomEvent<{ source?: string }>).detail?.source === "fsrs-player";
 }
 
-export interface FsrsPlayerProps {
-  onReviewCompleted?: () => void;
+export interface FsrsReviewScope {
+  lessonId?: string;
+  courseId?: string;
 }
 
-export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
+export interface FsrsPlayerProps {
+  onReviewCompleted?: () => void;
+  /** Limit the session to one lesson's or course's cards. */
+  scope?: FsrsReviewScope;
+  /** Receives the lesson/course title once a scoped session loads. */
+  onScopeLabel?: (label: string) => void;
+}
+
+function buildCardsQuery(includeAll: boolean, scope?: FsrsReviewScope): string {
+  const params = new URLSearchParams();
+  if (includeAll) params.set("includeAll", "true");
+  if (scope?.lessonId) params.set("lessonId", scope.lessonId);
+  else if (scope?.courseId) params.set("courseId", scope.courseId);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlayerProps) {
   const prefersReducedMotion = useReducedMotion();
   const { profile, openQuickCapture } = useStudioSession();
   const userScopeId = profile?.userId ?? "demo-learner-local";
@@ -93,16 +113,37 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
   const [syncing, setSyncing] = React.useState(false);
 
   const cardShownAtRef = React.useRef<number>(0);
+  // Only the latest card load may update the queue (an older due-only load can finish last).
+  const loadSeqRef = React.useRef(0);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const scopeLessonId = scope?.lessonId;
+  const scopeCourseId = scope?.courseId;
+  const isScoped = Boolean(scopeLessonId || scopeCourseId);
 
   const fetchCardsSnapshot = React.useCallback(
     async (includeAll = false) => {
       try {
         const res = await fetch(
-          `/api/fsrs/cards${includeAll ? "?includeAll=true" : ""}`,
+          `/api/fsrs/cards${buildCardsQuery(includeAll, {
+            lessonId: scopeLessonId,
+            courseId: scopeCourseId,
+          })}`,
         );
         if (res.status === 401 || res.status === 403) {
-          toast.error("Sign in required to load your personal flashcard deck.");
-          return { cards: [], offline: false, totalCards: null };
+          return {
+            cards: [],
+            offline: false,
+            totalCards: null,
+            error: "Sign in to load your review cards.",
+          };
+        }
+        if (isScoped && res.status === 404) {
+          return {
+            cards: [],
+            offline: false,
+            totalCards: null,
+            error: "This lesson or course doesn't exist anymore.",
+          };
         }
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
@@ -110,24 +151,41 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
         const data = (await res.json()) as {
           dueCards?: FsrsDueCardView[];
           totalCards?: number;
+          scopeLabel?: string;
         };
+        if (data.scopeLabel) onScopeLabel?.(data.scopeLabel);
         const cards = data.dueCards ?? [];
         const totalCards =
           typeof data.totalCards === "number" ? data.totalCards : null;
-        if (!includeAll) {
+        // The offline cache holds the full due queue, so scoped sessions skip it.
+        if (!includeAll && !isScoped) {
           await cacheDueCards(cards, userScopeId);
         }
-        return { cards, offline: false, totalCards };
+        return { cards, offline: false, totalCards, error: null };
       } catch {
+        if (isScoped) {
+          return {
+            cards: [],
+            offline: false,
+            totalCards: null,
+            error: "Couldn't load these cards. Check your connection and try again.",
+          };
+        }
         const cached = await getCachedDueCards(userScopeId);
-        return { cards: cached, offline: true, totalCards: null };
+        return { cards: cached, offline: true, totalCards: null, error: null };
       }
     },
-    [userScopeId],
+    [isScoped, onScopeLabel, scopeCourseId, scopeLessonId, userScopeId],
   );
 
   const applyCardsSnapshot = React.useCallback(
-    (cards: FsrsDueCardView[], offline: boolean, totalCards: number | null = null) => {
+    (
+      cards: FsrsDueCardView[],
+      offline: boolean,
+      totalCards: number | null = null,
+      error: string | null = null,
+    ) => {
+      setLoadError(error);
       setDeckSize(totalCards);
       setQueue(cards);
       setTotalInitial(cards.length);
@@ -142,10 +200,12 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
 
   const loadCards = React.useCallback(
     async (includeAll = false) => {
+      const seq = ++loadSeqRef.current;
       setLoading(true);
       setPracticeAllMode(includeAll);
-      const { cards, offline, totalCards } = await fetchCardsSnapshot(includeAll);
-      applyCardsSnapshot(cards, offline, totalCards);
+      const { cards, offline, totalCards, error } = await fetchCardsSnapshot(includeAll);
+      if (seq !== loadSeqRef.current) return;
+      applyCardsSnapshot(cards, offline, totalCards, error);
     },
     [applyCardsSnapshot, fetchCardsSnapshot],
   );
@@ -200,18 +260,27 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
     [loadCards, practiceAllMode, refreshPendingCount, syncing, userScopeId],
   );
 
+  // Initial load. Kept apart from the listener effect below, whose callbacks change
+  // with practice mode; re-running this would start a due-only load over "practice all".
   React.useEffect(() => {
     let active = true;
 
-    void fetchCardsSnapshot(false).then(({ cards, offline, totalCards }) => {
-      if (!active) return;
-      applyCardsSnapshot(cards, offline, totalCards);
+    const seq = ++loadSeqRef.current;
+    void fetchCardsSnapshot(false).then(({ cards, offline, totalCards, error }) => {
+      if (!active || seq !== loadSeqRef.current) return;
+      applyCardsSnapshot(cards, offline, totalCards, error);
     });
     void getPendingOfflineReviews(userScopeId).then((pending) => {
       if (!active) return;
       setPendingCount(pending.length);
     });
 
+    return () => {
+      active = false;
+    };
+  }, [applyCardsSnapshot, fetchCardsSnapshot, userScopeId]);
+
+  React.useEffect(() => {
     const syncOnlineState = () => {
       setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
     };
@@ -234,12 +303,11 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
     window.addEventListener("fluency:vocab-updated", handleVocabUpdated);
 
     return () => {
-      active = false;
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("fluency:vocab-updated", handleVocabUpdated);
     };
-  }, [applyCardsSnapshot, fetchCardsSnapshot, handleSyncPending, loadCards, userScopeId]);
+  }, [handleSyncPending, loadCards]);
 
   const current = queue[0] ?? null;
 
@@ -278,15 +346,22 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
           return;
         }
       } catch {
-        await enqueueOfflineReview({
-          userId: userScopeId,
-          cardId,
-          rating,
-          reviewedAt: new Date().toISOString(),
-          durationMs,
-        });
+        try {
+          await enqueueOfflineReview({
+            userId: userScopeId,
+            cardId,
+            rating,
+            reviewedAt: new Date().toISOString(),
+            durationMs,
+          });
+        } catch {
+          // Neither the server nor offline storage took the review: keep the card so it can be rated again.
+          toast.error("Could not save this review. Check your connection and try again.");
+          setSubmitting(false);
+          return;
+        }
         queuedOffline = true;
-        await refreshPendingCount();
+        await refreshPendingCount().catch(() => undefined);
       }
 
       const remaining = queue.slice(1);
@@ -294,7 +369,13 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
       setCompletedCount((prev) => prev + 1);
       setFlipped(false);
       cardShownAtRef.current = Date.now();
-      await cacheDueCards(remaining, userScopeId);
+      // The review is already recorded; a browser storage failure must not block the next card.
+      if (!isScoped && !practiceAllMode) {
+        await cacheDueCards(remaining, userScopeId).catch(() => undefined);
+      } else {
+        // Keep the full cached deck, but drop the card that was just reviewed.
+        await removeCachedDueCard(cardId, userScopeId).catch(() => undefined);
+      }
 
       if (queuedOffline) {
         toast.message("Saved to offline queue — will sync automatically online.");
@@ -308,7 +389,16 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
       }
       setSubmitting(false);
     },
-    [current, onReviewCompleted, queue, refreshPendingCount, submitting, userScopeId],
+    [
+      current,
+      isScoped,
+      onReviewCompleted,
+      practiceAllMode,
+      queue,
+      refreshPendingCount,
+      submitting,
+      userScopeId,
+    ],
   );
 
   // Keyboard shortcuts: Space to flip, 1-4 to rate when flipped
@@ -438,6 +528,27 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
             <div className="h-24 w-full rounded-xl bg-surface-muted motion-safe:animate-pulse" />
           </div>
         </Card>
+      ) : !current && loadError ? (
+        <Card className="p-6 sm:p-10 text-center">
+          <CardContent className="mx-auto flex max-w-md flex-col items-center gap-3 p-0">
+            <p className="text-sm text-ink-muted">{loadError}</p>
+            <Button variant="outline" onClick={() => void loadCards(practiceAllMode)} className="gap-2">
+              <RefreshCw className="size-4" aria-hidden="true" />
+              Try again
+            </Button>
+          </CardContent>
+        </Card>
+      ) : !current && isScoped && deckSize === 0 && completedCount === 0 ? (
+        <Card className="p-6 sm:p-10 text-center">
+          <CardContent className="mx-auto flex max-w-md flex-col items-center gap-3 p-0">
+            <h2 className="font-display text-xl font-bold text-ink">
+              Nothing to review here yet
+            </h2>
+            <ArText as="p" className="text-sm text-ink-muted text-center">
+              ضيف كلمات أو قاعدة جرامر للدرس الأول، وبعدها تقدر تراجعه من هنا.
+            </ArText>
+          </CardContent>
+        </Card>
       ) : !current && deckSize === 0 && completedCount === 0 ? (
         <Card className="border-primary/25 bg-gradient-to-br from-surface to-primary-soft/35 p-6 sm:p-10 text-center">
           <CardContent className="mx-auto flex max-w-md flex-col items-center gap-4 p-0">
@@ -483,7 +594,9 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
               <ArText as="p" className="text-base text-ink-muted text-center">
                 {completedCount > 0
                   ? `عاش! خلّصت ${completedCount} كروت النهاردة. الذاكرة بتثبت مع التكرار المنتظم.`
-                  : "ممتاز! مفيش كروت مستحقة دلوقتي. تقدر تضيف كلمات جديدة أو تتمرن على كل الكروت."}
+                  : isScoped
+                    ? "مفيش كروت مستحقة من الدرس ده دلوقتي. تقدر تتمرن عليه كله لو عايز."
+                    : "ممتاز! مفيش كروت مستحقة دلوقتي. تقدر تضيف كلمات جديدة أو تتمرن على كل الكروت."}
               </ArText>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
@@ -501,7 +614,7 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
                 className="gap-2"
               >
                 <Layers className="size-4" aria-hidden="true" />
-                Practice All Cards
+                {isScoped ? "Practice all of it" : "Practice All Cards"}
               </Button>
             </div>
           </CardContent>
@@ -863,24 +976,35 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
                       <>
                         <div className="rounded-2xl border border-primary/25 bg-primary-soft/55 p-4">
                           <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                            شرح القاعدة بالمصري
+                            شرح القاعدة
                           </span>
-                          <ArText
-                            as="p"
-                            className="mt-1.5 text-base text-ink"
-                          >
-                            {current.grammar.explanationAr}
-                          </ArText>
+                          {containsArabic(current.grammar.explanationAr) ? (
+                            <ArText
+                              as="p"
+                              className="mt-1.5 whitespace-pre-line text-base text-ink"
+                            >
+                              {current.grammar.explanationAr}
+                            </ArText>
+                          ) : (
+                            <EnText
+                              as="p"
+                              className="mt-1.5 whitespace-pre-line text-base text-ink"
+                            >
+                              {current.grammar.explanationAr}
+                            </EnText>
+                          )}
                         </div>
 
-                        <div className="rounded-2xl border border-danger/25 bg-danger-soft/55 p-4">
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-danger">
-                            أخطاء شائعة للمتحدثين بالعربي
-                          </span>
-                          <ArText as="p" className="mt-1.5 text-sm text-ink">
-                            {current.grammar.commonMistakesAr}
-                          </ArText>
-                        </div>
+                        {current.grammar.commonMistakesAr.trim() ? (
+                          <div className="rounded-2xl border border-danger/25 bg-danger-soft/55 p-4">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-danger">
+                              أخطاء شائعة للمتحدثين بالعربي
+                            </span>
+                            <ArText as="p" className="mt-1.5 text-sm text-ink">
+                              {current.grammar.commonMistakesAr}
+                            </ArText>
+                          </div>
+                        ) : null}
 
                         {current.grammar.examples.length > 0 ? (
                           <div data-no-flip="true" className="space-y-2">
@@ -903,12 +1027,14 @@ export function FsrsPlayer({ onReviewCompleted }: FsrsPlayerProps) {
                                     variant="ghost"
                                   />
                                 </div>
-                                <ArText
-                                  as="p"
-                                  className="mt-1 text-xs text-ink-muted"
-                                >
-                                  {ex.meaningAr}
-                                </ArText>
+                                {ex.meaningAr ? (
+                                  <ArText
+                                    as="p"
+                                    className="mt-1 text-xs text-ink-muted"
+                                  >
+                                    {ex.meaningAr}
+                                  </ArText>
+                                ) : null}
                               </div>
                             ))}
                           </div>

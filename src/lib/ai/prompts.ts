@@ -115,3 +115,49 @@ export function buildHighlightActionPrompt(params: {
     .filter(Boolean)
     .join("\n");
 }
+
+/**
+ * Asks for the study material in one lesson's source: class slides, a web
+ * page, a PDF or a photo. Returns the topic, target vocabulary and grammar rules.
+ */
+export function buildSessionExtractionPrompt(
+  params: { slideText: string } | { attached: true },
+): string {
+  const hasText = "slideText" in params;
+  return [
+    hasText
+      ? "Below is the text of one English lesson's material: class slides (Gamma, Genially), a web page with explanations, a worksheet or notes."
+      : "The attached file is one English lesson's material: class slides, a worksheet, a book page, notes or a photo of them. Read all of it, including text inside images.",
+    "Extract only what the learner should keep reviewing:",
+    "- sessionTitle: the lesson's topic in English, with its session/unit number if the material shows it (e.g. \"Session 7: Life experiences\").",
+    "- words: the target vocabulary and phrases it teaches (Vocabulary / Phrases / Useful language sections, word lists, glossaries, and key phrases highlighted in readings). Use the dictionary form of each term. Skip names, instructions and everyday words a B1 learner already knows.",
+    "- grammar: each grammar rule it teaches, with a short explanation and the example sentences from the material (add one or two of your own only if it has none).",
+    "Ignore website menus, ads, comments, warm-ups, discussion questions, exercise instructions, answer keys, links and teacher notes.",
+    "- isLessonMaterial: false when the material isn't teaching English (a news site, a shop, a login page, an error page, unrelated content); then return empty lists.",
+    "Write meaningAr and explanationAr in natural Egyptian Arabic. Keep English examples exactly as the material writes them when they exist.",
+    "Return ONLY valid JSON with this shape:",
+    JSON.stringify(
+      {
+        isLessonMaterial: true,
+        sessionTitle: "Session 7: Life experiences",
+        words: [
+          {
+            term: "look on the bright side",
+            meaningAr: "تبص للجانب الحلو من الموضوع",
+            exampleEn: "Try to look on the bright side.",
+          },
+        ],
+        grammar: [
+          {
+            title: "First conditional",
+            explanationAr: "بنستخدمه لما نتكلم عن حاجة ممكن تحصل في المستقبل ونتيجتها: If + present, will + verb.",
+            examples: ["If it rains, we'll stay at home."],
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    ...(hasText ? ["Material:", '"""', params.slideText, '"""'] : []),
+  ].join("\n");
+}

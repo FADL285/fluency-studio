@@ -159,4 +159,16 @@ export interface DailyPlanSummary {
   totalCardsCount?: number;
   /** False until an IELTS attempt or benchmark exists, so the UI can hide a guessed band. */
   hasBandEvidence?: boolean;
+  /** The learner's own courses; null when course data could not be loaded. */
+  courseHome?: {
+    courseCount: number;
+    continueLesson: {
+      courseId: string;
+      courseTitle: string;
+      lessonId: string;
+      lessonTitle: string;
+      dueCount: number;
+      itemCount: number;
+    } | null;
+  } | null;
 }

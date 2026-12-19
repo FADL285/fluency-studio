@@ -49,7 +49,7 @@ const TRACK_META: Record<
 > = {
   general: {
     label: "A1 → C2 Path",
-    backHref: "/learn",
+    backHref: "/learn?tab=path",
     backLabel: "Back to A1 → C2 Path",
   },
   business_tech: {
@@ -294,7 +294,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
         <Link
-          href="/learn"
+          href="/learn?tab=path"
           className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />

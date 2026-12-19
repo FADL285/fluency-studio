@@ -34,7 +34,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Learn",
     subtitle: "Lessons, grammar, IELTS",
     icon: BookOpen,
-    matchPaths: ["/learn", "/ielts"],
+    matchPaths: ["/learn", "/ielts", "/courses", "/lessons"],
   },
   {
     href: "/media",
