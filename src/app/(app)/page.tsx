@@ -12,6 +12,7 @@ import {
   GraduationCap,
   Headphones,
   Mic,
+  NotebookPen,
   Plus,
   RefreshCw,
   Target,
@@ -238,6 +239,67 @@ export default function TodayHomePage() {
           </CardContent>
         </Card>
       </motion.section>
+
+      {/* The learner's own course: continue the latest lesson, or invite to add one */}
+      {!loading && summary?.courseHome ? (
+        <motion.section {...itemMotion(2)} aria-label="Your course">
+          {summary.courseHome.continueLesson ? (
+            <Card>
+              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-0.5">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                    <NotebookPen className="size-3.5 text-primary" aria-hidden="true" />
+                    {summary.courseHome.continueLesson.courseTitle}
+                  </span>
+                  <p className="truncate font-semibold text-ink">
+                    {summary.courseHome.continueLesson.lessonTitle}
+                  </p>
+                  <p className="text-xs text-ink-muted">
+                    {summary.courseHome.continueLesson.dueCount > 0
+                      ? `${summary.courseHome.continueLesson.dueCount} to review from this lesson`
+                      : summary.courseHome.continueLesson.itemCount > 0
+                        ? "Nothing due from this lesson right now"
+                        : "Add this lesson's words and grammar"}
+                  </p>
+                </div>
+                <Link
+                  href={
+                    summary.courseHome.continueLesson.dueCount > 0
+                      ? `/vault?lessonId=${summary.courseHome.continueLesson.lessonId}`
+                      : `/lessons/${summary.courseHome.continueLesson.lessonId}`
+                  }
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+                >
+                  {summary.courseHome.continueLesson.dueCount > 0
+                    ? "Review lesson"
+                    : "Open lesson"}
+                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                </Link>
+              </CardContent>
+            </Card>
+          ) : (
+            <Link
+              href="/learn?tab=course"
+              className="flex items-center gap-3 rounded-2xl border border-dashed border-border-strong bg-surface p-4 text-sm transition-colors hover:bg-surface-muted"
+            >
+              <NotebookPen className="size-5 shrink-0 text-primary" aria-hidden="true" />
+              <span className="flex-1">
+                <span className="block font-semibold text-ink">
+                  {summary.courseHome.courseCount > 0
+                    ? "Add your first lesson"
+                    : "Taking an English course?"}
+                </span>
+                <span className="block text-xs text-ink-muted">
+                  {summary.courseHome.courseCount > 0
+                    ? "Put in the words and grammar from class to review them here."
+                    : "Add it here and review each lesson's words and grammar."}
+                </span>
+              </span>
+              <ArrowRight className="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
+            </Link>
+          )}
+        </motion.section>
+      ) : null}
 
       {/* Compact progress strip */}
       <motion.section

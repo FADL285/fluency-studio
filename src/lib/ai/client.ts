@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
 import {
   buildAiCacheKey,
@@ -7,9 +8,12 @@ import {
 import {
   buildEgyptianArabicSystemPrompt,
   buildHighlightActionPrompt,
+  buildSessionExtractionPrompt,
   buildWordLookupPrompt,
   type PromptTaskContext,
 } from "@/lib/ai/prompts";
+import { normalizeSessionPreview } from "@/lib/courses/extract";
+import type { SessionImportPreview } from "@/lib/courses/types";
 import type { IncomingVocabPayload } from "@/lib/fsrs/dedup";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type {
@@ -23,7 +27,7 @@ import type {
 import { inferVocabType } from "@/lib/utils";
 
 export const PRIMARY_GEMINI_MODEL =
-  process.env.GEMINI_PRIMARY_MODEL?.trim() || "gemini-4-hydrogen";
+  process.env.GEMINI_PRIMARY_MODEL?.trim() || "gemini-helium";
 export const FALLBACK_GEMINI_MODEL =
   process.env.GEMINI_FALLBACK_MODEL?.trim() || "gemini-3.5-flash-lite";
 export const LIVE_GEMINI_MODEL =
@@ -443,6 +447,8 @@ async function runGeminiJson<T>(params: {
   cacheParams?: Record<string, unknown>;
   context: PromptTaskContext;
   prompt: string;
+  /** A file (PDF, image) the model reads alongside the prompt. */
+  attachment?: { mimeType: string; base64: string };
 }): Promise<{ data: T; cached: boolean }> {
   const ai = getGeminiClient();
   if (!ai) {
@@ -466,7 +472,22 @@ async function runGeminiJson<T>(params: {
     runModel: async (model) => {
       const response = await ai.models.generateContent({
         model,
-        contents: params.prompt,
+        contents: params.attachment
+          ? [
+              {
+                role: "user",
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: params.attachment.mimeType,
+                      data: params.attachment.base64,
+                    },
+                  },
+                  { text: params.prompt },
+                ],
+              },
+            ]
+          : params.prompt,
         config: {
           systemInstruction,
           responseMimeType: "application/json",
@@ -479,6 +500,38 @@ async function runGeminiJson<T>(params: {
   });
 
   return { data: result.data, cached: result.cached };
+}
+
+/** Thrown when slide import is asked for but no Gemini key is configured. */
+export class AiUnavailableError extends Error {
+  constructor() {
+    super("AI import needs a Gemini API key on the server.");
+    this.name = "AiUnavailableError";
+  }
+}
+
+/**
+ * Reads one session's material (slide or page text, or a PDF / image the model
+ * reads itself) and returns its topic, vocabulary and grammar rules with
+ * Egyptian Arabic meanings, validated and capped. Cached by exact content.
+ */
+export async function extractSessionContent(
+  source: { slideText: string } | { file: { mimeType: string; base64: string } },
+): Promise<SessionImportPreview> {
+  if (!isGeminiConfigured()) throw new AiUnavailableError();
+  const isFile = "file" in source;
+  // The shared cache key lowercases its input; a digest keeps the content case-exact.
+  const digest = createHash("sha256")
+    .update(isFile ? `${source.file.mimeType}:${source.file.base64}` : source.slideText)
+    .digest("hex");
+  const { data } = await runGeminiJson<unknown>({
+    task: "session_extract",
+    cacheInput: digest,
+    context: "grammar",
+    prompt: buildSessionExtractionPrompt(isFile ? { attached: true } : { slideText: source.slideText }),
+    attachment: isFile ? source.file : undefined,
+  });
+  return normalizeSessionPreview(data);
 }
 
 /**

@@ -775,3 +775,64 @@ export const dailyPlans = pgTable(
   },
   (t) => [uniqueIndex("daily_plans_user_date_uidx").on(t.userId, t.planDate)],
 );
+
+// ============================================================================
+// 26-28: Personal Courses (learner's own course → lessons → vocab/grammar items)
+// ============================================================================
+
+export const courses = pgTable(
+  "courses",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    provider: text("provider"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("courses_user_updated_idx").on(t.userId, t.updatedAt)],
+);
+
+export const courseLessons = pgTable(
+  "course_lessons",
+  {
+    id: text("id").primaryKey(),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("course_lessons_course_position_idx").on(t.courseId, t.position)],
+);
+
+/**
+ * Links a lesson to the learner's existing vocab items / grammar notes, so one
+ * word can belong to several lessons without duplicating its FSRS card.
+ */
+export const lessonItems = pgTable(
+  "lesson_items",
+  {
+    id: text("id").primaryKey(),
+    lessonId: text("lesson_id")
+      .notNull()
+      .references(() => courseLessons.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    itemType: text("item_type").$type<FsrsItemType>().notNull(),
+    itemId: text("item_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lesson_items_lesson_item_uidx").on(t.lessonId, t.itemType, t.itemId),
+    index("lesson_items_user_item_idx").on(t.userId, t.itemType, t.itemId),
+  ],
+);

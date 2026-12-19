@@ -55,7 +55,7 @@ describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib
       const firstResult = await executeWithCacheAndFallback({
         cacheKey,
         cacheStore,
-        primaryModel: "gemini-4-hydrogen",
+        primaryModel: "gemini-helium",
         fallbackModel: "gemini-3.5-flash-lite",
         runModel: firstRunModel,
       });
@@ -63,7 +63,7 @@ describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib
       expect(firstResult).toEqual({
         data: expectedData,
         cached: false,
-        model: "gemini-4-hydrogen",
+        model: "gemini-helium",
       });
       expect(firstRunModel).toHaveBeenCalledTimes(1);
 
@@ -71,7 +71,7 @@ describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib
       const cachedResult = await executeWithCacheAndFallback({
         cacheKey,
         cacheStore,
-        primaryModel: "gemini-4-hydrogen",
+        primaryModel: "gemini-helium",
         fallbackModel: "gemini-3.5-flash-lite",
         runModel: secondRunModel,
       });
@@ -88,7 +88,7 @@ describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib
       const fallbackData = { term: "swamped", contextMeaningAr: "مضغوط شغل" };
 
       const runModel = vi.fn(async (model: string) => {
-        if (model === "gemini-4-hydrogen") {
+        if (model === "gemini-helium") {
           const err = Object.assign(new Error("Too Many Requests"), { status: 429 });
           throw err;
         }
@@ -98,12 +98,12 @@ describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib
       const result = await executeWithCacheAndFallback({
         cacheKey,
         cacheStore,
-        primaryModel: "gemini-4-hydrogen",
+        primaryModel: "gemini-helium",
         fallbackModel: "gemini-3.5-flash-lite",
         runModel,
       });
 
-      expect(runModel).toHaveBeenNthCalledWith(1, "gemini-4-hydrogen");
+      expect(runModel).toHaveBeenNthCalledWith(1, "gemini-helium");
       expect(runModel).toHaveBeenNthCalledWith(2, "gemini-3.5-flash-lite");
       expect(result).toEqual({
         data: fallbackData,
@@ -119,7 +119,7 @@ describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib
       const fallbackData = { term: "cut corners", contextMeaningAr: "بيختصر على حساب الجودة" };
 
       const runModel = vi.fn(async (model: string) => {
-        if (model === "gemini-4-hydrogen") {
+        if (model === "gemini-helium") {
           throw new Error("RESOURCE_EXHAUSTED: HTTP 429 quota exceeded");
         }
         return fallbackData;
@@ -128,7 +128,7 @@ describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib
       const result = await executeWithCacheAndFallback({
         cacheKey,
         cacheStore,
-        primaryModel: "gemini-4-hydrogen",
+        primaryModel: "gemini-helium",
         fallbackModel: "gemini-3.5-flash-lite",
         runModel,
       });
@@ -141,7 +141,7 @@ describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib
     });
 
     it("exports current Gemini 4 / 3.5 default model constants", () => {
-      expect(PRIMARY_GEMINI_MODEL).toBe("gemini-4-hydrogen");
+      expect(PRIMARY_GEMINI_MODEL).toBe("gemini-helium");
       expect(FALLBACK_GEMINI_MODEL).toBe("gemini-3.5-flash-lite");
       expect(LIVE_GEMINI_MODEL).toBe("gemini-4-live");
     });

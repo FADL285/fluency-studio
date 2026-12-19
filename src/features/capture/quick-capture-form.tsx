@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import {
   ArrowRight,
   CheckCircle2,
+  FileUp,
   Flame,
   Link2,
   Loader2,
@@ -207,6 +208,22 @@ export function QuickCaptureForm({
           you already saved it.
         </p>
       </header>
+
+      {fromShare && url.trim() ? (
+        <Link
+          href={`/import?url=${encodeURIComponent(url.trim())}`}
+          className="flex min-h-11 items-center gap-3 rounded-2xl border border-primary/30 bg-primary-soft/40 px-4 py-3 text-sm text-ink transition-colors hover:bg-primary-soft"
+        >
+          <FileUp className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">Import the whole page instead</span>
+            <span className="block text-xs text-ink-muted">
+              Find words and grammar to review from this link
+            </span>
+          </span>
+          <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        </Link>
+      ) : null}
 
       <Card>
         <CardHeader>

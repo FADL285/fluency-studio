@@ -424,7 +424,7 @@ import { GoogleGenAI } from "@google/genai";
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) { console.error("Missing GEMINI_API_KEY"); process.exit(1); }
   const ai = new GoogleGenAI({ apiKey: key });
-  const model = process.env.GEMINI_PRIMARY_MODEL?.trim() || "gemini-4-hydrogen";
+  const model = process.env.GEMINI_PRIMARY_MODEL?.trim() || "gemini-helium";
   try {
     await ai.models.generateContent({ model, contents: "Reply with OK." });
     console.log("Gemini verified (" + model + ").");
