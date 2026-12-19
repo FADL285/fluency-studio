@@ -12,8 +12,6 @@ export const MAX_REVIEW_MS = 120_000;
 
 /** Days of review history read per query while walking back through a streak. */
 const STREAK_PAGE_DAYS = 400;
-/** Hard stop for the walk (about 22 years), so a bad clock can't loop forever. */
-const STREAK_MAX_PAGES = 20;
 
 /** Returns the YYYY-MM-DD calendar day of `date` in the study time zone. */
 export function studyDayKey(date: Date, timeZone = STUDY_TIME_ZONE): string {
@@ -103,7 +101,8 @@ async function getStreak(db: AppDatabase, userId: string, now: Date): Promise<nu
   const days = new Set<string>();
   let windowEnd = now;
 
-  for (let page = 0; page < STREAK_MAX_PAGES; page += 1) {
+  // Ends on its own: a page that loads no review days always leaves the gap inside it.
+  for (;;) {
     const windowStart = new Date(windowEnd.getTime() - STREAK_PAGE_DAYS * 86_400_000);
     const rows = await db
       .selectDistinct({ day: localDay })
@@ -122,5 +121,4 @@ async function getStreak(db: AppDatabase, userId: string, now: Date): Promise<nu
     if (breakKey > studyDayKey(windowStart)) return streak;
     windowEnd = windowStart;
   }
-  return walkStreak(days, todayKey).streak;
 }
