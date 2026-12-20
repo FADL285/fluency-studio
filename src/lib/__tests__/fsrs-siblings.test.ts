@@ -100,36 +100,23 @@ describe("recall sibling cards", () => {
 });
 
 describe("recall card prompts", () => {
-  it("blanks the term and its simple inflections in a context sentence", () => {
+  it("blanks the exact term and its plain plural only", () => {
     expect(
       maskTermInSentence("We need to reconcile the two reports before Friday.", "reconcile"),
     ).toBe("We need to _____ the two reports before Friday.");
-    expect(maskTermInSentence("She keeps procrastinating.", "procrastinate")).toBe(
-      "She keeps _____.",
-    );
-    expect(maskTermInSentence("They reconciled the accounts.", "reconcile")).toBe(
-      "They _____ the accounts.",
-    );
-    expect(maskTermInSentence("He procrastinates a lot.", "procrastinate")).toBe(
-      "He _____ a lot.",
-    );
     expect(maskTermInSentence("Let's touch base tomorrow.", "touch base")).toBe(
       "Let's _____ tomorrow.",
     );
-  });
-
-  it("never blanks a different word that merely starts with the term", () => {
-    expect(maskTermInSentence("Show me your card.", "car")).toBeNull();
-    expect(maskTermInSentence("The band played.", "ban")).toBeNull();
     expect(maskTermInSentence("Two cars passed.", "car")).toBe("Two _____ passed.");
     expect(maskTermInSentence("He hates that hat.", "hat")).toBe("He hates that _____.");
-    expect(maskTermInSentence("We fixed both boxes.", "box")).toBe("We fixed both _____.");
-    expect(maskTermInSentence("She carried the bags.", "carry")).toBe("She _____ the bags.");
-    expect(maskTermInSentence("We worked late.", "work")).toBe("We _____ late.");
-    expect(maskTermInSentence("She stared at the star.", "star")).toBe("She stared at the _____.");
-    expect(maskTermInSentence("He starred in it.", "star")).toBe("He _____ in it.");
-    expect(maskTermInSentence("They visited Cairo.", "visit")).toBe("They _____ Cairo.");
+  });
+
+  it("never blanks a different word, and skips the sentence when only another form is used", () => {
     expect(maskTermInSentence("Show me your card.", "car")).toBeNull();
+    expect(maskTermInSentence("The band played.", "ban")).toBeNull();
+    expect(maskTermInSentence("She stared at the sky.", "star")).toBeNull();
+    expect(maskTermInSentence("The fire singed his hair.", "sing")).toBeNull();
+    expect(maskTermInSentence("They reconciled the accounts.", "reconcile")).toBeNull();
   });
 
   it("returns null instead of leaking the answer when the term is missing", () => {

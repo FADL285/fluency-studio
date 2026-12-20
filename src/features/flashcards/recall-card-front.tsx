@@ -14,34 +14,16 @@ function escapeRegExp(value: string): string {
 }
 
 /**
- * Replaces the term (and simple inflections such as "-s", "-ed", "-ing") with a blank.
+ * Replaces the term (or its plain "-s" plural) with a blank.
  * Returns null when the term isn't in the sentence, so a hint never leaks the answer.
  */
 export function maskTermInSentence(sentence: string, term: string): string | null {
   const trimmed = term.trim();
   if (!trimmed) return null;
-  // Only add suffixes that fit the term's spelling, so "car" never matches "card"
-  // and "hat" never matches "hates", while "reconcile" still matches "reconciled".
-  const lower = trimmed.toLowerCase();
-  const escaped = escapeRegExp(trimmed);
-  const forms = [`${escaped}s?`];
-  if (/(s|x|z|ch|sh)$/.test(lower)) forms.push(`${escaped}es`);
-  if (lower.length >= 4 || /^[^aeiou]*[aeiou][^aeiouwxy]$/.test(lower)) {
-    if (lower.endsWith("e")) {
-      forms.push(`${escaped}d`, `${escapeRegExp(trimmed.slice(0, -1))}ing`);
-    } else if (/[^aeiou]y$/.test(lower)) {
-      const stem = escapeRegExp(trimmed.slice(0, -1));
-      forms.push(`${stem}ies`, `${stem}ied`, `${escaped}ing`);
-    } else if (/^[^aeiou]*[aeiou][^aeiouwxy]$/.test(lower)) {
-      // One-syllable consonant-vowel-consonant words double the last letter:
-      // "star" -> "starred"/"starring", so "stared" (from "stare") is never blanked.
-      const doubled = `${escaped}${escapeRegExp(trimmed.slice(-1))}`;
-      forms.push(`${doubled}ed`, `${doubled}ing`);
-    } else {
-      forms.push(`${escaped}ed`, `${escaped}ing`);
-    }
-  }
-  const pattern = new RegExp(`\\b(?:${forms.join("|")})\\b`, "gi");
+  // Only the exact term or its plain "-s" plural. Guessing other inflections from spelling
+  // keeps blanking unrelated words (hat/hates, star/stared, sing/singed). When the sentence
+  // uses another form, we return null and the card simply shows no context sentence.
+  const pattern = new RegExp(`\\b${escapeRegExp(trimmed)}s?\\b`, "gi");
   if (!pattern.test(sentence)) return null;
   return sentence.replace(pattern, "_____");
 }
