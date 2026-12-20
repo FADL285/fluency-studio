@@ -427,7 +427,11 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
 
       if (!current) return;
 
-      if (event.key === " " && !flipped) {
+      // Space on a focused control (Hint, audio, a word) activates that control, not the flip.
+      const onControl = Boolean(
+        target?.closest('button, a, [role="button"], [data-word], [data-no-flip="true"]'),
+      );
+      if (event.key === " " && !flipped && !onControl) {
         event.preventDefault();
         setFlipped(true);
         return;

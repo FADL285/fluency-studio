@@ -12,6 +12,7 @@ import {
   letterHint,
   maskTermInSentence,
 } from "@/features/flashcards/recall-card-front";
+import { computeProgress } from "@/features/courses/store";
 import type { FsrsCardDto } from "@/lib/types/domain";
 
 const now = new Date("2026-12-19T10:00:00.000Z");
@@ -121,6 +122,10 @@ describe("recall card prompts", () => {
     expect(maskTermInSentence("Show me your card.", "car")).toBeNull();
     expect(maskTermInSentence("The band played.", "ban")).toBeNull();
     expect(maskTermInSentence("Two cars passed.", "car")).toBe("Two _____ passed.");
+    expect(maskTermInSentence("He hates that hat.", "hat")).toBe("He hates that _____.");
+    expect(maskTermInSentence("We fixed both boxes.", "box")).toBe("We fixed both _____.");
+    expect(maskTermInSentence("She carried the bags.", "carry")).toBe("She _____ the bags.");
+    expect(maskTermInSentence("We worked late.", "work")).toBe("We _____ late.");
   });
 
   it("returns null instead of leaking the answer when the term is missing", () => {
@@ -130,5 +135,19 @@ describe("recall card prompts", () => {
   it("shows the first letter of each word and blanks the rest", () => {
     expect(letterHint("reconcile")).toBe("r _ _ _ _ _ _ _ _");
     expect(letterHint("touch base")).toBe("t _ _ _ _   b _ _ _");
+  });
+});
+
+describe("lesson progress with recall cards", () => {
+  it("counts a word as due when only its recall card is due, without double-counting", () => {
+    const later = new Date(now.getTime() + 5 * 86_400_000).toISOString();
+    const earlier = new Date(now.getTime() - 60_000).toISOString();
+    const cards = new Map([
+      ["vocab:word-1", { due: later, scheduledDays: 5, state: 2 }],
+      ["vocab_reverse:word-1", { due: earlier, scheduledDays: 0, state: 0 }],
+      ["vocab_listen:word-1", { due: earlier, scheduledDays: 0, state: 0 }],
+    ]);
+    const counts = computeProgress([{ itemType: "vocab", itemId: "word-1" }], cards, now);
+    expect(counts).toMatchObject({ wordCount: 1, dueCount: 1 });
   });
 });

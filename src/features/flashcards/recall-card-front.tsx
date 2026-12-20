@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Ear, Languages, Lightbulb } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
+import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
 import type { VocabItemDto } from "@/lib/types/domain";
@@ -19,13 +20,23 @@ function escapeRegExp(value: string): string {
 export function maskTermInSentence(sentence: string, term: string): string | null {
   const trimmed = term.trim();
   if (!trimmed) return null;
-  // Inflections are built from the term itself, so "car" never matches "card"
-  // while "reconcile" still matches "reconciled" and "reconciling".
+  // Only add suffixes that fit the term's spelling, so "car" never matches "card"
+  // and "hat" never matches "hates", while "reconcile" still matches "reconciled".
+  const lower = trimmed.toLowerCase();
   const escaped = escapeRegExp(trimmed);
-  const alternatives = /e$/i.test(trimmed)
-    ? [`${escaped}(?:s|d)?`, `${escapeRegExp(trimmed.slice(0, -1))}ing`]
-    : [`${escaped}(?:s|es|ed|ing)?`];
-  const pattern = new RegExp(`\\b(?:${alternatives.join("|")})\\b`, "gi");
+  const forms = [`${escaped}s?`];
+  if (/(s|x|z|ch|sh)$/.test(lower)) forms.push(`${escaped}es`);
+  if (lower.length >= 4) {
+    if (lower.endsWith("e")) {
+      forms.push(`${escaped}d`, `${escapeRegExp(trimmed.slice(0, -1))}ing`);
+    } else if (/[^aeiou]y$/.test(lower)) {
+      const stem = escapeRegExp(trimmed.slice(0, -1));
+      forms.push(`${stem}ies`, `${stem}ied`, `${escaped}ing`);
+    } else {
+      forms.push(`${escaped}ed`, `${escaped}ing`);
+    }
+  }
+  const pattern = new RegExp(`\\b(?:${forms.join("|")})\\b`, "gi");
   if (!pattern.test(sentence)) return null;
   return sentence.replace(pattern, "_____");
 }
@@ -67,8 +78,19 @@ export function RecallCardFront({ kind, vocab }: RecallCardFrontProps) {
           </ArText>
         </div>
         <div data-no-flip="true" className="flex flex-wrap items-center justify-center gap-2">
-          <AudioButton text={vocab.term} accent="US" label="Play" />
-          <AudioButton text={vocab.term} accent="UK" label="UK" variant="outline" />
+          <AudioButton
+            text={vocab.term}
+            accent="US"
+            label="Play"
+            ariaLabel="Play the hidden word, US accent"
+          />
+          <AudioButton
+            text={vocab.term}
+            accent="UK"
+            label="UK"
+            variant="outline"
+            ariaLabel="Play the hidden word, UK accent"
+          />
         </div>
       </div>
     );
@@ -100,8 +122,12 @@ export function RecallCardFront({ kind, vocab }: RecallCardFrontProps) {
           <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
             Fill the blank
           </p>
-          <EnText as="p" className="text-sm leading-relaxed text-ink text-center">
-            “{maskedContext}”
+          <EnText as="div" className="text-sm leading-relaxed text-ink text-center">
+            <InteractiveText
+              text={maskedContext}
+              sourceType="fsrs_recall_context"
+              className="text-sm leading-relaxed"
+            />
           </EnText>
         </div>
       ) : null}

@@ -25,6 +25,8 @@ export interface AudioButtonProps {
   size?: "sm" | "md";
   variant?: "soft" | "outline" | "ghost";
   className?: string;
+  /** Overrides the screen-reader name, e.g. to keep a listening card's answer hidden. */
+  ariaLabel?: string;
 }
 
 export function AudioButton({
@@ -34,6 +36,7 @@ export function AudioButton({
   size = "md",
   variant = "soft",
   className,
+  ariaLabel,
 }: AudioButtonProps) {
   const [status, setStatus] = React.useState<"idle" | "loading" | "playing">(
     "idle",
@@ -187,7 +190,7 @@ export function AudioButton({
   };
 
   const buttonLabel = label ?? `${accent} audio`;
-  const accessibleName = `Play ${accent} pronunciation for ${text}`;
+  const accessibleName = ariaLabel ?? `Play ${accent} pronunciation for ${text}`;
 
   return (
     <button

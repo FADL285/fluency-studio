@@ -11,6 +11,7 @@ import {
 } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
 import { createInitialFsrsCard } from "@/lib/fsrs/scheduler";
+import { VOCAB_SIBLING_TYPES } from "@/lib/fsrs/siblings";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type {
   FsrsCardDto,
@@ -122,8 +123,15 @@ export function computeProgress(
     else counts.wordCount += 1;
 
     const card = cardsByKey.get(key);
+    // A word is due when any of its cards is: recognition, Arabic -> English or listening.
+    const family =
+      item.itemType === "vocab"
+        ? [card, ...VOCAB_SIBLING_TYPES.map((t) => cardsByKey.get(cardKey(t, item.itemId)))]
+        : [card];
+    if (family.some((c) => c && new Date(c.due).getTime() <= now.getTime())) {
+      counts.dueCount += 1;
+    }
     if (!card) continue;
-    if (new Date(card.due).getTime() <= now.getTime()) counts.dueCount += 1;
     if (card.state === 2 && card.scheduledDays >= LEARNED_INTERVAL_DAYS) {
       counts.learnedCount += 1;
     }
