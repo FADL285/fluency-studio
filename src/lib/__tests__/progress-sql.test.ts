@@ -141,11 +141,27 @@ describe("daily reminder on Postgres", () => {
     expect(await store.claimDueReminders(NOW, 20, 50)).toEqual([]);
     const at21 = new Date("2026-12-19T19:05:00Z");
     expect(await store.claimDueReminders(at21, 21, 50)).toEqual([USER]);
+    await store.finishClaim(USER, at21);
     // A second run in the same hour (or a retry) sends nothing.
     expect(await store.claimDueReminders(at21, 21, 50)).toEqual([]);
     expect(await store.claimDueReminders(new Date("2026-12-19T21:05:00Z"), 23, 50)).toEqual([]);
     // Next Cairo day.
-    expect(await store.claimDueReminders(new Date("2026-12-20T19:05:00Z"), 21, 50)).toEqual([USER]);
+    const nextDay = new Date("2026-12-20T19:05:00Z");
+    expect(await store.claimDueReminders(nextDay, 21, 50)).toEqual([USER]);
+    await store.finishClaim(USER, nextDay);
+  });
+
+  it("lets the next run retry a claim whose run died before finishing", async () => {
+    const store = await import("@/lib/reminders/store");
+    const claimedAt = new Date("2026-12-21T19:05:00Z");
+    expect(await store.claimDueReminders(claimedAt, 21, 50)).toEqual([USER]);
+    // The run is cut off here (route timeout): no finishClaim, no releaseClaim.
+    const soon = new Date(claimedAt.getTime() + 5 * 60_000);
+    expect(await store.claimDueReminders(soon, 21, 50)).toEqual([]);
+    const nextRun = new Date(claimedAt.getTime() + 60 * 60_000);
+    expect(await store.claimDueReminders(nextRun, 22, 50)).toEqual([USER]);
+    await store.finishClaim(USER, nextRun);
+    expect(await store.claimDueReminders(new Date(nextRun.getTime() + 60 * 60_000), 23, 50)).toEqual([]);
   });
 
   it("reads the facts for the reminder text", async () => {
@@ -173,7 +189,7 @@ describe("daily reminder on Postgres", () => {
   it("skips suspended accounts", async () => {
     const store = await import("@/lib/reminders/store");
     await db.update(schema.users).set({ accessStatus: "revoked" });
-    expect(await store.claimDueReminders(new Date("2026-12-21T19:05:00Z"), 21, 50)).toEqual([]);
+    expect(await store.claimDueReminders(new Date("2026-12-26T19:05:00Z"), 21, 50)).toEqual([]);
     await db.update(schema.users).set({ accessStatus: "active" });
   });
 });
@@ -184,6 +200,7 @@ describe("changing the reminder hour", () => {
     await store.saveReminderSettings(USER, { enabled: true, hour: 8 });
     const morning = new Date("2026-12-22T07:05:00Z"); // 09:05 Cairo
     expect(await store.claimDueReminders(morning, 9, 50)).toEqual([USER]);
+    await store.finishClaim(USER, morning);
     await store.saveReminderSettings(USER, { hour: 10 });
     expect(await store.claimDueReminders(new Date("2026-12-22T08:05:00Z"), 10, 50)).toEqual([]);
   });

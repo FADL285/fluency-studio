@@ -264,10 +264,20 @@ export async function getReminderFacts(userId: string, now = new Date()): Promis
   };
 }
 
+/** How long a claim holds before a run that died mid-batch lets the next run retry it. */
+export const CLAIM_LEASE_MS = 10 * 60_000;
+
+/** lastSentDay while a run is working on today's reminder; plain `YYYY-MM-DD` once handled. */
+function pendingKey(todayKey: string): string {
+  return `${todayKey}~pending`;
+}
+
 /**
  * Claims up to `limit` users whose reminder time has come today and who have not been
- * handled yet. The claim is a conditional update, so overlapping cron runs never send the
- * same day's reminder twice, and users left unclaimed stay eligible for the next run.
+ * handled yet. The claim is a conditional update, so overlapping cron runs never take the
+ * same user. A claim is a lease: until `finishClaim` marks the day handled, a run that died
+ * (timeout, crash) leaves it to expire and the next hourly run tries again. Users left
+ * unclaimed stay eligible too.
  */
 export async function claimDueReminders(
   now: Date,
@@ -278,12 +288,16 @@ export async function claimDueReminders(
 ): Promise<string[]> {
   if (!isDatabaseConfigured()) return [];
   const todayKey = studyDayKey(now);
+  const pending = pendingKey(todayKey);
+  const leaseStart = new Date(now.getTime() - CLAIM_LEASE_MS);
   const sr = schema.studyReminders;
   const db = getDb();
   const eligible = and(
     eq(sr.enabled, true),
     lte(sr.reminderHour, hour),
     sql`${sr.lastSentDay} is distinct from ${todayKey}`,
+    // Someone else's live claim is left alone; an expired one is taken over.
+    sql`(${sr.lastSentDay} is distinct from ${pending} or ${sr.updatedAt} < ${leaseStart})`,
     // Suspended accounts get nothing.
     sql`exists (select 1 from ${schema.users} where ${schema.users.id} = ${sr.userId} and ${schema.users.accessStatus} = 'active')`,
     exclude.length > 0 ? notInArray(sr.userId, exclude) : undefined,
@@ -296,10 +310,21 @@ export async function claimDueReminders(
     .limit(limit);
   const rows = await db
     .update(sr)
-    .set({ lastSentDay: todayKey, updatedAt: now })
+    .set({ lastSentDay: pending, updatedAt: now })
     .where(and(inArray(sr.userId, batch), eligible))
     .returning({ userId: sr.userId });
   return rows.map((r) => r.userId);
+}
+
+/** Today's reminder was handled (sent, or nothing was due): no more tries today. */
+export async function finishClaim(userId: string, now: Date): Promise<void> {
+  if (!isDatabaseConfigured()) return;
+  const todayKey = studyDayKey(now);
+  const sr = schema.studyReminders;
+  await getDb()
+    .update(sr)
+    .set({ lastSentDay: todayKey, updatedAt: now })
+    .where(and(eq(sr.userId, userId), eq(sr.lastSentDay, pendingKey(todayKey))));
 }
 
 /** Gives a claimed day back, so the next hourly run tries this user again. */
@@ -309,5 +334,5 @@ export async function releaseClaim(userId: string, now: Date): Promise<void> {
   await getDb()
     .update(sr)
     .set({ lastSentDay: null, updatedAt: now })
-    .where(and(eq(sr.userId, userId), eq(sr.lastSentDay, studyDayKey(now))));
+    .where(and(eq(sr.userId, userId), eq(sr.lastSentDay, pendingKey(studyDayKey(now)))));
 }

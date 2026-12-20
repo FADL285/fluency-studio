@@ -7,6 +7,7 @@ import {
   forgetEndpoint,
   getReminderFacts,
   listSubscriptions,
+  finishClaim,
   markDelivered,
   releaseClaim,
 } from "./store";
@@ -120,17 +121,24 @@ async function remindUser(
 ): Promise<UserOutcome> {
   try {
     const message = buildReminderMessage(await getReminderFacts(userId, now));
-    if (!message) return "skipped";
+    if (!message) {
+      await finishClaim(userId, now);
+      return "skipped";
+    }
     const result = await sendToUser(userId, reminderPayload(message), config);
     totals.sent += result.sent;
     totals.removed += result.removed;
     totals.failed += result.failed;
-    if (result.sent > 0) return "notified";
+    if (result.sent > 0) {
+      await finishClaim(userId, now).catch(() => undefined);
+      return "notified";
+    }
     // Every device failed for a passing reason: let the next hourly run try again today.
     if (result.failed > 0) {
       await releaseClaim(userId, now);
       return "retry";
     }
+    await finishClaim(userId, now);
     return "none";
   } catch (err) {
     totals.failed += 1;
