@@ -451,8 +451,12 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
 
   const handleCardSurfaceClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement | null;
+    // Clicks inside portals (e.g. the word lookup sheet opened from the
+    // card's sentence) bubble through the React tree but are not DOM
+    // children of the card. They must never flip it.
+    if (!target || !event.currentTarget.contains(target)) return;
     if (
-      target?.closest(
+      target.closest(
         'button, a, input, textarea, [data-word], [data-no-flip="true"]',
       )
     ) {
@@ -662,6 +666,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
               {(!prefersReducedMotion || !flipped) && (
                 <Card
                   aria-hidden={flipped}
+                  inert={flipped}
                   style={
                     prefersReducedMotion
                       ? undefined
@@ -787,6 +792,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
               {(!prefersReducedMotion || flipped) && (
                 <Card
                   aria-hidden={!flipped}
+                  inert={!flipped}
                   style={
                     prefersReducedMotion
                       ? undefined
