@@ -427,6 +427,17 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
 
       if (!current) return;
 
+      // While a dialog (e.g. the word lookup sheet) is open, its keys belong to it:
+      // never flip or rate the card behind it.
+      if (
+        target?.closest('[role="dialog"], [role="alertdialog"]') ||
+        document.querySelector(
+          '[aria-modal="true"], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+        )
+      ) {
+        return;
+      }
+
       // Space on a focused control (Hint, audio, a word) activates that control, not the flip.
       const onControl = Boolean(
         target?.closest('button, a, [role="button"], [data-word], [data-no-flip="true"]'),
