@@ -197,6 +197,7 @@ export default function TodayHomePage() {
                     About {nextStep.minutes} {nextStep.minutes === 1 ? "minute" : "minutes"}.
                     These are the words you are about to forget.
                   </p>
+                  <NewCardsWaiting summary={summary} />
                 </div>
                 <Link
                   href="/vault"
@@ -216,6 +217,7 @@ export default function TodayHomePage() {
                   <p className="text-sm text-ink-muted sm:text-base">
                     Nice. Use the rest of today&apos;s time to speak for a minute.
                   </p>
+                  <NewCardsWaiting summary={summary} />
                 </div>
                 <Link
                   href="/speak"
@@ -438,5 +440,21 @@ export default function TodayHomePage() {
         </Card>
       </motion.section>
     </div>
+  );
+}
+
+/** One quiet line when the daily limit is holding new words back for the next days. */
+function NewCardsWaiting({
+  summary,
+}: {
+  summary: { newCardsWaiting?: number; newCardsPerDay?: number } | null;
+}) {
+  const waiting = summary?.newCardsWaiting ?? 0;
+  if (waiting <= 0) return null;
+  return (
+    <p className="text-xs text-ink-muted sm:text-sm">
+      +{waiting} new {waiting === 1 ? "word" : "words"} coming over the next days
+      {summary?.newCardsPerDay ? ` (${summary.newCardsPerDay} a day)` : ""}.
+    </p>
   );
 }

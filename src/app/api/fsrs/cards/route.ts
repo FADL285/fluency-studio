@@ -11,6 +11,12 @@ import {
 } from "@/lib/db";
 import { courseCardKey, getScopedCardKeys } from "@/features/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
+import {
+  DEFAULT_REVIEW_SETTINGS,
+  applyDailyNewLimit,
+  timeZoneFromRequest,
+} from "@/lib/fsrs/daily-limit";
+import { getDailyPacing, getReviewSettings } from "@/lib/fsrs/review-settings";
 import { previewReviewIntervals } from "@/lib/fsrs/scheduler";
 import type {
   FsrsCardDto,
@@ -23,6 +29,8 @@ import type {
  * GET /api/fsrs/cards?includeAll=false&lessonId=&courseId=
  * Returns due FSRS cards hydrated with vocab/grammar payloads and 4-rating interval previews.
  * With lessonId or courseId, only that lesson's/course's cards are returned and counted.
+ * Due-only loads introduce at most the learner's daily new-card limit; the rest wait for the
+ * next days (`newHeldBack`). `includeAll` (practice everything) ignores the limit.
  */
 export async function GET(request: Request) {
   const user = await resolveRequestUser(request);
@@ -34,17 +42,33 @@ export async function GET(request: Request) {
   const includeAll = searchParams.get("includeAll") === "true";
   const lessonId = searchParams.get("lessonId") ?? undefined;
   const courseId = searchParams.get("courseId") ?? undefined;
-  const scope =
+  const now = new Date();
+  const nowMs = now.getTime();
+  const [scope, pacing] = await Promise.all([
     lessonId || courseId
-      ? await getScopedCardKeys(user.id, { lessonId, courseId })
-      : null;
+      ? getScopedCardKeys(user.id, { lessonId, courseId })
+      : Promise.resolve(null),
+    // Practice-all ignores the daily limit, so it only needs the session size and must not
+    // fail when today's count can't be read.
+    includeAll
+      ? getReviewSettings(user.id)
+          .catch(() => DEFAULT_REVIEW_SETTINGS)
+          .then((settings) => ({ settings, newLeft: Number.POSITIVE_INFINITY }))
+      : getDailyPacing(user.id, timeZoneFromRequest(request), now),
+  ]);
   if ((lessonId || courseId) && !scope) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
   const inScope = (card: FsrsCardDto) =>
     !scope || scope.keys.has(courseCardKey(card.itemType, card.itemId));
-  const now = new Date();
-  const nowMs = now.getTime();
+  let newHeldBack = 0;
+  /** Keeps all due reviews and only today's allowed new cards (practice-all keeps every card). */
+  const limitDue = (cards: FsrsCardDto[]) => {
+    if (includeAll) return cards;
+    const limited = applyDailyNewLimit(cards, (card) => card.state, pacing.newLeft);
+    newHeldBack = limited.newHeldBack;
+    return limited.cards;
+  };
 
   let targetCards: FsrsCardDto[];
   let totalDue = 0;
@@ -57,8 +81,8 @@ export async function GET(request: Request) {
     const sorted = store.cards.filter(inScope).sort(
       (a, b) => new Date(a.due).getTime() - new Date(b.due).getTime(),
     );
-    const dueOnly = sorted.filter(
-      (card) => new Date(card.due).getTime() <= nowMs,
+    const dueOnly = limitDue(
+      sorted.filter((card) => new Date(card.due).getTime() <= nowMs),
     );
     totalDue = dueOnly.length;
     totalCards = sorted.length;
@@ -79,7 +103,9 @@ export async function GET(request: Request) {
         .where(eq(schema.fsrsCards.userId, user.id))
         .orderBy(asc(schema.fsrsCards.due));
       const scoped = scopedRows.map(rowToFsrsCardDto).filter(inScope);
-      const dueScoped = scoped.filter((card) => new Date(card.due).getTime() <= nowMs);
+      const dueScoped = limitDue(
+        scoped.filter((card) => new Date(card.due).getTime() <= nowMs),
+      );
       targetCards = includeAll ? scoped : dueScoped;
       totalCards = scoped.length;
       totalDue = dueScoped.length;
@@ -106,7 +132,7 @@ export async function GET(request: Request) {
               )
           : Promise.resolve(null),
       ]);
-      targetCards = targetCardRows.map(rowToFsrsCardDto);
+      targetCards = limitDue(targetCardRows.map(rowToFsrsCardDto));
       totalCards = Number(totalCountRows[0]?.value ?? targetCards.length);
       totalDue = includeAll
         ? Number(dueCountRows?.[0]?.value ?? 0)
@@ -181,6 +207,9 @@ export async function GET(request: Request) {
       dueCards,
       totalDue,
       totalCards,
+      newHeldBack,
+      newCardsPerDay: pacing.settings.newCardsPerDay,
+      sessionSize: pacing.settings.sessionSize,
       ...(scope ? { scopeLabel: scope.label } : {}),
     },
     { status: 200 },
