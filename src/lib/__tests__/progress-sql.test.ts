@@ -164,6 +164,18 @@ describe("daily reminder on Postgres", () => {
     expect(await store.claimDueReminders(new Date(nextRun.getTime() + 60 * 60_000), 23, 50)).toEqual([]);
   });
 
+  it("retries an interrupted 11 PM reminder at the half-hour run, before midnight", async () => {
+    const store = await import("@/lib/reminders/store");
+    await store.saveReminderSettings(USER, { enabled: true, hour: 23 });
+    const at2307 = new Date("2026-12-27T21:07:00Z"); // 23:07 Cairo
+    expect(await store.claimDueReminders(at2307, 23, 50)).toEqual([USER]);
+    // Cut off before finishing; the :37 run of the same hour picks it up.
+    const at2337 = new Date("2026-12-27T21:37:00Z");
+    expect(await store.claimDueReminders(at2337, 23, 50)).toEqual([USER]);
+    await store.finishClaim(USER, at2337);
+    await store.saveReminderSettings(USER, { hour: 21 });
+  });
+
   it("reads the facts for the reminder text", async () => {
     const { getReminderFacts } = await import("@/lib/reminders/store");
     const facts = await getReminderFacts(USER, NOW);

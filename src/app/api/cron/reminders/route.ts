@@ -19,7 +19,7 @@ function isAuthorized(request: Request): boolean {
 
 /**
  * GET /api/cron/reminders
- * Called every hour. Sends today's review reminder to each learner whose chosen hour has come.
+ * Called every 30 minutes (the :37 run retries what the :07 run left unfinished). Sends today's review reminder to each learner whose chosen hour has come.
  */
 export async function GET(request: Request) {
   if (!isAuthorized(request)) {

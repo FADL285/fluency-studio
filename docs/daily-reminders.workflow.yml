@@ -3,10 +3,12 @@
 
 name: Daily review reminders
 
-# Runs every hour; the app sends each learner's reminder once, in the hour they picked (Cairo time).
+# Runs twice an hour; the app sends each learner's reminder once, in the hour they picked
+# (Cairo time). The :37 run retries anything the :07 run couldn't finish (an interrupted run's
+# claims expire after 10 minutes), so even an 11 PM reminder gets a second try before midnight.
 on:
   schedule:
-    - cron: "7 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions: {}
