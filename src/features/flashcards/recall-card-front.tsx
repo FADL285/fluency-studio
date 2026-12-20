@@ -26,12 +26,17 @@ export function maskTermInSentence(sentence: string, term: string): string | nul
   const escaped = escapeRegExp(trimmed);
   const forms = [`${escaped}s?`];
   if (/(s|x|z|ch|sh)$/.test(lower)) forms.push(`${escaped}es`);
-  if (lower.length >= 4) {
+  if (lower.length >= 4 || /^[^aeiou]*[aeiou][^aeiouwxy]$/.test(lower)) {
     if (lower.endsWith("e")) {
       forms.push(`${escaped}d`, `${escapeRegExp(trimmed.slice(0, -1))}ing`);
     } else if (/[^aeiou]y$/.test(lower)) {
       const stem = escapeRegExp(trimmed.slice(0, -1));
       forms.push(`${stem}ies`, `${stem}ied`, `${escaped}ing`);
+    } else if (/^[^aeiou]*[aeiou][^aeiouwxy]$/.test(lower)) {
+      // One-syllable consonant-vowel-consonant words double the last letter:
+      // "star" -> "starred"/"starring", so "stared" (from "stare") is never blanked.
+      const doubled = `${escaped}${escapeRegExp(trimmed.slice(-1))}`;
+      forms.push(`${doubled}ed`, `${doubled}ing`);
     } else {
       forms.push(`${escaped}ed`, `${escaped}ing`);
     }

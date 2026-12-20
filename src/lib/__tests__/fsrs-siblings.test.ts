@@ -126,6 +126,10 @@ describe("recall card prompts", () => {
     expect(maskTermInSentence("We fixed both boxes.", "box")).toBe("We fixed both _____.");
     expect(maskTermInSentence("She carried the bags.", "carry")).toBe("She _____ the bags.");
     expect(maskTermInSentence("We worked late.", "work")).toBe("We _____ late.");
+    expect(maskTermInSentence("She stared at the star.", "star")).toBe("She stared at the _____.");
+    expect(maskTermInSentence("He starred in it.", "star")).toBe("He _____ in it.");
+    expect(maskTermInSentence("They visited Cairo.", "visit")).toBe("They _____ Cairo.");
+    expect(maskTermInSentence("Show me your card.", "car")).toBeNull();
   });
 
   it("returns null instead of leaking the answer when the term is missing", () => {
