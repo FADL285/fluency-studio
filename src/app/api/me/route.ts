@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { timeZoneFromRequest } from "@/lib/fsrs/daily-limit";
 import { buildDailyPlan } from "@/lib/daily-plan/summary";
 import { getProfileForUser } from "@/lib/profile/load";
 
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
   // The plan failing must not hide who is signed in: the shell still needs the profile.
   const [profile, dailyPlan] = await Promise.all([
     getProfileForUser(user),
-    buildDailyPlan(user).catch((err: unknown) => {
+    buildDailyPlan(user, timeZoneFromRequest(request)).catch((err: unknown) => {
       console.error("[api/me] daily plan failed", err);
       return null;
     }),

@@ -158,7 +158,12 @@ export interface UserProfileDto {
 }
 
 export interface DailyPlanSummary {
+  /** Cards to review today: due reviews plus the new cards today's limit still allows. */
   dueCardsCount: number;
+  /** Due new cards held back by the daily limit; they come in over the next days. */
+  newCardsWaiting?: number;
+  /** The learner's daily new-card limit. */
+  newCardsPerDay?: number;
   streakCount: number;
   weeklyMinutes: number;
   overallCefr: CefrLevel;
