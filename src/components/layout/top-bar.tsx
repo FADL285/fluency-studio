@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { signOut } from "@/lib/auth/client";
+import { forgetThisDeviceOnSignOut } from "@/lib/reminders/client";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { BarChart3, ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -209,6 +210,8 @@ function AccountMenu({
   async function handleSignOut() {
     setPending(true);
     try {
+      // While the session is still valid, so the server can drop this device too.
+      await forgetThisDeviceOnSignOut();
       const result = await signOut();
       if (result.error) throw new Error();
       try {

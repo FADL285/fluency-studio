@@ -40,7 +40,8 @@ export function ReminderCard() {
   const client = useQueryClient();
   const settings = useReminderSettingsQuery();
   const [support, setSupport] = React.useState<PushSupport | null>(null);
-  const [subscribedHere, setSubscribedHere] = React.useState(false);
+  /** This browser's push endpoint, if it has a subscription. */
+  const [hereEndpoint, setHereEndpoint] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<null | "toggle" | "hour" | "test">(null);
   const switchId = React.useId();
   const hourId = React.useId();
@@ -54,7 +55,7 @@ export function ReminderCard() {
       .then((sub) => {
         if (cancelled) return;
         setSupport(detected);
-        setSubscribedHere(Boolean(sub));
+        setHereEndpoint(sub?.endpoint ?? null);
       });
     return () => {
       cancelled = true;
@@ -62,7 +63,11 @@ export function ReminderCard() {
   }, []);
 
   const data = settings.data;
-  const enabledHere = Boolean(data?.enabled && subscribedHere);
+  // On only when the server has this browser's endpoint for this account; a browser
+  // subscription the server never saved (or saved for someone else) doesn't count.
+  const enabledHere = Boolean(
+    data?.enabled && hereEndpoint && data.endpoints?.includes(hereEndpoint),
+  );
   const store = (next: unknown) =>
     client.setQueryData(queryKeys.reminders(), next as ReminderSettingsResponse);
 
@@ -72,15 +77,31 @@ export function ReminderCard() {
     try {
       if (on) {
         const subscription = await subscribeThisDevice(data!.publicKey!);
-        store(await send("PUT", "/api/reminders", { enabled: true, hour: data!.hour, subscription }));
-        setSubscribedHere(true);
+        try {
+          store(await send("PUT", "/api/reminders", { enabled: true, hour: data!.hour, subscription }));
+        } catch (err) {
+          // The server didn't save it: don't leave a browser subscription nobody can reach.
+          await unsubscribeThisDevice().catch(() => null);
+          setHereEndpoint(null);
+          throw err;
+        }
+        setHereEndpoint(subscription.endpoint ?? null);
         toast.success(`Reminder set for ${hourLabel(data!.hour)} every day.`);
       } else {
         const endpoint = await unsubscribeThisDevice();
-        if (endpoint) await send("DELETE", "/api/reminders", { endpoint });
-        store(await send("PUT", "/api/reminders", { enabled: false }));
-        setSubscribedHere(false);
-        toast("Daily reminder turned off.");
+        // This browser is off from here on, whatever the server says next.
+        setHereEndpoint(null);
+        if (endpoint) {
+          try {
+            // The server keeps the reminder on for other devices and turns it off with the last.
+            store(await send("DELETE", "/api/reminders", { endpoint }));
+          } catch {
+            void client.invalidateQueries({ queryKey: queryKeys.reminders() });
+            toast("Turned off on this device. The server will drop it on the next reminder.");
+            return;
+          }
+        }
+        toast("Daily reminder turned off on this device.");
       }
     } catch (err) {
       toast.error(errorMessage(err, "Could not change the reminder."));
@@ -104,7 +125,7 @@ export function ReminderCard() {
   const sendTest = async () => {
     setBusy("test");
     try {
-      await send("POST", "/api/reminders/test");
+      await send("POST", "/api/reminders/test", { endpoint: hereEndpoint });
       toast.success("Sent. It should appear in a few seconds.");
     } catch (err) {
       toast.error(errorMessage(err, "Could not send a test reminder."));

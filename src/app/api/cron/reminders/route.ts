@@ -32,5 +32,7 @@ export async function GET(request: Request) {
       { status: 503 },
     );
   }
-  return NextResponse.json(result, { status: 200 });
+  // Sends were attempted and none got through: fail the run so the scheduler shows it.
+  const status = result.failed > 0 && result.sent === 0 ? 502 : 200;
+  return NextResponse.json(result, { status });
 }

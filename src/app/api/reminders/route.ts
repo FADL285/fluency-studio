@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { resolveRequestUser, type AuthenticatedUser } from "@/lib/auth/session";
+import { type AuthenticatedUser } from "@/lib/auth/session";
+import { browserSessionUser } from "@/lib/reminders/auth";
 import { STUDY_TIME_ZONE } from "@/lib/daily-plan/activity";
 import { getPushConfig, isAllowedPushEndpoint } from "@/lib/reminders/config";
 import {
+  endpointOwner,
   getReminderSettings,
   removeSubscription,
   saveReminderSettings,
@@ -25,6 +27,8 @@ const putSchema = z.object({
   enabled: z.boolean().optional(),
   hour: z.number().int().min(0).max(23).optional(),
   subscription: subscriptionSchema.optional(),
+  /** The endpoint this subscription replaces after the browser rotated it. */
+  replaces: z.string().max(2048).optional(),
 });
 
 const deleteSchema = z.object({ endpoint: z.string().max(2048) });
@@ -53,8 +57,8 @@ async function readJson(request: Request): Promise<unknown> {
 
 /** GET /api/reminders: the daily reminder settings plus the VAPID public key for subscribing. */
 export async function GET(request: Request) {
-  const user = await resolveRequestUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await browserSessionUser(request);
+  if (user instanceof Response) return user;
   return settingsResponse(user);
 }
 
@@ -63,8 +67,8 @@ export async function GET(request: Request) {
  * Turns the reminder on or off, changes its hour, and saves this browser's push subscription.
  */
 export async function PUT(request: Request) {
-  const user = await resolveRequestUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await browserSessionUser(request);
+  if (user instanceof Response) return user;
 
   const parsed = putSchema.safeParse(await readJson(request));
   if (!parsed.success) {
@@ -73,13 +77,24 @@ export async function PUT(request: Request) {
       { status: 400 },
     );
   }
-  const { enabled, hour, subscription } = parsed.data;
+  const { enabled, hour, subscription, replaces } = parsed.data;
   if (subscription) {
     if (!getPushConfig()) {
       return NextResponse.json(
         { error: "Notifications are not set up on this server yet." },
         { status: 503 },
       );
+    }
+    if (replaces) {
+      // A rotated subscription stays with the account that owned the old one, even if
+      // someone else is signed in on this browser now.
+      const owner = await endpointOwner(replaces);
+      if (owner && owner !== user.id) {
+        return NextResponse.json(
+          { error: "This device's reminder belongs to another account." },
+          { status: 409 },
+        );
+      }
     }
     await saveSubscription(
       user.id,
@@ -90,6 +105,10 @@ export async function PUT(request: Request) {
       },
       request.headers.get("user-agent")?.slice(0, 300) ?? null,
     );
+    // Only after the new subscription is saved is the old one dropped.
+    if (replaces && replaces !== subscription.endpoint) {
+      await removeSubscription(user.id, replaces);
+    }
   }
   if (enabled !== undefined || hour !== undefined) {
     await saveReminderSettings(user.id, { enabled, hour });
@@ -97,10 +116,13 @@ export async function PUT(request: Request) {
   return settingsResponse(user);
 }
 
-/** DELETE /api/reminders: forgets this browser's push subscription. */
+/**
+ * DELETE /api/reminders: forgets this browser's push subscription. The reminder stays on
+ * for the user's other devices and switches off with the last one.
+ */
 export async function DELETE(request: Request) {
-  const user = await resolveRequestUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await browserSessionUser(request);
+  if (user instanceof Response) return user;
 
   const parsed = deleteSchema.safeParse(await readJson(request));
   if (!parsed.success) {

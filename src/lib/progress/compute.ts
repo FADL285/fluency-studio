@@ -50,7 +50,7 @@ function toMinutes(ms: number): number {
 }
 
 /** Turns per-day and per-state aggregates into the progress page payload. */
-export function buildProgress(input: ProgressInputs): ProgressResponse {
+export function buildProgress(input: ProgressInputs): Omit<ProgressResponse, "readyNow"> {
   const { todayKey } = input;
   const byDay = new Map<string, DayAggregate>();
   for (const row of input.days) {

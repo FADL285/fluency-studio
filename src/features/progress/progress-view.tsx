@@ -251,7 +251,7 @@ function CoursesCard({ data }: { data: ProgressResponse }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-4 p-5">
-        <SectionTitle hint="next review a week+ away">Your courses</SectionTitle>
+        <SectionTitle hint="learned = review interval of a week or more">Your courses</SectionTitle>
         <ul className="flex flex-col gap-4">
           {courses.map((course) => (
             <li key={course.id} className="flex flex-col gap-1.5">
@@ -312,12 +312,12 @@ export function ProgressView() {
       {data ? (
         <>
           <TodayHero data={data} />
-          {data.forecast[0] && data.forecast[0].due > 0 ? (
+          {data.readyNow > 0 ? (
             <Link
               href="/vault"
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover"
             >
-              Review {data.forecast[0].due} due {data.forecast[0].due === 1 ? "card" : "cards"}
+              Review {data.readyNow} {data.readyNow === 1 ? "card" : "cards"} now
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           ) : null}

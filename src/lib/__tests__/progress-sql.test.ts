@@ -11,7 +11,26 @@ import { buildStudyHistory } from "./fixtures/study-history";
  * Runs the progress and reminder queries against a real Postgres (PGlite in-process),
  * with a realistic 8-week study history, so the SQL (time zones, grouping, claims) is exercised.
  */
-const holder = vi.hoisted(() => ({ db: null as unknown }));
+const holder = vi.hoisted(() => ({ db: null as unknown, failEndpoints: new Set<string>(), sent: [] as string[] }));
+
+vi.mock("web-push", () => {
+  class WebPushError extends Error {
+    constructor(
+      message: string,
+      public statusCode: number,
+    ) {
+      super(message);
+    }
+  }
+  return {
+    WebPushError,
+    sendNotification: vi.fn(async (sub: { endpoint: string }) => {
+      if (holder.failEndpoints.has(sub.endpoint)) throw new WebPushError("push service down", 503);
+      holder.sent.push(sub.endpoint);
+      return { statusCode: 201 };
+    }),
+  };
+});
 
 vi.mock("@/lib/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/db")>();
@@ -119,14 +138,14 @@ describe("daily reminder on Postgres", () => {
     await store.saveReminderSettings(USER, { enabled: true, hour: 21 });
 
     // 20:30 Cairo: before the chosen hour.
-    expect(await store.claimDueReminders(NOW, 20)).toEqual([]);
+    expect(await store.claimDueReminders(NOW, 20, 50)).toEqual([]);
     const at21 = new Date("2026-12-19T19:05:00Z");
-    expect(await store.claimDueReminders(at21, 21)).toEqual([USER]);
+    expect(await store.claimDueReminders(at21, 21, 50)).toEqual([USER]);
     // A second run in the same hour (or a retry) sends nothing.
-    expect(await store.claimDueReminders(at21, 21)).toEqual([]);
-    expect(await store.claimDueReminders(new Date("2026-12-19T21:05:00Z"), 23)).toEqual([]);
+    expect(await store.claimDueReminders(at21, 21, 50)).toEqual([]);
+    expect(await store.claimDueReminders(new Date("2026-12-19T21:05:00Z"), 23, 50)).toEqual([]);
     // Next Cairo day.
-    expect(await store.claimDueReminders(new Date("2026-12-20T19:05:00Z"), 21)).toEqual([USER]);
+    expect(await store.claimDueReminders(new Date("2026-12-20T19:05:00Z"), 21, 50)).toEqual([USER]);
   });
 
   it("reads the facts for the reminder text", async () => {
@@ -134,7 +153,10 @@ describe("daily reminder on Postgres", () => {
     const facts = await getReminderFacts(USER, NOW);
     expect(facts.reviewedToday).toBe(34);
     expect(facts.streak).toBe(9);
-    expect(facts.dueCards).toBeGreaterThanOrEqual(40);
+    // 40+ cards are due on the calendar, but the default limit of 15 new cards a day holds
+    // some new ones back, as the review queue does.
+    expect(facts.dueCards).toBeGreaterThan(20);
+    expect(facts.dueCards).toBeLessThan(40);
   });
 
   it("keeps one row per push endpoint and moves it to whoever saved it last", async () => {
@@ -151,7 +173,7 @@ describe("daily reminder on Postgres", () => {
   it("skips suspended accounts", async () => {
     const store = await import("@/lib/reminders/store");
     await db.update(schema.users).set({ accessStatus: "revoked" });
-    expect(await store.claimDueReminders(new Date("2026-12-21T19:05:00Z"), 21)).toEqual([]);
+    expect(await store.claimDueReminders(new Date("2026-12-21T19:05:00Z"), 21, 50)).toEqual([]);
     await db.update(schema.users).set({ accessStatus: "active" });
   });
 });
@@ -161,8 +183,150 @@ describe("changing the reminder hour", () => {
     const store = await import("@/lib/reminders/store");
     await store.saveReminderSettings(USER, { enabled: true, hour: 8 });
     const morning = new Date("2026-12-22T07:05:00Z"); // 09:05 Cairo
-    expect(await store.claimDueReminders(morning, 9)).toEqual([USER]);
+    expect(await store.claimDueReminders(morning, 9, 50)).toEqual([USER]);
     await store.saveReminderSettings(USER, { hour: 10 });
-    expect(await store.claimDueReminders(new Date("2026-12-22T08:05:00Z"), 10)).toEqual([]);
+    expect(await store.claimDueReminders(new Date("2026-12-22T08:05:00Z"), 10, 50)).toEqual([]);
+  });
+});
+
+describe("new-card limit in counts", () => {
+  it("counts only the new cards today's limit still allows", async () => {
+    const { getReminderFacts } = await import("@/lib/reminders/store");
+    const { getProgressForUser } = await import("@/lib/progress/store");
+    await db
+      .insert(schema.reviewSettings)
+      .values({ userId: USER, newCardsPerDay: 200, sessionSize: 20 })
+      .onConflictDoUpdate({ target: schema.reviewSettings.userId, set: { newCardsPerDay: 200 } });
+    const roomy = (await getReminderFacts(USER, NOW)).dueCards;
+    await db.update(schema.reviewSettings).set({ newCardsPerDay: 1 });
+    const tight = (await getReminderFacts(USER, NOW)).dueCards;
+    expect(tight).toBeLessThan(roomy);
+    expect(tight).toBeGreaterThan(0);
+    const progress = await getProgressForUser(
+      { id: USER, name: "Fadl", email: "learner@example.test", isDemoMode: false },
+      NOW,
+      "Africa/Cairo",
+    );
+    // The button promises exactly what the review queue will show.
+    expect(progress.readyNow).toBe(tight);
+    expect(progress.forecast[0].due).toBeGreaterThan(tight);
+    await db.delete(schema.reviewSettings);
+  });
+});
+
+describe("devices", () => {
+  it("keeps the reminder on for other devices and turns it off with the last one", async () => {
+    const store = await import("@/lib/reminders/store");
+    await store.saveReminderSettings(USER, { enabled: true });
+    const phone = { endpoint: "https://fcm.googleapis.com/fcm/send/phone", p256dh: "k", auth: "a" };
+    const laptop = { endpoint: "https://updates.push.services.mozilla.com/wpush/v2/laptop", p256dh: "k", auth: "a" };
+    await store.saveSubscription(USER, phone, "Android");
+    await store.saveSubscription(USER, laptop, "Firefox");
+    expect((await store.getReminderSettings(USER)).endpoints.sort()).toEqual(
+      [phone.endpoint, laptop.endpoint].sort(),
+    );
+    await store.removeSubscription(USER, laptop.endpoint);
+    expect(await store.getReminderSettings(USER)).toMatchObject({ enabled: true, devices: 1 });
+    await store.removeSubscription(USER, phone.endpoint);
+    expect(await store.getReminderSettings(USER)).toMatchObject({ enabled: false, devices: 0 });
+    expect(await store.endpointOwner(phone.endpoint)).toBeNull();
+  });
+});
+
+describe("hourly sweep", () => {
+  const others = ["user-2", "user-3", "user-4"];
+
+  beforeAll(async () => {
+    const created = new Date(NOW.getTime() - 30 * 86_400_000);
+    await db.insert(schema.users).values(
+      others.map((id) => ({
+        id,
+        name: id,
+        email: `${id}@example.test`,
+        emailVerified: true,
+        createdAt: created,
+        updatedAt: created,
+      })),
+    );
+    // Each learner has two cards due.
+    const due = new Date(NOW.getTime() - 3_600_000);
+    await db.insert(schema.fsrsCards).values(
+      others.flatMap((userId) =>
+        [1, 2].map((n) => ({
+          id: `${userId}-card-${n}`,
+          userId,
+          itemType: "vocab" as const,
+          itemId: `${userId}-word-${n}`,
+          due,
+          stability: 5,
+          difficulty: 5,
+          elapsedDays: 3,
+          scheduledDays: 3,
+          reps: 3,
+          lapses: 0,
+          state: 2,
+        })),
+      ),
+    );
+    const store = await import("@/lib/reminders/store");
+    for (const userId of others) {
+      await store.saveReminderSettings(userId, { enabled: true, hour: 20 });
+      await store.saveSubscription(
+        userId,
+        { endpoint: `https://fcm.googleapis.com/fcm/send/${userId}`, p256dh: "k", auth: "a" },
+        "Android",
+      );
+    }
+    process.env.VAPID_PUBLIC_KEY = "test-public";
+    process.env.VAPID_PRIVATE_KEY = "test-private";
+  });
+
+  afterAll(() => {
+    delete process.env.VAPID_PUBLIC_KEY;
+    delete process.env.VAPID_PRIVATE_KEY;
+  });
+
+  it("claims in batches and claims nobody twice", async () => {
+    const store = await import("@/lib/reminders/store");
+    const at = new Date("2026-12-23T18:05:00Z"); // 20:05 Cairo
+    const first = await store.claimDueReminders(at, 20, 2);
+    expect(first).toHaveLength(2);
+    const rest = await store.claimDueReminders(at, 20, 2, first);
+    expect(rest).toHaveLength(1);
+    expect(await store.claimDueReminders(at, 20, 2, [...first, ...rest])).toEqual([]);
+    // A released claim is eligible again the same day.
+    await store.releaseClaim(rest[0], at);
+    expect(await store.claimDueReminders(at, 20, 2)).toEqual(rest);
+  });
+
+  it("sends in batches and gives failed users back to the next run", async () => {
+    const { runReminderSweep } = await import("@/lib/reminders/send");
+    const at = new Date("2026-12-24T18:05:00Z");
+    holder.sent = [];
+    holder.failEndpoints = new Set(["https://fcm.googleapis.com/fcm/send/user-3"]);
+    const result = await runReminderSweep(at, { batchSize: 2 });
+    expect(result).toMatchObject({ users: 3, notified: 2, retried: 1, failed: 1, more: false });
+    expect(holder.sent.sort()).toEqual([
+      "https://fcm.googleapis.com/fcm/send/user-2",
+      "https://fcm.googleapis.com/fcm/send/user-4",
+    ]);
+
+    // The push service recovers: the next hourly run reaches only the learner it missed.
+    holder.failEndpoints = new Set();
+    holder.sent = [];
+    const later = await runReminderSweep(new Date("2026-12-24T19:05:00Z"), { batchSize: 2 });
+    expect(later).toMatchObject({ users: 1, notified: 1, retried: 0 });
+    expect(holder.sent).toEqual(["https://fcm.googleapis.com/fcm/send/user-3"]);
+  });
+
+  it("stops claiming when the time budget runs out and leaves the rest for later", async () => {
+    const { runReminderSweep } = await import("@/lib/reminders/send");
+    const result = await runReminderSweep(new Date("2026-12-25T18:05:00Z"), {
+      batchSize: 1,
+      budgetMs: -1,
+    });
+    expect(result).toMatchObject({ users: 0, more: true });
+    const store = await import("@/lib/reminders/store");
+    expect(await store.claimDueReminders(new Date("2026-12-25T18:05:00Z"), 20, 50)).toHaveLength(3);
   });
 });

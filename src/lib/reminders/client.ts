@@ -104,3 +104,23 @@ export async function unsubscribeThisDevice(): Promise<string | null> {
   await subscription.unsubscribe().catch(() => undefined);
   return endpoint;
 }
+
+/**
+ * Before signing out: this browser stops getting the learner's reminders, so a shared
+ * device never shows the previous learner's due cards. Best effort and quick; sign-out
+ * never waits on it for long.
+ */
+export async function forgetThisDeviceOnSignOut(): Promise<void> {
+  const work = (async () => {
+    const endpoint = await unsubscribeThisDevice();
+    if (!endpoint) return;
+    await fetch("/api/reminders", {
+      method: "DELETE",
+      credentials: "same-origin",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint }),
+    });
+  })().catch(() => undefined);
+  await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 3_000))]);
+}

@@ -125,19 +125,23 @@ self.addEventListener("pushsubscriptionchange", (event) => {
         userVisibleOnly: true,
         applicationServerKey: key,
       });
-      await fetch("/api/reminders", {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subscription: subscription.toJSON() }),
+      // One request saves the new subscription and, only once that is stored, drops the old
+      // one on the server. A failed save is retried; if it still fails, the progress page
+      // shows this device as off so the learner can turn it on again.
+      const body = JSON.stringify({
+        subscription: subscription.toJSON(),
+        replaces: event.oldSubscription?.endpoint,
       });
-      if (event.oldSubscription?.endpoint) {
-        await fetch("/api/reminders", {
-          method: "DELETE",
+      for (const wait of [0, 2000, 8000]) {
+        if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+        const response = await fetch("/api/reminders", {
+          method: "PUT",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ endpoint: event.oldSubscription.endpoint }),
-        });
+          body,
+        }).catch(() => null);
+        // 4xx (signed out, owned by another account) won't change on a retry.
+        if (response && response.status < 500) return;
       }
     })().catch(() => undefined),
   );

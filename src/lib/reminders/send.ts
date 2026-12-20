@@ -8,6 +8,7 @@ import {
   getReminderFacts,
   listSubscriptions,
   markDelivered,
+  releaseClaim,
 } from "./store";
 
 /** What the browser's service worker receives. */
@@ -24,14 +25,19 @@ export interface SendResult {
 /** A notification nobody saw in 12 hours is stale: tomorrow brings a fresh one. */
 const REMINDER_TTL_SECONDS = 12 * 60 * 60;
 
-/** Sends one payload to every device of a user, dropping devices the push service has forgotten. */
+/**
+ * Sends one payload to every device of a user (or only the one with `onlyEndpoint`),
+ * dropping devices the push service has forgotten.
+ */
 export async function sendToUser(
   userId: string,
   payload: PushPayload,
   config: PushConfig,
+  onlyEndpoint?: string,
 ): Promise<SendResult> {
   const result: SendResult = { sent: 0, removed: 0, failed: 0 };
-  const subscriptions = await listSubscriptions(userId);
+  const all = await listSubscriptions(userId);
+  const subscriptions = onlyEndpoint ? all.filter((s) => s.endpoint === onlyEndpoint) : all;
   const body = JSON.stringify(payload);
 
   await Promise.all(
@@ -93,35 +99,91 @@ export interface SweepResult {
   sent: number;
   removed: number;
   failed: number;
+  /** Users given back to the next run because every send to them failed. */
+  retried: number;
+  /** True when the time budget ran out with users still waiting; the next run continues. */
+  more: boolean;
+}
+
+/** Users claimed and sent to at once; each send times out after 10 s. */
+export const SWEEP_BATCH_SIZE = 10;
+/** Stop claiming new batches after this long, well inside the route's 60 s limit. */
+export const SWEEP_BUDGET_MS = 35_000;
+
+type UserOutcome = "notified" | "skipped" | "retry" | "none";
+
+async function remindUser(
+  userId: string,
+  now: Date,
+  config: PushConfig,
+  totals: SweepResult,
+): Promise<UserOutcome> {
+  try {
+    const message = buildReminderMessage(await getReminderFacts(userId, now));
+    if (!message) return "skipped";
+    const result = await sendToUser(userId, reminderPayload(message), config);
+    totals.sent += result.sent;
+    totals.removed += result.removed;
+    totals.failed += result.failed;
+    if (result.sent > 0) return "notified";
+    // Every device failed for a passing reason: let the next hourly run try again today.
+    if (result.failed > 0) {
+      await releaseClaim(userId, now);
+      return "retry";
+    }
+    return "none";
+  } catch (err) {
+    totals.failed += 1;
+    console.error("[reminders] user failed", err instanceof Error ? err.message : err);
+    await releaseClaim(userId, now).catch(() => undefined);
+    return "retry";
+  }
 }
 
 /**
  * The hourly cron job: every user whose reminder hour has come today gets one reminder,
- * but only when cards are actually due.
+ * but only when cards are actually due. Users are claimed in small batches; whoever the
+ * time budget doesn't reach stays unclaimed for the next run.
  */
-export async function runReminderSweep(now = new Date()): Promise<SweepResult | null> {
+export async function runReminderSweep(
+  now = new Date(),
+  options: { batchSize?: number; budgetMs?: number } = {},
+): Promise<SweepResult | null> {
   const config = getPushConfig();
   if (!config) return null;
 
-  const userIds = await claimDueReminders(now, studyHour(now));
-  const totals: SweepResult = { users: userIds.length, notified: 0, skipped: 0, sent: 0, removed: 0, failed: 0 };
+  const batchSize = options.batchSize ?? SWEEP_BATCH_SIZE;
+  const budgetMs = options.budgetMs ?? SWEEP_BUDGET_MS;
+  const started = Date.now();
+  const hour = studyHour(now);
+  const totals: SweepResult = {
+    users: 0,
+    notified: 0,
+    skipped: 0,
+    sent: 0,
+    removed: 0,
+    failed: 0,
+    retried: 0,
+    more: false,
+  };
+  const seen = new Set<string>();
 
-  for (const userId of userIds) {
-    try {
-      const message = buildReminderMessage(await getReminderFacts(userId, now));
-      if (!message) {
-        totals.skipped += 1;
-        continue;
-      }
-      const result = await sendToUser(userId, reminderPayload(message), config);
-      if (result.sent > 0) totals.notified += 1;
-      totals.sent += result.sent;
-      totals.removed += result.removed;
-      totals.failed += result.failed;
-    } catch (err) {
-      totals.failed += 1;
-      console.error("[reminders] user failed", err instanceof Error ? err.message : err);
+  for (;;) {
+    if (Date.now() - started > budgetMs) {
+      totals.more = true;
+      break;
     }
+    const userIds = await claimDueReminders(now, hour, batchSize, [...seen]);
+    if (userIds.length === 0) break;
+    userIds.forEach((id) => seen.add(id));
+    totals.users += userIds.length;
+    const outcomes = await Promise.all(userIds.map((id) => remindUser(id, now, config, totals)));
+    for (const outcome of outcomes) {
+      if (outcome === "notified") totals.notified += 1;
+      else if (outcome === "skipped") totals.skipped += 1;
+      else if (outcome === "retry") totals.retried += 1;
+    }
+    if (userIds.length < batchSize) break;
   }
   return totals;
 }

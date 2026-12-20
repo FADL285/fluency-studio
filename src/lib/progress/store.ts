@@ -10,6 +10,7 @@ import {
 } from "@/lib/daily-plan/activity";
 import { getDb, isDatabaseConfigured, schema, type AppDatabase } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
+import { countReadyNow } from "@/lib/fsrs/ready-now";
 import { listCoursesForUser } from "@/features/courses/store";
 import {
   CARD_STATE,
@@ -51,7 +52,20 @@ async function loadCourses(userId: string): Promise<CourseProgress[]> {
 export async function getProgressForUser(
   user: AuthenticatedUser,
   now = new Date(),
+  /** The learner's device time zone, for when today's new-card limit resets. */
+  deviceTimeZone: string = STUDY_TIME_ZONE,
 ): Promise<ProgressResponse> {
+  const [progress, readyNow] = await Promise.all([
+    loadProgress(user, now),
+    countReadyNow(user.id, deviceTimeZone, now),
+  ]);
+  return { ...progress, readyNow };
+}
+
+async function loadProgress(
+  user: AuthenticatedUser,
+  now: Date,
+): Promise<Omit<ProgressResponse, "readyNow">> {
   const todayKey = studyDayKey(now);
   const historyStart = new Date(now.getTime() - (HISTORY_DAYS + 1) * DAY_MS);
   const retentionStart = new Date(now.getTime() - RETENTION_DAYS * DAY_MS);

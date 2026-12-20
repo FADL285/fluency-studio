@@ -35,4 +35,6 @@ export interface ProgressResponse {
   retention: { rate: number | null; reviews: number };
   cards: { total: number; new: number; learning: number; young: number; mature: number };
   courses: CourseProgress[];
+  /** Cards the review queue shows right now (due reviews plus new cards today's limit allows). */
+  readyNow: number;
 }
