@@ -33,6 +33,7 @@ import type {
   UserProfileDto,
 } from "@/lib/types/domain";
 import { CopyableBlock, McpConnectorsHub } from "@/features/settings/mcp-connectors-hub";
+import { ReviewPaceCard } from "@/features/settings/review-pace-card";
 import { cn } from "@/lib/utils";
 
 interface ApiKeySummary {
@@ -367,6 +368,8 @@ export default function SettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      <ReviewPaceCard />
 
       {/* 2. Personal API Key & Official Gemini App Remote MCP Integration */}
       <Card>
