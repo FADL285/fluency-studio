@@ -96,12 +96,16 @@ export async function subscribeThisDevice(publicKey: string): Promise<PushSubscr
   return subscription.toJSON();
 }
 
-/** Stops push on this browser and returns the endpoint that should be forgotten on the server. */
+/**
+ * Stops push on this browser and returns the endpoint that should be forgotten on the server.
+ * Throws when the browser refuses, so callers never report a subscription gone that isn't.
+ */
 export async function unsubscribeThisDevice(): Promise<string | null> {
   const subscription = await currentSubscription();
   if (!subscription) return null;
   const endpoint = subscription.endpoint;
-  await subscription.unsubscribe().catch(() => undefined);
+  const removed = await subscription.unsubscribe();
+  if (!removed) throw new Error("This browser couldn't turn notifications off. Try again.");
   return endpoint;
 }
 

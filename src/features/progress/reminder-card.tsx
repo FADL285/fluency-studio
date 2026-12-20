@@ -94,7 +94,9 @@ export function ReminderCard() {
         if (endpoint) {
           try {
             // The server keeps the reminder on for other devices and turns it off with the last.
-            store(await send("DELETE", "/api/reminders", { endpoint }));
+            // One retry covers a passing network error.
+            const forget = () => send("DELETE", "/api/reminders", { endpoint });
+            store(await forget().catch(() => new Promise((r) => setTimeout(r, 1500)).then(forget)));
           } catch {
             void client.invalidateQueries({ queryKey: queryKeys.reminders() });
             toast("Turned off on this device. The server will drop it on the next reminder.");
