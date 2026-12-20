@@ -107,12 +107,14 @@ describe("recall card prompts", () => {
     expect(maskTermInSentence("Let's touch base tomorrow.", "touch base")).toBe(
       "Let's _____ tomorrow.",
     );
-    expect(maskTermInSentence("Two cars passed.", "car")).toBe("Two _____ passed.");
     expect(maskTermInSentence("He hates that hat.", "hat")).toBe("He hates that _____.");
+    expect(maskTermInSentence("His greeting was hi.", "hi")).toBe("His greeting was _____.");
   });
 
   it("never blanks a different word, and skips the sentence when only another form is used", () => {
     expect(maskTermInSentence("Show me your card.", "car")).toBeNull();
+    expect(maskTermInSentence("His greeting was warm.", "hi")).toBeNull();
+    expect(maskTermInSentence("Two cars passed.", "car")).toBeNull();
     expect(maskTermInSentence("The band played.", "ban")).toBeNull();
     expect(maskTermInSentence("She stared at the sky.", "star")).toBeNull();
     expect(maskTermInSentence("The fire singed his hair.", "sing")).toBeNull();
