@@ -7,6 +7,10 @@ export const queryKeys = {
   me: () => ["me"] as const,
   vocab: (filters: Record<string, string>) => ["vocab", filters] as const,
   grammar: (filters: Record<string, string>) => ["grammar", filters] as const,
+  /** Goal minutes, streak, history and forecast from /api/progress. */
+  progress: () => ["progress"] as const,
+  /** Daily reminder settings from /api/reminders (not persisted: depends on this device). */
+  reminders: () => ["reminders"] as const,
 };
 
 /** Query roots kept in IndexedDB so the next app open can draw them instantly. */
@@ -14,7 +18,8 @@ export const PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "me",
   "vocab",
   "grammar",
+  "progress",
 ]);
 
 /** Roots whose data changes when the learner saves, reviews or deletes study items. */
-export const STUDY_DATA_ROOTS = ["me", "vocab", "grammar"] as const;
+export const STUDY_DATA_ROOTS = ["me", "vocab", "grammar", "progress"] as const;

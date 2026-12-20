@@ -850,3 +850,47 @@ export const reviewSettings = pgTable("review_settings", {
   sessionSize: integer("session_size").notNull().default(20),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+// ============================================================================
+// 30-31: Daily review reminders (Web Push)
+// ============================================================================
+
+/** One row per browser/device that allowed notifications. */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    lastSuccessAt: timestamp("last_success_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("push_subscriptions_endpoint_uidx").on(t.endpoint),
+    index("push_subscriptions_user_idx").on(t.userId),
+  ],
+);
+
+/** The learner's daily reminder: on/off and the Cairo hour it should arrive. */
+export const studyReminders = pgTable(
+  "study_reminders",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    /** Local hour (0-23) in the study time zone. */
+    reminderHour: integer("reminder_hour").notNull().default(20),
+    /** YYYY-MM-DD of the last day a reminder was handled, so each day sends at most once. */
+    lastSentDay: text("last_sent_day"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("study_reminders_enabled_hour_idx").on(t.enabled, t.reminderHour)],
+);

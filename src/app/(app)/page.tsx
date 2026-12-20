@@ -8,7 +8,6 @@ import {
   BookOpen,
   BookOpenText,
   CheckCircle2,
-  Flame,
   GraduationCap,
   Headphones,
   Mic,
@@ -23,7 +22,7 @@ import { useStudioSession } from "@/components/layout/app-shell";
 import { ArText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { TodayGoalCard } from "@/features/progress/today-goal-card";
 import { resolveNextStep } from "@/lib/daily-plan/next-step";
 import { useDailyPlan } from "@/lib/query/study-queries";
 
@@ -86,10 +85,7 @@ export default function TodayHomePage() {
   const firstName = profile?.name?.split(" ")[0] ?? "there";
   const dailyGoalMinutes = profile?.dailyGoalMinutes ?? 20;
   const targetBand = profile?.targetIeltsBand ?? 8.0;
-  const weeklyTargetMinutes = dailyGoalMinutes * 7;
 
-  const streakCount = summary?.streakCount ?? 0;
-  const weeklyMinutes = summary?.weeklyMinutes ?? 0;
   const overallCefr = summary?.overallCefr ?? "B2";
   const estimatedBand = summary?.estimatedIeltsBand ?? 7.0;
   const hasBandEvidence = summary?.hasBandEvidence ?? false;
@@ -303,47 +299,7 @@ export default function TodayHomePage() {
         aria-label="Your progress"
         className="grid grid-cols-2 gap-3 sm:grid-cols-3"
       >
-        <Card>
-          <CardContent className="flex flex-col gap-1 p-4">
-            <span className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
-              <Flame className="size-3.5 text-accent-ink" aria-hidden="true" />
-              Streak
-            </span>
-            {loading ? (
-              <div className="h-7 w-16 rounded bg-surface-muted motion-safe:animate-pulse" />
-            ) : (
-              <span className="font-display text-2xl font-semibold text-ink">
-                {streakCount}{" "}
-                <span className="text-sm font-normal text-ink-muted">
-                  {streakCount === 1 ? "day" : "days"}
-                </span>
-              </span>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="flex flex-col gap-2 p-4">
-            <span className="text-xs font-medium text-ink-muted">This week</span>
-            {loading ? (
-              <div className="h-7 w-20 rounded bg-surface-muted motion-safe:animate-pulse" />
-            ) : (
-              <>
-                <span className="font-display text-2xl font-semibold text-ink">
-                  {weeklyMinutes}{" "}
-                  <span className="text-sm font-normal text-ink-muted">
-                    / {weeklyTargetMinutes} min
-                  </span>
-                </span>
-                <Progress
-                  value={weeklyMinutes}
-                  max={weeklyTargetMinutes}
-                  label="Weekly study minutes"
-                />
-              </>
-            )}
-          </CardContent>
-        </Card>
+        <TodayGoalCard fallbackGoal={dailyGoalMinutes} />
 
         <Card className="col-span-2 sm:col-span-1">
           <CardContent className="flex flex-col gap-1 p-4">

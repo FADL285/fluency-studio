@@ -1,0 +1,32 @@
+# Copy this file to .github/workflows/daily-reminders.yml to turn on the hourly reminder job.
+# (It lives here because automated pushes cannot add workflow files.)
+
+name: Daily review reminders
+
+# Runs twice an hour; the app sends each learner's reminder once, in the hour they picked
+# (Cairo time). The :37 run retries anything the :07 run couldn't finish (an interrupted run's
+# claims expire after 10 minutes), so even an 11 PM reminder gets a second try before midnight.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call the reminder endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://fluency-studio.fadl.info' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not set; skipping."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/reminders"

@@ -7,8 +7,10 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { signOut } from "@/lib/auth/client";
+import { forgetThisDeviceOnSignOut } from "@/lib/reminders/client";
 import { removePersistedQueryCache } from "@/lib/query/persister";
-import { ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
+import { queryKeys } from "@/lib/query/keys";
+import { BarChart3, ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { CefrLevel } from "@/lib/types/domain";
@@ -209,8 +211,18 @@ function AccountMenu({
   async function handleSignOut() {
     setPending(true);
     try {
-      const result = await signOut();
-      if (result.error) throw new Error();
+      // While the session is still valid, so the server can drop this device too.
+      const cleaned = await forgetThisDeviceOnSignOut();
+      const result = await signOut().catch(() => ({ error: true }));
+      if (result.error) {
+        // Still signed in, but this device's reminder may be gone now: show the truth.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.reminders() });
+        window.dispatchEvent(new Event("fluency:reminders-changed"));
+        throw new Error();
+      }
+      if (!cleaned) {
+        toast.warning("Signed out, but this device's reminders could not be fully turned off.");
+      }
       try {
         localStorage.setItem("fluency:auth-event", String(Date.now()));
       } catch {
@@ -267,6 +279,18 @@ function AccountMenu({
           <Badge variant="primary">{isDemoMode ? "Demo Mode" : isOwner ? "Owner" : "Member"}</Badge>
         </div>
         <div id={menuId} role="menu" aria-label="Account">
+          <Link
+            role="menuitem"
+            tabIndex={-1}
+            href="/progress"
+            className={itemClass}
+            onClick={() => {
+              trigger.current?.focus();
+              setOpen(false);
+            }}
+          >
+            <BarChart3 size={18} aria-hidden /> Progress &amp; reminder
+          </Link>
           <Link
             role="menuitem"
             tabIndex={-1}
