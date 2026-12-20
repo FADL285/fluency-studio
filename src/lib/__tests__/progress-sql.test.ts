@@ -2,6 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/lib/db/schema";
@@ -346,6 +347,33 @@ describe("hourly sweep", () => {
     const later = await runReminderSweep(new Date("2026-12-24T19:05:00Z"), { batchSize: 2 });
     expect(later).toMatchObject({ users: 1, notified: 1, retried: 0 });
     expect(holder.sent).toEqual(["https://fcm.googleapis.com/fcm/send/user-3"]);
+  });
+
+  it("never resends a reminder that a run delivered before it died", async () => {
+    const { runReminderSweep } = await import("@/lib/reminders/send");
+    // user-2 got today's reminder at 20:05, then the run died before marking the day done:
+    // its claim is still pending and expires.
+    await db
+      .update(schema.studyReminders)
+      .set({ lastSentDay: "2026-12-24~pending", updatedAt: new Date("2026-12-24T18:05:00Z") })
+      .where(eq(schema.studyReminders.userId, "user-2"));
+    holder.sent = [];
+    const result = await runReminderSweep(new Date("2026-12-24T18:37:00Z"), { batchSize: 5 });
+    expect(result).toMatchObject({ users: 1, notified: 0, skipped: 1 });
+    expect(holder.sent).toEqual([]);
+  });
+
+  it("treats an empty test endpoint as no device, never as every device", async () => {
+    const { sendToUser } = await import("@/lib/reminders/send");
+    holder.sent = [];
+    const result = await sendToUser(
+      "user-2",
+      { title: "t", body: "b", url: "/vault", tag: "daily-review" },
+      { publicKey: "p", privateKey: "k", subject: "https://example.test" },
+      "",
+    );
+    expect(result).toEqual({ sent: 0, removed: 0, failed: 0 });
+    expect(holder.sent).toEqual([]);
   });
 
   it("stops claiming when the time budget runs out and leaves the rest for later", async () => {

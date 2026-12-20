@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { signOut } from "@/lib/auth/client";
 import { forgetThisDeviceOnSignOut } from "@/lib/reminders/client";
 import { removePersistedQueryCache } from "@/lib/query/persister";
+import { queryKeys } from "@/lib/query/keys";
 import { BarChart3, ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -211,9 +212,17 @@ function AccountMenu({
     setPending(true);
     try {
       // While the session is still valid, so the server can drop this device too.
-      await forgetThisDeviceOnSignOut();
-      const result = await signOut();
-      if (result.error) throw new Error();
+      const cleaned = await forgetThisDeviceOnSignOut();
+      const result = await signOut().catch(() => ({ error: true }));
+      if (result.error) {
+        // Still signed in, but this device's reminder may be gone now: show the truth.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.reminders() });
+        window.dispatchEvent(new Event("fluency:reminders-changed"));
+        throw new Error();
+      }
+      if (!cleaned) {
+        toast.warning("Signed out, but this device's reminders could not be fully turned off.");
+      }
       try {
         localStorage.setItem("fluency:auth-event", String(Date.now()));
       } catch {

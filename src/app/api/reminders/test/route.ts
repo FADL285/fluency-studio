@@ -8,7 +8,7 @@ import { getReminderFacts } from "@/lib/reminders/store";
 
 export const runtime = "nodejs";
 
-const bodySchema = z.object({ endpoint: z.string().max(2048) });
+const bodySchema = z.object({ endpoint: z.string().min(1).max(2048) });
 
 /**
  * POST /api/reminders/test  { endpoint }

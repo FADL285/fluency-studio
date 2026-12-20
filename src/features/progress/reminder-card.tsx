@@ -70,6 +70,17 @@ export function ReminderCard() {
   );
   const store = (next: unknown) =>
     client.setQueryData(queryKeys.reminders(), next as ReminderSettingsResponse);
+  const refreshHere = React.useCallback(async () => {
+    const sub = await currentSubscription().catch(() => null);
+    setHereEndpoint(sub?.endpoint ?? null);
+  }, []);
+
+  React.useEffect(() => {
+    // Sign-out (even a failed one) may have removed this device's subscription.
+    const onChange = () => void refreshHere();
+    window.addEventListener("fluency:reminders-changed", onChange);
+    return () => window.removeEventListener("fluency:reminders-changed", onChange);
+  }, [refreshHere]);
 
   const toggle = async (on: boolean) => {
     if (!data?.publicKey && on) return;
@@ -78,11 +89,18 @@ export function ReminderCard() {
       if (on) {
         const subscription = await subscribeThisDevice(data!.publicKey!);
         try {
-          store(await send("PUT", "/api/reminders", { enabled: true, hour: data!.hour, subscription }));
+          // No hour here: enrolling a device keeps whatever hour the account already has.
+          store(await send("PUT", "/api/reminders", { enabled: true, subscription }));
         } catch (err) {
-          // The server didn't save it: don't leave a browser subscription nobody can reach.
-          await unsubscribeThisDevice().catch(() => null);
-          setHereEndpoint(null);
+          // The server may not have saved it: don't leave a browser subscription nobody can
+          // reach. If even that fails, show what is really there instead of guessing.
+          try {
+            await unsubscribeThisDevice();
+            setHereEndpoint(null);
+          } catch {
+            await refreshHere();
+          }
+          void client.invalidateQueries({ queryKey: queryKeys.reminders() });
           throw err;
         }
         setHereEndpoint(subscription.endpoint ?? null);

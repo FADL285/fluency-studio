@@ -8,7 +8,17 @@ import { getDailyPacing } from "./review-settings";
  * Cards the review queue would show right now: every due review plus only the new cards
  * today's new-card limit still allows (the same rule as GET /api/fsrs/cards).
  */
-export async function countReadyNow(userId: string, timeZone: string, now = new Date()): Promise<number> {
+export async function countReadyNow(
+  userId: string,
+  timeZone: string,
+  now = new Date(),
+  /**
+   * "reviews-only": if today's new-card count can't be read, promise only the due reviews
+   * (fine for a button). "throw": let the caller retry later (the reminder must not mistake
+   * a failed read for "nothing due").
+   */
+  onPacingError: "reviews-only" | "throw" = "reviews-only",
+): Promise<number> {
   let dueReviews: number;
   let dueNew: number;
   if (!isDatabaseConfigured()) {
@@ -28,8 +38,12 @@ export async function countReadyNow(userId: string, timeZone: string, now = new 
     dueNew = Number(row?.fresh ?? 0);
   }
   if (dueNew === 0) return dueReviews;
-  // If today's count can't be read, only the reviews are promised.
-  const pacing = await getDailyPacing(userId, timeZone, now).catch(() => null);
-  if (!pacing) return dueReviews;
+  let pacing;
+  try {
+    pacing = await getDailyPacing(userId, timeZone, now);
+  } catch (err) {
+    if (onPacingError === "throw") throw err;
+    return dueReviews;
+  }
   return countDueWithLimit({ dueReviews, dueNew, newLeft: pacing.newLeft }).due;
 }

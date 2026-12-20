@@ -98,33 +98,42 @@ export async function subscribeThisDevice(publicKey: string): Promise<PushSubscr
 
 /**
  * Stops push on this browser and returns the endpoint that should be forgotten on the server.
- * Throws when the browser refuses, so callers never report a subscription gone that isn't.
+ * `unsubscribe()` resolving false means it was already inactive, which is just as good; a
+ * rejection is a real failure and is thrown, so callers never report a live subscription gone.
  */
 export async function unsubscribeThisDevice(): Promise<string | null> {
   const subscription = await currentSubscription();
   if (!subscription) return null;
   const endpoint = subscription.endpoint;
-  const removed = await subscription.unsubscribe();
-  if (!removed) throw new Error("This browser couldn't turn notifications off. Try again.");
+  await subscription.unsubscribe();
   return endpoint;
 }
 
 /**
  * Before signing out: this browser stops getting the learner's reminders, so a shared
- * device never shows the previous learner's due cards. Best effort and quick; sign-out
- * never waits on it for long.
+ * device never shows the previous learner's due cards. The browser unsubscribe and the
+ * server delete are tried independently, so either one alone still cuts the channel.
+ * Returns whether both worked; sign-out never waits on it for long.
  */
-export async function forgetThisDeviceOnSignOut(): Promise<void> {
+export async function forgetThisDeviceOnSignOut(): Promise<boolean> {
   const work = (async () => {
-    const endpoint = await unsubscribeThisDevice();
-    if (!endpoint) return;
-    await fetch("/api/reminders", {
-      method: "DELETE",
-      credentials: "same-origin",
-      keepalive: true,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ endpoint }),
-    });
-  })().catch(() => undefined);
-  await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 3_000))]);
+    const subscription = await currentSubscription();
+    if (!subscription) return true;
+    const endpoint = subscription.endpoint;
+    const [browser, server] = await Promise.allSettled([
+      subscription.unsubscribe(),
+      fetch("/api/reminders", {
+        method: "DELETE",
+        credentials: "same-origin",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint }),
+      }).then((response) => {
+        if (!response.ok) throw new Error(`DELETE ${response.status}`);
+      }),
+    ]);
+    return browser.status === "fulfilled" && server.status === "fulfilled";
+  })().catch(() => false);
+  const timedOut = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3_000));
+  return Promise.race([work, timedOut]);
 }

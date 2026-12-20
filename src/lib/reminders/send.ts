@@ -4,6 +4,7 @@ import { getPushConfig, isAllowedPushEndpoint, type PushConfig } from "./config"
 import { buildReminderMessage, type ReminderMessage } from "./message";
 import {
   claimDueReminders,
+  deliveredToday,
   forgetEndpoint,
   getReminderFacts,
   listSubscriptions,
@@ -35,10 +36,17 @@ export async function sendToUser(
   payload: PushPayload,
   config: PushConfig,
   onlyEndpoint?: string,
+  /**
+   * The daily sweep records when it delivered (so a retried claim never resends); a test
+   * send doesn't.
+   */
+  options: { deliveredAt?: Date } = {},
 ): Promise<SendResult> {
   const result: SendResult = { sent: 0, removed: 0, failed: 0 };
   const all = await listSubscriptions(userId);
-  const subscriptions = onlyEndpoint ? all.filter((s) => s.endpoint === onlyEndpoint) : all;
+  // Only "no endpoint given" means every device; any given endpoint is a strict filter.
+  const subscriptions =
+    onlyEndpoint === undefined ? all : all.filter((s) => s.endpoint === onlyEndpoint);
   const body = JSON.stringify(payload);
 
   await Promise.all(
@@ -61,7 +69,9 @@ export async function sendToUser(
           },
         );
         result.sent += 1;
-        await markDelivered(sub.endpoint, new Date()).catch(() => undefined);
+        if (options.deliveredAt) {
+          await markDelivered(sub.endpoint, options.deliveredAt).catch(() => undefined);
+        }
       } catch (err) {
         if (err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410)) {
           await forgetEndpoint(sub.endpoint);
@@ -120,17 +130,28 @@ async function remindUser(
   totals: SweepResult,
 ): Promise<UserOutcome> {
   try {
+    // A claim taken over from a run that died may already have been delivered.
+    if (await deliveredToday(userId, now)) {
+      await finishClaim(userId, now);
+      return "skipped";
+    }
     const message = buildReminderMessage(await getReminderFacts(userId, now));
     if (!message) {
       await finishClaim(userId, now);
       return "skipped";
     }
-    const result = await sendToUser(userId, reminderPayload(message), config);
+    const result = await sendToUser(userId, reminderPayload(message), config, undefined, {
+      deliveredAt: now,
+    });
     totals.sent += result.sent;
     totals.removed += result.removed;
     totals.failed += result.failed;
     if (result.sent > 0) {
-      await finishClaim(userId, now).catch(() => undefined);
+      // Delivered either way. If marking the day done still fails, deliveredToday() stops a
+      // later run from sending it again.
+      await finishClaim(userId, now).catch((err) =>
+        console.error("[reminders] finish failed", err instanceof Error ? err.message : err),
+      );
       return "notified";
     }
     // Every device failed for a passing reason: let the next hourly run try again today.

@@ -173,16 +173,17 @@ export async function removeSubscription(userId: string, endpoint: string): Prom
         eq(schema.pushSubscriptions.endpoint, endpoint),
       ),
     );
-  const [left] = await db
-    .select({ n: count() })
-    .from(schema.pushSubscriptions)
-    .where(eq(schema.pushSubscriptions.userId, userId));
-  if (Number(left?.n ?? 0) === 0) {
-    await db
-      .update(schema.studyReminders)
-      .set({ enabled: false, updatedAt: new Date() })
-      .where(eq(schema.studyReminders.userId, userId));
-  }
+  // One statement that checks and switches off together: a device enrolled a moment ago
+  // (its row is saved before it turns reminders on) is never switched off by a stale count.
+  await db
+    .update(schema.studyReminders)
+    .set({ enabled: false, updatedAt: new Date() })
+    .where(
+      and(
+        eq(schema.studyReminders.userId, userId),
+        sql`not exists (select 1 from ${schema.pushSubscriptions} where ${schema.pushSubscriptions.userId} = ${userId})`,
+      ),
+    );
 }
 
 /** Drops a subscription the push service says is gone (404/410), whoever owns it. */
@@ -230,7 +231,7 @@ export async function getReminderFacts(userId: string, now = new Date()): Promis
   if (!isDatabaseConfigured()) {
     const store = getDemoStore();
     return {
-      dueCards: await countReadyNow(userId, STUDY_TIME_ZONE, now),
+      dueCards: await countReadyNow(userId, STUDY_TIME_ZONE, now, "throw"),
       reviewedToday: store.reviewLogs.filter(
         (log) => studyDayKey(new Date(log.reviewedAt)) === todayKey,
       ).length,
@@ -243,7 +244,7 @@ export async function getReminderFacts(userId: string, now = new Date()): Promis
   // A local day is at most ~26h long; read a little more and keep only today's rows.
   const since = new Date(now.getTime() - 30 * 3_600_000);
   const [due, [today], activity] = await Promise.all([
-    countReadyNow(userId, STUDY_TIME_ZONE, now),
+    countReadyNow(userId, STUDY_TIME_ZONE, now, "throw"),
     db
       .select({ n: count() })
       .from(rl)
@@ -316,15 +317,48 @@ export async function claimDueReminders(
   return rows.map((r) => r.userId);
 }
 
-/** Today's reminder was handled (sent, or nothing was due): no more tries today. */
+/**
+ * Today's reminder was handled (sent, or nothing was due): no more tries today. Retried a
+ * few times, since a lost write would let the claim expire and the reminder go out twice.
+ */
 export async function finishClaim(userId: string, now: Date): Promise<void> {
   if (!isDatabaseConfigured()) return;
   const todayKey = studyDayKey(now);
   const sr = schema.studyReminders;
-  await getDb()
-    .update(sr)
-    .set({ lastSentDay: todayKey, updatedAt: now })
-    .where(and(eq(sr.userId, userId), eq(sr.lastSentDay, pendingKey(todayKey))));
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await getDb()
+        .update(sr)
+        .set({ lastSentDay: todayKey, updatedAt: now })
+        .where(and(eq(sr.userId, userId), eq(sr.lastSentDay, pendingKey(todayKey))));
+      return;
+    } catch (err) {
+      if (attempt >= 3) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+    }
+  }
+}
+
+/**
+ * Whether the daily reminder already reached one of this user's devices today (Cairo day).
+ * A run that takes over an expired claim checks this first, so a reminder delivered by a
+ * run that died before finishing is not sent again.
+ */
+export async function deliveredToday(userId: string, now: Date): Promise<boolean> {
+  if (!isDatabaseConfigured()) return false;
+  const ps = schema.pushSubscriptions;
+  const since = new Date(now.getTime() - 30 * 3_600_000);
+  const [row] = await getDb()
+    .select({ n: count() })
+    .from(ps)
+    .where(
+      and(
+        eq(ps.userId, userId),
+        gte(ps.lastSuccessAt, since),
+        sql`to_char(${ps.lastSuccessAt} at time zone 'UTC' at time zone ${STUDY_TIME_ZONE}, 'YYYY-MM-DD') = ${studyDayKey(now)}`,
+      ),
+    );
+  return Number(row?.n ?? 0) > 0;
 }
 
 /** Gives a claimed day back, so the next hourly run tries this user again. */
