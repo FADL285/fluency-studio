@@ -33,6 +33,12 @@ import {
   syncPendingReviews,
 } from "@/lib/fsrs/offline-db";
 import { containsArabic } from "@/lib/courses/parse";
+import { isVocabSiblingType } from "@/lib/fsrs/siblings";
+import {
+  RECALL_FLIP_LABEL,
+  RECALL_KIND_LABEL,
+  RecallCardFront,
+} from "./recall-card-front";
 import {
   DEFAULT_REVIEW_SETTINGS,
   rememberDeviceTimeZone,
@@ -394,6 +400,12 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
     cardShownAtRef.current = Date.now();
   }, [queue.length, sessionSize]);
 
+  // Recall cards (Arabic -> English, listening) hide the English word on the front.
+  const recallKind =
+    current?.vocab && isVocabSiblingType(current.card.itemType)
+      ? current.card.itemType
+      : null;
+
   const handleRate = React.useCallback(
     async (rating: FsrsRatingKey) => {
       if (!current || submitting) return;
@@ -500,7 +512,22 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
 
       if (!current) return;
 
-      if (event.key === " " && !flipped) {
+      // While a dialog (e.g. the word lookup sheet) is open, its keys belong to it:
+      // never flip or rate the card behind it.
+      if (
+        target?.closest('[role="dialog"], [role="alertdialog"]') ||
+        document.querySelector(
+          '[aria-modal="true"], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+        )
+      ) {
+        return;
+      }
+
+      // Space on a focused control (Hint, audio, a word) activates that control, not the flip.
+      const onControl = Boolean(
+        target?.closest('button, a, [role="button"], [data-word], [data-no-flip="true"]'),
+      );
+      if (event.key === " " && !flipped && !onControl) {
         event.preventDefault();
         setFlipped(true);
         return;
@@ -520,8 +547,12 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
 
   const handleCardSurfaceClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement | null;
+    // Clicks inside portals (e.g. the word lookup sheet opened from the
+    // card's sentence) bubble through the React tree but are not DOM
+    // children of the card. They must never flip it.
+    if (!target || !event.currentTarget.contains(target)) return;
     if (
-      target?.closest(
+      target.closest(
         'button, a, input, textarea, [data-word], [data-no-flip="true"]',
       )
     ) {
@@ -764,6 +795,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
               {(!prefersReducedMotion || !flipped) && (
                 <Card
                   aria-hidden={flipped}
+                  inert={flipped}
                   style={
                     prefersReducedMotion
                       ? undefined
@@ -789,7 +821,10 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                             ? current.vocab.type.replace("_", " ")
                             : "grammar note"}
                         </Badge>
-                        {(current.vocab?.lookupStruggleCount ?? 0) > 0 ? (
+                        {recallKind ? (
+                          <Badge variant="accent">{RECALL_KIND_LABEL[recallKind]}</Badge>
+                        ) : null}
+                        {!recallKind && (current.vocab?.lookupStruggleCount ?? 0) > 0 ? (
                           <Badge variant="accent" className="gap-1">
                             <Flame className="size-3" aria-hidden="true" />
                             Looked up{" "}
@@ -810,55 +845,59 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                       </Button>
                     </div>
 
-                    <div className="my-auto flex flex-col items-center gap-4 text-center py-4">
-                      <EnText
-                        as="div"
-                        className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl text-center"
-                      >
-                        {current.vocab?.term ?? current.grammar?.title ?? "Card"}
-                      </EnText>
-
-                      {current.vocab?.ipa ? (
-                        <EnText className="font-mono text-sm text-ink-muted">
-                          {current.vocab.ipa}
+                    {recallKind && current.vocab ? (
+                      <RecallCardFront kind={recallKind} vocab={current.vocab} />
+                    ) : (
+                      <div className="my-auto flex flex-col items-center gap-4 text-center py-4">
+                        <EnText
+                          as="div"
+                          className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl text-center"
+                        >
+                          {current.vocab?.term ?? current.grammar?.title ?? "Card"}
                         </EnText>
-                      ) : null}
 
-                      <div
-                        data-no-flip="true"
-                        className="flex flex-wrap items-center justify-center gap-2"
-                      >
-                        <AudioButton
-                          text={
-                            current.vocab?.term ?? current.grammar?.title ?? ""
-                          }
-                          accent="US"
-                          label="US"
-                        />
-                        <AudioButton
-                          text={
-                            current.vocab?.term ?? current.grammar?.title ?? ""
-                          }
-                          accent="UK"
-                          label="UK"
-                          variant="outline"
-                        />
-                      </div>
-
-                      {current.vocab?.sourceContexts[0]?.sentence ? (
-                        <div className="mt-2 max-w-xl rounded-2xl border border-border bg-surface-muted/60 px-4 py-3">
-                          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                            Context hint
-                          </p>
-                          <EnText
-                            as="p"
-                            className="text-sm text-ink leading-relaxed text-center"
-                          >
-                            “{current.vocab.sourceContexts[0].sentence}”
+                        {current.vocab?.ipa ? (
+                          <EnText className="font-mono text-sm text-ink-muted">
+                            {current.vocab.ipa}
                           </EnText>
+                        ) : null}
+
+                        <div
+                          data-no-flip="true"
+                          className="flex flex-wrap items-center justify-center gap-2"
+                        >
+                          <AudioButton
+                            text={
+                              current.vocab?.term ?? current.grammar?.title ?? ""
+                            }
+                            accent="US"
+                            label="US"
+                          />
+                          <AudioButton
+                            text={
+                              current.vocab?.term ?? current.grammar?.title ?? ""
+                            }
+                            accent="UK"
+                            label="UK"
+                            variant="outline"
+                          />
                         </div>
-                      ) : null}
-                    </div>
+
+                        {current.vocab?.sourceContexts[0]?.sentence ? (
+                          <div className="mt-2 max-w-xl rounded-2xl border border-border bg-surface-muted/60 px-4 py-3">
+                            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                              Context hint
+                            </p>
+                            <EnText
+                              as="p"
+                              className="text-sm text-ink leading-relaxed text-center"
+                            >
+                              “{current.vocab.sourceContexts[0].sentence}”
+                            </EnText>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-center pt-2">
                       <Button
@@ -869,7 +908,9 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                         className="w-full max-w-sm gap-2"
                       >
                         <RotateCw className="size-4" aria-hidden="true" />
-                        Show Egyptian Arabic Meaning (Space)
+                        {recallKind
+                          ? RECALL_FLIP_LABEL[recallKind]
+                          : "Show Egyptian Arabic Meaning (Space)"}
                       </Button>
                     </div>
                   </div>
@@ -880,6 +921,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
               {(!prefersReducedMotion || flipped) && (
                 <Card
                   aria-hidden={!flipped}
+                  inert={!flipped}
                   style={
                     prefersReducedMotion
                       ? undefined

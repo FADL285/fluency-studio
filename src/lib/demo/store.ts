@@ -1,3 +1,4 @@
+import { buildSiblingCards } from "@/lib/fsrs/siblings";
 import type {
   FsrsCardDto,
   GrammarNoteDto,
@@ -597,6 +598,20 @@ function createSeededDemoStore(): DemoStoreState {
       lapses: 0,
       lastReview: idx % 2 === 0 ? null : twoDaysAgo,
     })),
+    // Graduated words already earned their recall cards (Arabic -> English, listening).
+    ...vocab
+      .filter((_, idx) => idx % 2 === 1)
+      .flatMap((item, idx) =>
+        buildSiblingCards(
+          { userId: DEMO_USER_ID, itemId: item.id },
+          item.type,
+          new Date(),
+          (() => {
+            let n = 0;
+            return () => `demo-card-recall-${idx + 1}-${++n}`;
+          })(),
+        ).map((card) => ({ ...card, due: fiveMinutesAgo })),
+      ),
     {
       id: "demo-card-grammar-1",
       userId: DEMO_USER_ID,

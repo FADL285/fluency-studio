@@ -9,6 +9,8 @@ import {
   schema,
 } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
+import { ensureSiblingCardsInMemory, shouldEnsureSiblings } from "@/lib/fsrs/siblings";
+import { siblingInsertStatements } from "@/lib/fsrs/siblings-db";
 import { previewReviewIntervals, reviewFsrsCard } from "@/lib/fsrs/scheduler";
 
 /**
@@ -49,6 +51,7 @@ export async function POST(request: Request) {
     const currentCard = store.cards[cardIdx];
     const { nextCard, revlog } = await reviewFsrsCard(currentCard, rating, now);
     store.cards[cardIdx] = nextCard;
+    ensureSiblingCardsInMemory(store.cards, store.vocab, nextCard, now);
 
     const logId = crypto.randomUUID();
     store.reviewLogs.push({
@@ -130,6 +133,9 @@ export async function POST(request: Request) {
       reviewedAt: new Date(revlog.reviewedAt),
       createdAt: now,
     }),
+    ...(shouldEnsureSiblings(nextCard)
+      ? siblingInsertStatements(db, nextCard, now)
+      : []),
   ]);
 
   const previewIntervals = await previewReviewIntervals(nextCard, now);
