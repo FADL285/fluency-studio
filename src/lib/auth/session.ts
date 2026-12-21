@@ -44,7 +44,7 @@ export async function activeUser(id: string): Promise<AuthenticatedUser | null> 
  * query. Keep this check if Better Auth's session cookie cache is ever turned on: that cache
  * would otherwise vouch for a session that was deleted or a user who was suspended.
  */
-export async function activeSessionUser(
+async function activeSessionUser(
   sessionId: string,
   userId: string,
 ): Promise<AuthenticatedUser | null> {

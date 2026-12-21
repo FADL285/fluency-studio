@@ -3,7 +3,7 @@ import { openDB, type IDBPDatabase } from "idb";
 
 const DB_NAME = "fluency-studio-query-cache";
 const STORE = "kv";
-export const QUERY_CACHE_KEY = "fluency-query-cache";
+const QUERY_CACHE_KEY = "fluency-query-cache";
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 

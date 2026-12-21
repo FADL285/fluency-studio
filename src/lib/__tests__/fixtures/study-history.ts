@@ -17,7 +17,7 @@ function mulberry32(seed: number) {
   };
 }
 
-export interface FixtureCard {
+interface FixtureCard {
   id: string;
   userId: string;
   itemType: "vocab" | "grammar";
@@ -32,7 +32,7 @@ export interface FixtureCard {
   lastReview: Date | null;
 }
 
-export interface FixtureLog {
+interface FixtureLog {
   id: string;
   cardId: string;
   userId: string;

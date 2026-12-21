@@ -18,8 +18,6 @@ export const captureRequestSchema = z
     message: "Provide either text or a valid url to capture.",
   });
 
-export type CaptureRequestInput = z.infer<typeof captureRequestSchema>;
-
 /**
  * Zod validation schemas for Fluency Studio MCP server tools.
  */

@@ -47,13 +47,6 @@ export function getDb(): AppDatabase {
   return db;
 }
 
-/**
- * Convenience accessor that returns null instead of throwing in Local Demo Mode.
- */
-export function getOptionalDb(): AppDatabase | null {
-  return isDatabaseConfigured() ? getDb() : null;
-}
-
 export function rowToVocabDto(
   row: typeof schema.vocabItems.$inferSelect,
 ): VocabItemDto {

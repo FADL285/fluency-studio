@@ -7,7 +7,7 @@ import { rememberDeviceTimeZone } from "@/lib/fsrs/daily-limit";
 import { errorMessage, fetchJson } from "./fetch-json";
 import { queryKeys } from "./keys";
 
-export type ExtendedDailyPlanSummary = DailyPlanResponse;
+type ExtendedDailyPlanSummary = DailyPlanResponse;
 
 export interface MeResponse {
   profile: UserProfileDto | null;

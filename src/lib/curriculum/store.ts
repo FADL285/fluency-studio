@@ -13,7 +13,7 @@ import type { CefrLevel } from "@/lib/types/domain";
 
 export type CurriculumStatus = "not_started" | "in_progress" | "completed";
 
-export interface CurriculumProgressRecord {
+interface CurriculumProgressRecord {
   unitId: string;
   status: CurriculumStatus;
   percentComplete: number;

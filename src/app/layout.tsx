@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
 import { SwRegister } from "@/components/layout/sw-register";
 import { ThemeProvider } from "@/components/layout/theme-provider";
+import { fontVariables } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -40,13 +41,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className="h-full antialiased">
-      <head>
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-        />
-      </head>
+    <html lang="en" suppressHydrationWarning className={`${fontVariables} h-full antialiased`}>
       <body className="min-h-full bg-canvas text-ink font-sans selection:bg-primary-soft">
         <div className="studio-grain" aria-hidden="true" />
         <ThemeProvider>

@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cefrLevelSchema } from "@/features/capture/schemas";
@@ -148,6 +148,8 @@ export async function PATCH(request: Request) {
   }
 
   const db = getDb();
+  // Creates the row on a first visit; the update below then changes only the fields this
+  // request sent, so two concurrent saves of different settings never undo each other.
   const current = await getProfileForUser(user);
   const now = new Date();
 
@@ -158,32 +160,37 @@ export async function PATCH(request: Request) {
       .where(eq(schema.users.id, user.id));
   }
 
-  const nextCefr = updates.cefrBySkill
-    ? { ...current.cefrBySkill, ...updates.cefrBySkill }
-    : current.cefrBySkill;
-
-  await db
+  const [saved] = await db
     .update(schema.userProfile)
     .set({
-      cefrBySkill: nextCefr,
-      targetIeltsBand: updates.targetIeltsBand ?? current.targetIeltsBand,
-      dailyGoalMinutes: updates.dailyGoalMinutes ?? current.dailyGoalMinutes,
-      preferredAccent: updates.preferredAccent ?? current.preferredAccent,
-      ieltsTrack: updates.ieltsTrack ?? current.ieltsTrack,
+      ...(updates.cefrBySkill
+        ? {
+            cefrBySkill: sql`${schema.userProfile.cefrBySkill} || ${JSON.stringify(updates.cefrBySkill)}::jsonb`,
+          }
+        : {}),
+      ...(updates.targetIeltsBand !== undefined ? { targetIeltsBand: updates.targetIeltsBand } : {}),
+      ...(updates.dailyGoalMinutes !== undefined ? { dailyGoalMinutes: updates.dailyGoalMinutes } : {}),
+      ...(updates.preferredAccent !== undefined ? { preferredAccent: updates.preferredAccent } : {}),
+      ...(updates.ieltsTrack !== undefined ? { ieltsTrack: updates.ieltsTrack } : {}),
       updatedAt: now,
     })
-    .where(eq(schema.userProfile.userId, user.id));
+    .where(eq(schema.userProfile.userId, user.id))
+    .returning();
 
   return NextResponse.json(
     {
       profile: {
         ...current,
         name: updates.name ?? current.name,
-        cefrBySkill: nextCefr,
-        targetIeltsBand: updates.targetIeltsBand ?? current.targetIeltsBand,
-        dailyGoalMinutes: updates.dailyGoalMinutes ?? current.dailyGoalMinutes,
-        preferredAccent: updates.preferredAccent ?? current.preferredAccent,
-        ieltsTrack: updates.ieltsTrack ?? current.ieltsTrack,
+        ...(saved
+          ? {
+              cefrBySkill: saved.cefrBySkill,
+              targetIeltsBand: saved.targetIeltsBand,
+              dailyGoalMinutes: saved.dailyGoalMinutes,
+              preferredAccent: saved.preferredAccent,
+              ieltsTrack: saved.ieltsTrack,
+            }
+          : {}),
       },
     },
     { status: 200 },

@@ -1,4 +1,4 @@
-export interface DictationTokenDiff {
+interface DictationTokenDiff {
   target: string;
   actual: string | null;
   status: "correct" | "missed" | "mismatch";

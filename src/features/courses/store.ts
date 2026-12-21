@@ -810,13 +810,6 @@ export async function getCourseHomeForUser(
   };
 }
 
-/** The most recently touched lesson, for the Today "Continue your course" card. */
-export async function getContinueLessonForUser(
-  userId: string,
-): Promise<ContinueLessonDto | null> {
-  return continueLessonFromGraph(await loadCourseGraph(userId));
-}
-
 function continueLessonFromGraph(
   graph: Awaited<ReturnType<typeof loadCourseGraph>>,
 ): ContinueLessonDto | null {

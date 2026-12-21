@@ -117,9 +117,9 @@ export interface SweepResult {
 }
 
 /** Users claimed and sent to at once; each send times out after 10 s. */
-export const SWEEP_BATCH_SIZE = 10;
+const SWEEP_BATCH_SIZE = 10;
 /** Stop claiming new batches after this long, well inside the route's 60 s limit. */
-export const SWEEP_BUDGET_MS = 35_000;
+const SWEEP_BUDGET_MS = 35_000;
 
 type UserOutcome = "notified" | "skipped" | "retry" | "none";
 

@@ -1,7 +1,7 @@
 import { Communicate } from "@travisvn/edge-tts";
 import type { AccentPreference } from "@/lib/types/domain";
 
-export const EDGE_TTS_VOICES: Record<AccentPreference, string> = {
+const EDGE_TTS_VOICES: Record<AccentPreference, string> = {
   US: "en-US-AriaNeural",
   UK: "en-GB-SoniaNeural",
 };

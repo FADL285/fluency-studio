@@ -5,7 +5,7 @@ import { getDemoStore } from "@/lib/demo/store";
 import { countReadyNow } from "@/lib/fsrs/ready-now";
 import type { ReminderFacts } from "./message";
 
-export const DEFAULT_REMINDER_HOUR = 20;
+const DEFAULT_REMINDER_HOUR = 20;
 
 export interface ReminderSettings {
   enabled: boolean;
@@ -266,7 +266,7 @@ export async function getReminderFacts(userId: string, now = new Date()): Promis
 }
 
 /** How long a claim holds before a run that died mid-batch lets the next run retry it. */
-export const CLAIM_LEASE_MS = 10 * 60_000;
+const CLAIM_LEASE_MS = 10 * 60_000;
 
 /** lastSentDay while a run is working on today's reminder; plain `YYYY-MM-DD` once handled. */
 function pendingKey(todayKey: string): string {

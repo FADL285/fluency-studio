@@ -78,7 +78,7 @@ export async function saveReviewSettings(
 }
 
 /** New cards rated for the first time since `since` (a review log keeps the state before rating). */
-export async function countNewIntroducedSince(userId: string, since: Date): Promise<number> {
+async function countNewIntroducedSince(userId: string, since: Date): Promise<number> {
   if (!isDatabaseConfigured()) {
     const sinceMs = since.getTime();
     return getDemoStore().reviewLogs.filter(

@@ -22,7 +22,7 @@ export const VOCAB_SIBLING_TYPES = ["vocab_reverse", "vocab_listen"] as const;
 export type VocabSiblingType = (typeof VOCAB_SIBLING_TYPES)[number];
 
 /** Days after graduation before each sibling first shows up (spaced, not same session). */
-export const SIBLING_FIRST_DUE_DAYS: Record<VocabSiblingType, number> = {
+const SIBLING_FIRST_DUE_DAYS: Record<VocabSiblingType, number> = {
   vocab_reverse: 1,
   vocab_listen: 2,
 };

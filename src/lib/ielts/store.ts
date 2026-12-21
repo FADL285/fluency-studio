@@ -90,7 +90,7 @@ export interface IeltsSpeakingPromptDto {
   sampleResponse: string;
 }
 
-export interface IeltsDrillQuestionDto {
+interface IeltsDrillQuestionDto {
   id: string;
   type: "tfng" | "matching_headings" | "summary_completion" | "mcq";
   prompt: string;
@@ -153,7 +153,7 @@ export interface AssistantSnapshotSummary {
   benchmarkDue: boolean;
 }
 
-export interface RetrievedRagChunk {
+interface RetrievedRagChunk {
   sourceType: "vocab" | "grammar" | "correction" | "weak_sound" | "ielts";
   id: string;
   label: string;
@@ -202,7 +202,7 @@ interface UserIeltsBucket {
   assistantMessages: AssistantMessageDto[];
 }
 
-export interface IeltsDemoStoreState {
+interface IeltsDemoStoreState {
   users: Record<string, UserIeltsBucket>;
 }
 
@@ -214,7 +214,7 @@ const globalForIeltsStore = globalThis as typeof globalThis & {
 // Question Banks & Prompt Libraries
 // ============================================================================
 
-export const PLACEMENT_QUESTIONS: BenchmarkQuestionItem[] = [
+const PLACEMENT_QUESTIONS: BenchmarkQuestionItem[] = [
   {
     id: "pl-1",
     skill: "grammar",
@@ -414,7 +414,7 @@ export const EFSET_QUICK_QUESTIONS: BenchmarkQuestionItem[] = [
   PLACEMENT_QUESTIONS[9], // C2 grammar
 ];
 
-export const EFSET_FULL_QUESTIONS: BenchmarkQuestionItem[] = [
+const EFSET_FULL_QUESTIONS: BenchmarkQuestionItem[] = [
   ...PLACEMENT_QUESTIONS,
   {
     id: "ef-11",
@@ -1622,7 +1622,7 @@ export async function saveIeltsAttemptForUser(
   return attempt;
 }
 
-export function computeBandEstimator(params: {
+function computeBandEstimator(params: {
   attempts: IeltsAttemptDto[];
   benchmarks: BenchmarkTestDto[];
   targetBand: number;

@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { FsrsDueCardView, FsrsRatingKey } from "@/lib/types/domain";
 
-export interface CachedDueCardRecord {
+interface CachedDueCardRecord {
   id: string;
   userId?: string;
   view: FsrsDueCardView;
@@ -162,7 +162,7 @@ export async function getPendingOfflineReviews(
 /**
  * Removes synced offline review entries from IndexedDB by ID.
  */
-export async function clearPendingOfflineReviews(ids: string[]): Promise<void> {
+async function clearPendingOfflineReviews(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
   const db = await getOfflineDb();
   if (!db) return;

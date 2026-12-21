@@ -149,6 +149,14 @@ function getMemoryAiCacheMap(): Map<string, unknown> {
 }
 
 /**
+ * The value this process last wrote for a cache key, without touching the database.
+ * Callers that batch their own database reads use it when that read fails.
+ */
+export function readMemoryAiCache(key: string): unknown | null {
+  return getMemoryAiCacheMap().get(key) ?? null;
+}
+
+/**
  * Creates an AI cache store backed by Neon Postgres (`ai_cache`) when configured,
  * or a process-wide in-memory Map in Local Demo Mode.
  */
