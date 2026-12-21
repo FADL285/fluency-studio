@@ -125,13 +125,23 @@ async function readCatalog(db: SqlExecutor): Promise<Catalog> {
         )
     `),
   );
-  const constraints = rowsOf<{ table_name: string; name: string; type: string; definition: string }>(
+  // pg_get_constraintdef leaves out a referenced table's schema when search_path makes it visible,
+  // so the FK target's schema is read separately (see below).
+  const constraints = rowsOf<{
+    table_name: string;
+    name: string;
+    type: string;
+    definition: string;
+    ref_schema: string | null;
+  }>(
     await db.execute(sql`
       select rel.relname as table_name, con.conname as name, con.contype::text as type,
-        pg_get_constraintdef(con.oid) as definition
+        pg_get_constraintdef(con.oid) as definition, refn.nspname as ref_schema
       from pg_catalog.pg_constraint con
       join pg_catalog.pg_class rel on rel.oid = con.conrelid
       join pg_catalog.pg_namespace n on n.oid = rel.relnamespace
+      left join pg_catalog.pg_class ref on ref.oid = con.confrelid
+      left join pg_catalog.pg_namespace refn on refn.oid = ref.relnamespace
       where n.nspname = 'public' and con.contype in ('p', 'u', 'f', 'c', 'x')
     `),
   );
@@ -160,7 +170,12 @@ async function readCatalog(db: SqlExecutor): Promise<Catalog> {
   }
   for (const row of constraints) {
     const key = row.type === "p" ? `${row.table_name}.<pk>` : `${row.table_name}.${row.name}`;
-    catalog.objects.set(key, { kind: "constraint", definition: row.definition });
+    // Whether the target prints schema-qualified depends on search_path, so drop the printed
+    // qualifier and name the target schema explicitly.
+    const definition = row.ref_schema
+      ? `${row.definition.replace(/REFERENCES (?:"(?:[^"]|"")+"|[^\s."(]+)\./, "REFERENCES ")} [target schema ${row.ref_schema}]`
+      : row.definition;
+    catalog.objects.set(key, { kind: "constraint", definition });
   }
   return catalog;
 }

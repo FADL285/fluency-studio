@@ -186,10 +186,27 @@ describe("migrations", () => {
     ]);
     const constraints = drift.missingConstraints.join("\n");
     expect(constraints).toContain("DEFERRABLE");
-    expect(constraints).toContain("REFERENCES legacy.users(id) ON DELETE CASCADE NOT VALID");
+    expect(constraints).toContain("REFERENCES users(id) ON DELETE CASCADE NOT VALID [target schema legacy]");
     expect(constraints).toContain("ON UPDATE CASCADE");
     expect(drift.defaultMismatches).toEqual([
       "access_invitations.status (expected default 'pending'::text, found none)",
+    ]);
+  }, 60_000);
+
+  it("report a foreign key to another schema even when search_path hides the schema", async () => {
+    const db = await pushedDb();
+    await db.execute(sql`create schema legacy`);
+    await db.execute(sql`create table legacy.users (id text primary key)`);
+    await db.execute(sql`insert into legacy.users select id from public.users`);
+    await db.execute(sql`alter table review_settings drop constraint review_settings_user_id_users_id_fk`);
+    await db.execute(sql`alter table review_settings add constraint review_settings_user_id_users_id_fk
+      foreign key (user_id) references legacy.users (id) on delete cascade`);
+    await db.execute(sql`set search_path = legacy, public`);
+
+    const drift = await findSchemaDrift(db);
+
+    expect(drift.missingConstraints).toEqual([
+      expect.stringMatching(/^review_settings\.review_settings_user_id_users_id_fk \(.*target schema public\].*target schema legacy\]\)$/),
     ]);
   }, 60_000);
 

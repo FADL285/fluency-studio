@@ -48,7 +48,7 @@ the same catalog queries from both databases. Postgres prints each definition it
 (`format_type`, `pg_get_indexdef`, `pg_get_constraintdef`, column defaults), so a same-named
 index or constraint that differs in any stored detail counts as drift: key or `INCLUDE` columns,
 `WHERE` predicates and their literals, `DEFERRABLE`, `ON DELETE` / `ON UPDATE`, `NOT VALID`,
-the referenced schema, `CHECK` expressions, and invalid indexes. Objects the baseline does not
+the referenced schema (whatever the search_path), `CHECK` expressions, and invalid indexes. Objects the baseline does not
 create are ignored.
 
 The baseline step only writes one row to `drizzle.__drizzle_migrations`; it never changes app
