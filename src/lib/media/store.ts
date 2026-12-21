@@ -3,6 +3,7 @@ import {
   buildAiCacheKey,
   createRuntimeAiCacheStore,
   executeWithCacheAndFallback,
+  readMemoryAiCache,
 } from "@/lib/ai/cache";
 import {
   FALLBACK_GEMINI_MODEL,
@@ -187,7 +188,11 @@ async function getStoredMetaMany(
       }
     }
   } catch {
-    // Metadata is optional for the list; items still render with their row data.
+    // Same fallback as the single-item read: what this process saved, if anything.
+    for (const [key, id] of idByKey) {
+      const cached = readMemoryAiCache(key);
+      if (cached && typeof cached === "object") result.set(id, cached as StoredMediaMetadata);
+    }
   }
   return result;
 }
