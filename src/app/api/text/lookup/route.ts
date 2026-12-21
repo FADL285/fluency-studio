@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { wordLookupRequestSchema } from "@/features/capture/schemas";
+import { lookupFromVault } from "@/features/capture/vault-lookup";
 import { lookupWordInContext } from "@/lib/ai/client";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
@@ -16,6 +17,7 @@ import type { VocabItemDto } from "@/lib/types/domain";
 /**
  * POST /api/text/lookup
  * Explains a clicked word/phrase in context with natural Egyptian Arabic meanings and multi-meaning breakdown.
+ * A word already in the vault answers from there, unless `explainInContext` asks for the AI.
  */
 export async function POST(request: Request) {
   const user = await resolveRequestUser(request);
@@ -38,7 +40,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { word, sentence } = parsed.data;
+  const { word, sentence, explainInContext } = parsed.data;
   const normalized = normalizeLemma(word);
   let existingItem: VocabItemDto | null = null;
   let targetCefr = "B2";
@@ -61,7 +63,13 @@ export async function POST(request: Request) {
       )
       .limit(1);
     existingItem = existingRow ? rowToVocabDto(existingRow) : null;
+  }
 
+  const saved = existingItem && !explainInContext ? lookupFromVault(existingItem) : null;
+  if (saved) return NextResponse.json(saved, { status: 200 });
+
+  if (isDatabaseConfigured()) {
+    const db = getDb();
     const [profileRow] = await db
       .select()
       .from(schema.userProfile)

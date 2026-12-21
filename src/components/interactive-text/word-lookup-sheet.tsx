@@ -37,6 +37,8 @@ export interface WordLookupSheetProps {
   isLoading: boolean;
   error: string | null;
   onRetry: () => void;
+  /** Asks the AI about this sentence when the sheet shows the saved meaning. */
+  onExplainInContext: () => void;
   onSaved?: (result: CaptureResponse) => void;
 }
 
@@ -51,6 +53,7 @@ export function WordLookupSheet({
   isLoading,
   error,
   onRetry,
+  onExplainInContext,
   onSaved,
 }: WordLookupSheetProps) {
   const { isDemoMode, refreshSession } = useStudioSession();
@@ -139,6 +142,7 @@ export function WordLookupSheet({
   const effectiveAlreadySaved = Boolean(
     data?.alreadySaved || savedOutcome?.item,
   );
+  const isSavedMeaning = data?.source === "vault";
   const struggleCount =
     savedOutcome?.item?.lookupStruggleCount ?? data?.lookupStruggleCount ?? 0;
 
@@ -213,8 +217,12 @@ export function WordLookupSheet({
             <section className="rounded-2xl border border-primary/25 bg-primary-soft/60 p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
-                  <Sparkles className="size-3.5" aria-hidden="true" />
-                  Meaning in this sentence
+                  {isSavedMeaning ? (
+                    <BookmarkCheck className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                  )}
+                  {isSavedMeaning ? "Your saved meaning" : "Meaning in this sentence"}
                 </span>
                 {data.cached ? (
                   <Badge variant="outline" className="text-[10px]">
@@ -245,6 +253,17 @@ export function WordLookupSheet({
                     “{sentence}”
                   </EnText>
                 </div>
+              ) : null}
+
+              {isSavedMeaning ? (
+                <Button
+                  variant="outline"
+                  onClick={onExplainInContext}
+                  className="mt-3 min-h-11 w-full justify-center"
+                >
+                  <Sparkles className="size-4" aria-hidden="true" />
+                  Explain in this sentence
+                </Button>
               ) : null}
             </section>
 

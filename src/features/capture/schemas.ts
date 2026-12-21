@@ -59,6 +59,8 @@ export const wordLookupRequestSchema = z.object({
   sentence: z.string().trim().min(1),
   sourceType: z.string().trim().min(1).optional(),
   sourceUrl: z.string().trim().url().optional(),
+  /** Ask the AI about this sentence even when the word is already saved. */
+  explainInContext: z.boolean().optional(),
 });
 
 export const highlightActionRequestSchema = z.object({

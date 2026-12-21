@@ -297,6 +297,7 @@ function buildFallbackWordLookup(params: {
       existingItemId: params.existingItem.id,
       lookupStruggleCount: params.existingItem.lookupStruggleCount,
       cached: false,
+      source: "vault",
     };
   }
 

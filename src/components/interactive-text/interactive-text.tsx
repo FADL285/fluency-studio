@@ -126,6 +126,7 @@ export function InteractiveText({
   );
   const [lookupLoading, setLookupLoading] = React.useState(false);
   const [lookupError, setLookupError] = React.useState<string | null>(null);
+  const [explainInContext, setExplainInContext] = React.useState(false);
   const lookupAbortRef = React.useRef<AbortController | null>(null);
 
   // Highlight Action Bar + Sheet state
@@ -147,13 +148,14 @@ export function InteractiveText({
   const paragraphs = React.useMemo(() => buildParagraphs(text), [text]);
 
   const performWordLookup = React.useCallback(
-    async (word: string, sentence: string) => {
+    async (word: string, sentence: string, explain = false) => {
       lookupAbortRef.current?.abort();
       const controller = new AbortController();
       lookupAbortRef.current = controller;
 
       setActiveWord(word);
       setActiveSentence(sentence);
+      setExplainInContext(explain);
       setLookupData(null);
       setLookupError(null);
       setLookupLoading(true);
@@ -169,6 +171,7 @@ export function InteractiveText({
             sentence,
             sourceType,
             sourceUrl: sourceUrl?.trim() || undefined,
+            explainInContext: explain || undefined,
           }),
         });
 
@@ -450,7 +453,12 @@ export function InteractiveText({
         data={lookupData}
         isLoading={lookupLoading}
         error={lookupError}
-        onRetry={() => performWordLookup(activeWord, activeSentence)}
+        onRetry={() =>
+          performWordLookup(activeWord, activeSentence, explainInContext)
+        }
+        onExplainInContext={() =>
+          performWordLookup(activeWord, activeSentence, true)
+        }
       />
 
       <HighlightResultSheet

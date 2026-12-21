@@ -53,6 +53,7 @@ import type {
 } from "@/lib/speaking/types";
 import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
+import { isLiveIdle } from "@/features/speaking/live-idle";
 
 type CoachMode = "live" | "push_to_talk";
 type LiveConnectionState = "idle" | "connecting" | "connected" | "fallback";
@@ -366,6 +367,8 @@ export function VoiceCoach({
   const liveProcessorRef = React.useRef<ScriptProcessorNode | null>(null);
   const liveRafRef = React.useRef<number | null>(null);
   const nextPlaybackTimeRef = React.useRef<number>(0);
+  const liveLastActivityRef = React.useRef<number>(0);
+  const liveIdleTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const activeOutputSourcesRef = React.useRef<Set<AudioBufferSourceNode>>(
     new Set(),
   );
@@ -427,6 +430,10 @@ export function VoiceCoach({
 
   const disconnectLiveVoice = React.useCallback(() => {
     liveEpochRef.current += 1;
+    if (liveIdleTimerRef.current) {
+      clearInterval(liveIdleTimerRef.current);
+      liveIdleTimerRef.current = null;
+    }
     if (liveRafRef.current !== null) {
       cancelAnimationFrame(liveRafRef.current);
       liveRafRef.current = null;
@@ -937,6 +944,7 @@ export function VoiceCoach({
               serverContent.inputTranscription?.text ??
               serverContent.interimInputTranscription?.text;
             if (inputChunk) {
+              liveLastActivityRef.current = Date.now();
               liveUserDraftRef.current = `${liveUserDraftRef.current} ${inputChunk}`
                 .replace(/\s+/g, " ")
                 .trim();
@@ -1016,6 +1024,18 @@ export function VoiceCoach({
       }
 
       liveSessionRef.current = session;
+
+      liveLastActivityRef.current = Date.now();
+      liveIdleTimerRef.current = setInterval(() => {
+        const now = Date.now();
+        const coachSpeaking = activeOutputSourcesRef.current.size > 0;
+        if (coachSpeaking) liveLastActivityRef.current = now;
+        if (!isLiveIdle({ lastActivityAt: liveLastActivityRef.current, coachSpeaking, now })) return;
+        disconnectLiveVoice();
+        setLiveFallbackReasonAr(
+          "قفلنا الـ Live عشان بقاله دقيقة من غير كلام، وكده بنوفّر من استهلاك الـ AI. لما تكون جاهز افتحه تاني.",
+        );
+      }, 5_000);
 
       const micSource = captureCtx.createMediaStreamSource(stream);
       const analyser = captureCtx.createAnalyser();
