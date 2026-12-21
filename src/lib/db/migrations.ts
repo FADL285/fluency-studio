@@ -33,7 +33,7 @@ interface JournalEntry {
  * literals, deferrability, ON UPDATE / ON DELETE, NOT VALID, referenced schema, CHECK expressions
  * and column defaults.
  */
-interface Catalog {
+export interface Catalog {
   columns: Map<string, Map<string, { type: string; notNull: boolean; default: string }>>;
   /** Keyed "<table>.<name>" (names are only unique per table); a primary key is "<table>.<pk>". */
   objects: Map<string, { kind: "index" | "constraint"; definition: string }>;
@@ -44,6 +44,11 @@ export interface SchemaDrift {
   missingColumns: string[];
   typeMismatches: string[];
   nullabilityMismatches: string[];
+  /**
+   * Columns the baseline does not create that are NOT NULL without a default: the app's
+   * inserts do not set them, so every insert into that table would fail.
+   */
+  blockingExtraColumns: string[];
   /** Columns whose DEFAULT, identity or generated expression differs from the baseline. */
   defaultMismatches: string[];
   /** Baseline indexes the database lacks, has defined differently, or has left invalid. */
@@ -87,7 +92,8 @@ function baselineTables(folder: string): string[] {
   return Object.values(snapshot.tables).map((table) => table.name);
 }
 
-async function readCatalog(db: SqlExecutor): Promise<Catalog> {
+/** Reads columns, indexes and constraints of the public schema (exported for tests). */
+export async function readCatalog(db: SqlExecutor): Promise<Catalog> {
   const columns = rowsOf<{
     table_name: string;
     column_name: string;
@@ -99,12 +105,17 @@ async function readCatalog(db: SqlExecutor): Promise<Catalog> {
   }>(
     await db.execute(sql`
       select c.relname as table_name, a.attname as column_name,
-        format_type(a.atttypid, a.atttypmod) as type, a.attnotnull as not_null,
+        format_type(a.atttypid, a.atttypmod)
+          || case when a.attcollation <> 0 and a.attcollation <> t.typcollation
+               then ' collate ' || coll.collname else '' end as type,
+        a.attnotnull as not_null,
         pg_get_expr(d.adbin, d.adrelid) as default_expr,
         a.attidentity::text as identity, a.attgenerated::text as generated
       from pg_catalog.pg_attribute a
       join pg_catalog.pg_class c on c.oid = a.attrelid
       join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+      join pg_catalog.pg_type t on t.oid = a.atttypid
+      left join pg_catalog.pg_collation coll on coll.oid = a.attcollation
       left join pg_catalog.pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
       where n.nspname = 'public' and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
     `),
@@ -219,6 +230,7 @@ export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDE
     missingColumns: [],
     typeMismatches: [],
     nullabilityMismatches: [],
+    blockingExtraColumns: [],
     defaultMismatches: [],
     missingIndexes: [],
     missingConstraints: [],
@@ -228,6 +240,11 @@ export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDE
     if (!actual) {
       drift.missingTables.push(table);
       continue;
+    }
+    for (const [name, found] of actual) {
+      if (!columns.has(name) && found.notNull && found.default === "none") {
+        drift.blockingExtraColumns.push(`${table}.${name} (not null, no default)`);
+      }
     }
     for (const [name, column] of columns) {
       const found = actual.get(name);
@@ -261,6 +278,7 @@ export function hasDrift(drift: SchemaDrift): boolean {
       drift.missingColumns.length +
       drift.typeMismatches.length +
       drift.nullabilityMismatches.length +
+      drift.blockingExtraColumns.length +
       drift.defaultMismatches.length +
       drift.missingIndexes.length +
       drift.missingConstraints.length >
@@ -273,13 +291,22 @@ export function hasDrift(drift: SchemaDrift): boolean {
  * - "empty": none of the baseline's tables exist, so `db:migrate` builds everything;
  * - "needs-baseline": tables exist (made by `db:push`) but no migration is recorded, so
  *   `db:migrate` would replay CREATE TABLE and fail; run `db:baseline` first;
- * - "migrated": migrations are recorded and `db:migrate` only runs newer ones.
+ * - "migrated": migrations are recorded and `db:migrate` only runs newer ones;
+ * - "foreign-ledger": migrations are recorded but the first one is not this repo's baseline
+ *   (another project's ledger, or a different baseline), so nothing should run.
  */
 export async function migrationState(
   db: SqlExecutor,
   folder = MIGRATIONS_FOLDER,
-): Promise<"empty" | "needs-baseline" | "migrated"> {
-  if ((await appliedMigrations(db)).length > 0) return "migrated";
+): Promise<"empty" | "needs-baseline" | "migrated" | "foreign-ledger"> {
+  const applied = await appliedMigrations(db);
+  if (applied.length > 0) {
+    // Drizzle skips every migration older than the newest recorded row, so a ledger written by
+    // another project would make `db:migrate` silently do nothing. Ours starts with the baseline.
+    const baseline = readBaseline(folder);
+    const first = applied[0];
+    return first.hash === baseline.hash && first.createdAt === baseline.when ? "migrated" : "foreign-ledger";
+  }
   const { columns } = await readCatalog(db);
   const hasAnyBaselineTable = baselineTables(folder).some((table) => columns.has(table));
   return hasAnyBaselineTable ? "needs-baseline" : "empty";
@@ -319,8 +346,16 @@ export async function markBaselineApplied(db: SqlExecutor, folder = MIGRATIONS_F
       created_at bigint
     )
   `);
-  await db.execute(
-    sql`insert into ${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(MIGRATIONS_TABLE)} ("hash", "created_at") values (${baseline.hash}, ${baseline.when})`,
+  // One conditional statement, so a second run that races this one inserts nothing in most
+  // cases. Run the baseline from one terminal only.
+  const ledger = sql`${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(MIGRATIONS_TABLE)}`;
+  const inserted = rowsOf<{ id: number }>(
+    await db.execute(sql`
+      insert into ${ledger} ("hash", "created_at")
+      select ${baseline.hash}, ${baseline.when}
+      where not exists (select 1 from ${ledger})
+      returning id
+    `),
   );
-  return true;
+  return inserted.length > 0;
 }

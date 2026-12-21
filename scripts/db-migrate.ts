@@ -28,7 +28,16 @@ async function main() {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL!.trim() });
   try {
     const db = drizzle({ client: pool });
-    if ((await migrationState(db)) === "needs-baseline") {
+    const state = await migrationState(db);
+    if (state === "foreign-ledger") {
+      console.error(
+        "drizzle.__drizzle_migrations already has rows, but the first one is not this repo's\n" +
+          "0000_baseline. Is DATABASE_URL pointing at the right database? Nothing was run.",
+      );
+      process.exitCode = 1;
+      return;
+    }
+    if (state === "needs-baseline") {
       console.error(
         "This database has tables but no recorded migrations (it was set up with `db:push`).\n" +
           "Run `pnpm db:baseline` once first, otherwise the baseline would try to create existing tables.",

@@ -49,7 +49,14 @@ the same catalog queries from both databases. Postgres prints each definition it
 index or constraint that differs in any stored detail counts as drift: key or `INCLUDE` columns,
 `WHERE` predicates and their literals, `DEFERRABLE`, `ON DELETE` / `ON UPDATE`, `NOT VALID`,
 the referenced schema (whatever the search_path), `CHECK` expressions, and invalid indexes. Objects the baseline does not
-create are ignored.
+create are ignored, except a column that is NOT NULL without a default, which would make
+every insert into its table fail. Definitions are compared as Postgres prints them, so an
+equivalent but differently written default (for example `CURRENT_TIMESTAMP` instead of
+`now()`) also counts as drift: the check stops, and you set the baseline's definition.
+
+`db:baseline` and `db:migrate` also refuse a database whose `drizzle.__drizzle_migrations`
+already has rows that do not start with this repo's `0000_baseline` (another project's ledger),
+because Drizzle would otherwise skip every migration without an error.
 
 The baseline step only writes one row to `drizzle.__drizzle_migrations`; it never changes app
 tables.
@@ -69,11 +76,13 @@ reviewed push:
 git checkout main && git pull
 # Stop if main already lists more than 0000_baseline; then check out the commit that added
 # migrations/ (the "Switch the database to versioned Drizzle migrations" merge) instead.
-node -e "const j=require('./migrations/meta/_journal.json');if(j.entries.length!==1){console.error('journal has',j.entries.length,'migrations: use a baseline-only checkout');process.exit(1)}"
-pnpm drizzle-kit push --strict --verbose   # prints the SQL and asks before running it
-pnpm db:baseline --dry-run          # must now report no drift
-pnpm db:baseline
-git checkout main && pnpm db:migrate   # then apply any later migrations
+# Chained with && so a failed check stops everything after it, even when pasted at once.
+node -e "const j=require('./migrations/meta/_journal.json');if(j.entries.length!==1){console.error('journal has',j.entries.length,'migrations: use a baseline-only checkout');process.exit(1)}" \
+  && pnpm drizzle-kit push --strict --verbose \
+  && pnpm db:baseline --dry-run \
+  && pnpm db:baseline \
+  && git checkout main && pnpm db:migrate
+# push prints the SQL and asks before running it; the dry run must report no drift.
 ```
 
 Keep the exported `DATABASE_URL` from above for every step: `drizzle-kit` reads
