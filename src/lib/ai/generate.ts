@@ -34,10 +34,10 @@ export type AiTask = keyof typeof AI_TASK_THINKING;
 
 /**
  * The level to send, or `undefined` to keep the model's own default: Flash-Lite
- * already defaults to `minimal`, and Gemini 2.x rejects thinking levels.
+ * already defaults to `minimal`, and Gemini 1.x and 2.x reject thinking levels.
  */
 export function thinkingLevelFor(task: AiTask, model: string): ThinkingLevel | undefined {
-  if (/flash-lite|gemini-2/.test(model)) return undefined;
+  if (/flash-lite|gemini-[12]\./.test(model)) return undefined;
   return AI_TASK_THINKING[task];
 }
 

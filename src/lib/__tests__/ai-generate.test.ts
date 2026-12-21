@@ -35,9 +35,10 @@ describe("generateForTask", () => {
     expect(thinkingLevelFor("ielts_writing_grade", "gemini-helium")).toBe(ThinkingLevel.MEDIUM);
   });
 
-  it("leaves Flash-Lite and Gemini 2.x on their own default", () => {
+  it("leaves Flash-Lite and Gemini before 3 on their own default", () => {
     expect(thinkingLevelFor("ielts_writing_grade", "gemini-3.5-flash-lite")).toBeUndefined();
     expect(thinkingLevelFor("word_lookup", "gemini-2.5-flash")).toBeUndefined();
+    expect(thinkingLevelFor("word_lookup", "gemini-1.5-flash")).toBeUndefined();
   });
 
   it("logs the task and token counts but none of the learner's text", async () => {
@@ -52,8 +53,8 @@ describe("generateForTask", () => {
 
   it("is the only place that calls the text models", () => {
     const callers = readdirSync("src", { recursive: true, encoding: "utf8" })
-      .filter((file) => /\.tsx?$/.test(file) && !file.includes("__tests__"))
-      .filter((file) => readFileSync(join("src", file), "utf8").includes(".generateContent("));
+      .filter((file) => /\.[cm]?[jt]sx?$/.test(file) && !file.includes("__tests__"))
+      .filter((file) => /\bgenerateContent(Stream)?\b/.test(readFileSync(join("src", file), "utf8")));
     expect(callers).toEqual([join("lib", "ai", "generate.ts")]);
   });
 });
