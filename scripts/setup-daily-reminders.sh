@@ -217,7 +217,8 @@ pause
 
 stage "Generate VAPID keys and CRON_SECRET"
 NEW_VAPID=1
-if vercel env ls production 2>/dev/null | grep -q 'VAPID_PUBLIC_KEY'; then
+ENV_LIST=$(vercel env ls production 2>&1) || { warn "could not list Vercel Production env; nothing changed"; exit 1; }
+if grep -q 'VAPID_PUBLIC_KEY' <<<"$ENV_LIST"; then
   warn "Vercel Production already has VAPID keys."
   warn "New keys break every existing phone subscription (users must re-enable)."
   confirm "Replace them anyway?" || { NEW_VAPID=0; note "keeping the existing VAPID keys"; }
@@ -250,6 +251,11 @@ pause
 stage "GitHub Actions secret"
 say "The workflow sends the same CRON_SECRET to $APP_URL/api/cron/reminders."
 set_secret CRON_SECRET "$CRON_SECRET"
+if [[ " ${WRITTEN_SECRET[*]} " != *" CRON_SECRET "* ]]; then
+  warn "GitHub and Vercel now hold different CRON_SECRETs. Fix gh, then re-run this wizard"
+  warn "(keep the VAPID keys when asked) so both get one new value."
+  exit 1
+fi
 pause
 
 stage "Redeploy Production"
