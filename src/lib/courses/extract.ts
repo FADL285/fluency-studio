@@ -17,7 +17,7 @@ export const MAX_IMPORT_SAVE_BYTES = 640 * 1024;
 const MAX_EXAMPLES_PER_RULE = 6;
 
 /** File types the AI can read directly: PDFs (slides, worksheets) and photos of slides. */
-export const IMPORT_FILE_TYPES = [
+const IMPORT_FILE_TYPES = [
   "application/pdf",
   "image/png",
   "image/jpeg",

@@ -1,12 +1,11 @@
 import { z } from "zod";
 import type {
-  SpeakingCorrectionDto,
   SpeakingPersonaId,
   WeakSoundRecordDto,
 } from "@/lib/speaking/types";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
 
-export const speakingCorrectionInputSchema = z.object({
+const speakingCorrectionInputSchema = z.object({
   userSentence: z.string().trim().min(1),
   correctedSentence: z.string().trim().min(1),
   errorType: z.enum(["grammar", "vocab", "phrasing", "pronunciation"]),
@@ -14,7 +13,7 @@ export const speakingCorrectionInputSchema = z.object({
   severity: z.enum(["low", "medium", "high"]),
 });
 
-export const detectedWeakSoundSchema = z.object({
+const detectedWeakSoundSchema = z.object({
   phonemeOrPattern: z.string().trim().min(1),
   label: z.string().trim().min(1),
   exampleWord: z.string().trim().min(1),
@@ -42,8 +41,6 @@ export const journalSubmitSchema = z.object({
   promptEn: z.string().trim().max(500).optional(),
   mood: z.string().trim().max(80).optional(),
 });
-
-export type JournalSubmitInput = z.infer<typeof journalSubmitSchema>;
 
 export interface WeakSoundHitInput {
   phonemeOrPattern: string;
@@ -508,7 +505,7 @@ const VOICED_TH_SET = new Set([
  * Detects recurring English sound patterns in a learner's transcript
  * relevant to Egyptian Arabic speakers (/θ/ vs /s/, /p/ vs /b/, Schwa /ə/, Word Stress & Linking).
  */
-export function detectWeakSoundsFromText(
+function detectWeakSoundsFromText(
   text: string,
   accent: AccentPreference = "US",
 ): DetectedWeakSound[] {
@@ -699,12 +696,4 @@ export function extractUserSpeechFromTranscript(transcript: string): string {
     .trim();
 
   return nonCoachLines || transcript.trim();
-}
-
-export function normalizeCorrectionsForDisplay(
-  items: SpeakingCorrectionDto[],
-): SpeakingCorrectionDto[] {
-  return [...items].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-  );
 }

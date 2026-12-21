@@ -1,4 +1,4 @@
-import { asc, desc, eq, isNull, or } from "drizzle-orm";
+import { asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import {
   buildAiCacheKey,
   createRuntimeAiCacheStore,
@@ -36,7 +36,7 @@ import type {
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
 
-export interface MediaDemoStoreState {
+interface MediaDemoStoreState {
   items: MediaItemDto[];
   podcastFeeds: PodcastFeedSource[];
   youtubeChannels: YouTubeChannelSource[];
@@ -72,7 +72,7 @@ function cloneSeededMediaItems(): MediaItemDto[] {
 /**
  * Returns the persistent globalThis Media Demo Store so imports & subscriptions persist across requests.
  */
-export function getMediaDemoStore(): MediaDemoStoreState {
+function getMediaDemoStore(): MediaDemoStoreState {
   if (!globalForMediaStore.__fluencyStudioMediaStore) {
     globalForMediaStore.__fluencyStudioMediaStore = {
       items: cloneSeededMediaItems(),
@@ -162,6 +162,36 @@ async function getStoredMeta(mediaId: string): Promise<StoredMediaMetadata | nul
   return raw && typeof raw === "object" ? (raw as StoredMediaMetadata) : null;
 }
 
+/** Stored metadata for many media items in one query, keyed by media id. */
+async function getStoredMetaMany(
+  mediaIds: string[],
+): Promise<Map<string, StoredMediaMetadata>> {
+  const result = new Map<string, StoredMediaMetadata>();
+  if (mediaIds.length === 0) return result;
+  const idByKey = new Map(mediaIds.map((id) => [buildAiCacheKey("media_meta", id), id]));
+  try {
+    const rows = await getDb()
+      .select({
+        cacheKey: schema.aiCache.cacheKey,
+        response: schema.aiCache.response,
+        expiresAt: schema.aiCache.expiresAt,
+      })
+      .from(schema.aiCache)
+      .where(inArray(schema.aiCache.cacheKey, [...idByKey.keys()]));
+    const now = Date.now();
+    for (const row of rows) {
+      const id = idByKey.get(row.cacheKey);
+      if (!id || (row.expiresAt && row.expiresAt.getTime() < now)) continue;
+      if (row.response && typeof row.response === "object") {
+        result.set(id, row.response as StoredMediaMetadata);
+      }
+    }
+  } catch {
+    // Metadata is optional for the list; items still render with their row data.
+  }
+  return result;
+}
+
 async function setStoredMeta(
   mediaId: string,
   meta: StoredMediaMetadata,
@@ -216,30 +246,44 @@ export async function listMediaLibrary(params: {
     };
   }
 
-  const dbItems = await Promise.all(
-    rows.map(async (row) => {
-      const segRows = await db
-        .select()
-        .from(schema.transcriptSegments)
-        .where(eq(schema.transcriptSegments.mediaItemId, row.id))
-        .orderBy(asc(schema.transcriptSegments.segmentIndex));
-      const seedMatch = SEEDED_MEDIA_ITEMS.find((item) => item.id === row.id);
-      const meta = await getStoredMeta(row.id);
-      return rowToMediaItemDto(
-        row,
-        segRows.map(rowToSegmentDto),
-        meta ??
-          (seedMatch
-            ? {
-                audioUrl: seedMatch.audioUrl,
-                accent: seedMatch.accent,
-                creatorName: seedMatch.creatorName,
-                comprehensionCheck: seedMatch.comprehensionCheck,
-              }
-            : null),
-      );
-    }),
-  );
+  // One query for every item's segments and one for every item's stored metadata,
+  // instead of two queries per item.
+  const mediaIds = rows.map((row) => row.id);
+  const [segRows, metaById] = await Promise.all([
+    db
+      .select()
+      .from(schema.transcriptSegments)
+      .where(inArray(schema.transcriptSegments.mediaItemId, mediaIds))
+      .orderBy(
+        asc(schema.transcriptSegments.mediaItemId),
+        asc(schema.transcriptSegments.segmentIndex),
+      ),
+    getStoredMetaMany(mediaIds),
+  ]);
+
+  const segmentsByMediaId = new Map<string, MediaTranscriptSegmentDto[]>();
+  for (const seg of segRows) {
+    const list = segmentsByMediaId.get(seg.mediaItemId) ?? [];
+    list.push(rowToSegmentDto(seg));
+    segmentsByMediaId.set(seg.mediaItemId, list);
+  }
+
+  const dbItems = rows.map((row) => {
+    const seedMatch = SEEDED_MEDIA_ITEMS.find((item) => item.id === row.id);
+    return rowToMediaItemDto(
+      row,
+      segmentsByMediaId.get(row.id) ?? [],
+      metaById.get(row.id) ??
+        (seedMatch
+          ? {
+              audioUrl: seedMatch.audioUrl,
+              accent: seedMatch.accent,
+              creatorName: seedMatch.creatorName,
+              comprehensionCheck: seedMatch.comprehensionCheck,
+            }
+          : null),
+    );
+  });
 
   // Include seeded items that haven't been persisted into DB yet so curated lessons are always playable.
   const dbIds = new Set(dbItems.map((item) => item.id));
@@ -311,7 +355,7 @@ export async function getMediaItemById(params: {
 /**
  * Persists a newly imported MediaItemDto to Demo Store or Neon Postgres.
  */
-export async function saveMediaItem(params: {
+async function saveMediaItem(params: {
   userId: string;
   item: MediaItemDto;
 }): Promise<MediaItemDto> {

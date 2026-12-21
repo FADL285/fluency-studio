@@ -6,7 +6,7 @@ import type {
   VocabItemDto,
 } from "@/lib/types/domain";
 
-export interface DemoApiKeyRecord {
+interface DemoApiKeyRecord {
   id: string;
   name: string;
   key: string;
@@ -15,7 +15,7 @@ export interface DemoApiKeyRecord {
   createdAt: string;
 }
 
-export interface DemoReviewLogRecord {
+interface DemoReviewLogRecord {
   id: string;
   cardId: string;
   userId: string;

@@ -29,7 +29,7 @@ export const NEW_CARDS_PER_DAY_RANGE = { min: 1, max: 200 } as const;
 export const SESSION_SIZE_RANGE = { min: 5, max: 200 } as const;
 
 /** Name of the cookie the app sets with the browser's IANA time zone. */
-export const TIME_ZONE_COOKIE = "fs_tz";
+const TIME_ZONE_COOKIE = "fs_tz";
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const n = typeof value === "number" ? value : Number(value);

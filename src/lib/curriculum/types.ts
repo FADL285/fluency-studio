@@ -13,7 +13,7 @@ export interface CurriculumVocabSeed {
   exampleAr: string;
 }
 
-export interface CurriculumQuizSeed {
+interface CurriculumQuizSeed {
   id: string;
   question: string;
   options: string[];

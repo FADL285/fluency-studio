@@ -5,7 +5,7 @@ export interface ParsedYouTubeUrl {
   playlistId: string | null;
 }
 
-export interface ParsedRssEpisode {
+interface ParsedRssEpisode {
   title: string;
   audioUrl: string | null;
   pubDate: string | null;
@@ -139,7 +139,7 @@ export function stripHtmlToText(raw: string): string {
 /**
  * Parses `itunes:duration` strings (`"420"`, `"12:34"`, `"01:05:10"`) into total seconds.
  */
-export function parseDurationToSeconds(
+function parseDurationToSeconds(
   raw: string | null | undefined,
 ): number | null {
   if (!raw) return null;

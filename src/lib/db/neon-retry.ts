@@ -3,7 +3,7 @@
  * is waking up ("The endpoint is taking longer than expected to become active"). The query
  * never reached Postgres in that case, so it is safe to send it again, writes included.
  */
-export const NEON_RETRY_DELAYS_MS = [400, 1200, 2500] as const;
+const NEON_RETRY_DELAYS_MS = [400, 1200, 2500] as const;
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 

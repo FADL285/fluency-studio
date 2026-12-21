@@ -106,7 +106,7 @@ function fromFsrs6Card(
 /**
  * Formats the interval between `now` and `dueAt` into a concise UI label (e.g., "1m", "10m", "4d", "2mo").
  */
-export function formatIntervalLabel(dueAt: Date, now: Date): string {
+function formatIntervalLabel(dueAt: Date, now: Date): string {
   const diffMs = Math.max(0, dueAt.getTime() - now.getTime());
   const diffMins = Math.round(diffMs / 60_000);
   if (diffMins < 1) return "<1m";

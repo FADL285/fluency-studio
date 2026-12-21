@@ -46,14 +46,14 @@ export interface SpeakingSessionDto {
   createdAt: string;
 }
 
-export interface UserSpeakingBucket {
+interface UserSpeakingBucket {
   sessions: SpeakingSessionDto[];
   corrections: SpeakingCorrectionDto[];
   weakSounds: WeakSoundRecordDto[];
   journalEntries: JournalEntryDto[];
 }
 
-export interface SpeakingDemoStoreState {
+interface SpeakingDemoStoreState {
   users: Record<string, UserSpeakingBucket>;
 }
 
@@ -61,7 +61,7 @@ const globalForSpeakingStore = globalThis as typeof globalThis & {
   __fluencyStudioSpeakingStore?: SpeakingDemoStoreState;
 };
 
-export const SPEAKING_PERSONAS: SpeakingPersona[] = [
+const SPEAKING_PERSONAS: SpeakingPersona[] = [
   {
     id: "casual_friend",
     name: "Casual Native Friend",
@@ -641,7 +641,7 @@ export async function getWeakSoundsForUser(
 /**
  * Logs a detected weak-sound hit (case-insensitive pattern match) and returns the updated list.
  */
-export async function logWeakSoundHitForUser(
+async function logWeakSoundHitForUser(
   userId: string,
   hit: WeakSoundHitInput,
 ): Promise<WeakSoundRecordDto[]> {

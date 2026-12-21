@@ -1,5 +1,5 @@
 /** Error from a course API call, keeping the HTTP status (0 for network errors). */
-export class CourseRequestError extends Error {
+class CourseRequestError extends Error {
   constructor(
     message: string,
     readonly status: number,

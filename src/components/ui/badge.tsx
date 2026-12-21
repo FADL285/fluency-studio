@@ -32,4 +32,4 @@ export function Badge({ className, variant, ...props }: BadgeProps) {
   );
 }
 
-export { badgeVariants };
+;

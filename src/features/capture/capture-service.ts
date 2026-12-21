@@ -42,7 +42,7 @@ function mergeTags(base: string[] = [], extra: string[] = []): string[] {
  * Persists or deduplicates an enriched vocabulary payload and creates/boosts its FSRS card
  * across either Demo Store or Live Neon Postgres.
  */
-export async function persistVocabWithFsrs(params: {
+async function persistVocabWithFsrs(params: {
   userId: string;
   incoming: IncomingVocabPayload;
   now?: Date;

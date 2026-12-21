@@ -43,7 +43,7 @@ export class SlideImportError extends Error {
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_PAGE_BYTES = 5_000_000;
 /** PDFs are sent to the AI whole; keep them within its inline document limit. */
-export const MAX_DOCUMENT_BYTES = 15_000_000;
+const MAX_DOCUMENT_BYTES = 15_000_000;
 const MAX_REDIRECTS = 4;
 const MIN_USEFUL_TEXT = 80;
 

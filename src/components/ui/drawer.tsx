@@ -13,11 +13,9 @@ export function Drawer({
   );
 }
 
-export const DrawerTrigger = VaulDrawer.Trigger;
-export const DrawerPortal = VaulDrawer.Portal;
-export const DrawerClose = VaulDrawer.Close;
+const DrawerPortal = VaulDrawer.Portal;
 
-export const DrawerOverlay = React.forwardRef<
+const DrawerOverlay = React.forwardRef<
   React.ComponentRef<typeof VaulDrawer.Overlay>,
   React.ComponentPropsWithoutRef<typeof VaulDrawer.Overlay>
 >(({ className, ...props }, ref) => (

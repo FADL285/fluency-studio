@@ -49,7 +49,7 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   return (await reg?.pushManager.getSubscription()) ?? null;
 }
 
-export class PushPermissionError extends Error {}
+class PushPermissionError extends Error {}
 
 /** The browser's push service can hang (offline, blocked network); never leave the switch stuck. */
 const SUBSCRIBE_TIMEOUT_MS = 20_000;
