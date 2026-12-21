@@ -11,6 +11,7 @@ import {
   isGeminiConfigured,
   PRIMARY_GEMINI_MODEL,
 } from "@/lib/ai/client";
+import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 import { safeFetchText } from "@/lib/security/safe-fetch";
 import {
@@ -511,7 +512,7 @@ async function enrichSegmentsWithGemini(params: {
           ),
         ].join("\n");
 
-        const response = await ai.models.generateContent({
+        const response = await generateForTask(ai, "media_translate_segments", {
           model,
           contents: prompt,
           config: {
@@ -692,7 +693,7 @@ export async function generateOrGetMediaQuiz(params: {
       ].join("\n\n");
 
       try {
-        const response = await ai.models.generateContent({
+        const response = await generateForTask(ai, "media_auto_quiz", {
           model,
           contents: prompt,
           config: {

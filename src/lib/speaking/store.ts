@@ -10,6 +10,7 @@ import {
   getGeminiClient,
   PRIMARY_GEMINI_MODEL,
 } from "@/lib/ai/client";
+import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
@@ -853,7 +854,7 @@ async function analyzeJournalWithGeminiOrFallback(params: {
       primaryModel: PRIMARY_GEMINI_MODEL,
       fallbackModel: FALLBACK_GEMINI_MODEL,
       runModel: async (model) => {
-        const response = await ai.models.generateContent({
+        const response = await generateForTask(ai, "speaking_journal", {
           model,
           contents: [
             `Prompt: "${params.promptEn}"`,

@@ -11,6 +11,7 @@ import {
   isGeminiConfigured,
   PRIMARY_GEMINI_MODEL,
 } from "@/lib/ai/client";
+import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 import { resolveRequestUser } from "@/lib/auth/session";
 
@@ -313,7 +314,7 @@ export async function POST(request: Request) {
       primaryModel: PRIMARY_GEMINI_MODEL,
       fallbackModel: FALLBACK_GEMINI_MODEL,
       runModel: async (model) => {
-        const response = await ai.models.generateContent({
+        const response = await generateForTask(ai, "business_rewrite", {
           model,
           contents: prompt,
           config: {
