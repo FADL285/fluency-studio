@@ -47,21 +47,27 @@ tables.
 
 ### Bringing an older database up to date
 
-Do this switch while `0000_baseline` is the only migration in `migrations/meta/_journal.json`
-(`db:baseline` refuses otherwise; check out the last commit with only `0000` if needed).
-`db:baseline` records only `0000`, so if `main` already has later migrations, a push would
-apply their changes too and the next `db:migrate` would try to run them again.
+Do the whole switch, push included, from a checkout whose `migrations/meta/_journal.json` lists
+only `0000_baseline`. `db:baseline` records only `0000`; if the checkout had later migrations,
+the push would apply them and the next `db:migrate` would try to run them again. `db:baseline`
+refuses in that case, but by then the push has already run, so check first.
 
-If the dry run reports drift, the database is behind `main`'s schema (for example it predates the
-invitation or OAuth tables). Reconcile it once, before the baseline, with a reviewed push from an
-up-to-date `main`:
+If the dry run reports drift, the database is behind the baseline schema (for example it
+predates the invitation or OAuth tables). Reconcile it once, before the baseline, with a
+reviewed push:
 
 ```bash
-git checkout main && git pull       # never push from a branch: it drops what main added
+git checkout main && git pull
+# Stop if main already lists more than 0000_baseline; then check out the commit that added
+# migrations/ (the "Switch the database to versioned Drizzle migrations" merge) instead.
+node -e "const j=require('./migrations/meta/_journal.json');if(j.entries.length!==1){console.error('journal has',j.entries.length,'migrations: use a baseline-only checkout');process.exit(1)}"
 pnpm drizzle-kit push --strict --verbose   # prints the SQL and asks before running it
 pnpm db:baseline --dry-run          # must now report no drift
 pnpm db:baseline
+git checkout main && pnpm db:migrate   # then apply any later migrations
 ```
+
+Never push from a feature branch: it drops what `main` added.
 
 Read the printed SQL before you accept it: it should only add the missing tables, columns,
 indexes and constraints. If it wants to drop or rename anything, stop and write that change
