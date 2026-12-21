@@ -7,7 +7,7 @@ config({ quiet: true });
 
 /**
  * One-time step for a database that was set up with `drizzle-kit push`: checks that it
- * already has every table and column of migrations/0000_baseline, then records that
+ * already matches migrations/0000_baseline (tables, columns, defaults, indexes, constraints), then records that
  * migration as applied. Safe to run twice, and does nothing on an empty database or one that
  * already records migrations. Pass --dry-run to only check.
  */
@@ -38,6 +38,7 @@ async function main() {
     for (const column of drift.missingColumns) console.error(`  missing column  ${column}`);
     for (const mismatch of drift.typeMismatches) console.error(`  type mismatch   ${mismatch}`);
     for (const mismatch of drift.nullabilityMismatches) console.error(`  null mismatch   ${mismatch}`);
+    for (const mismatch of drift.defaultMismatches) console.error(`  default differs ${mismatch}`);
     for (const index of drift.missingIndexes) console.error(`  missing index   ${index}`);
     for (const constraint of drift.missingConstraints) console.error(`  missing constr. ${constraint}`);
     console.error("Reconcile it first (see \"Bringing an older database up to date\" in docs/database.md), then run this again.");

@@ -98,6 +98,7 @@ describe("migrations", () => {
     expect(drift.missingColumns).toEqual(["study_reminders.last_sent_day"]);
     expect(drift.typeMismatches).toEqual([]);
     expect(drift.nullabilityMismatches).toEqual([]);
+    expect(drift.defaultMismatches).toEqual([]);
     expect(drift.missingIndexes).toEqual([]);
     expect(drift.missingConstraints).toEqual([]);
   }, 60_000);
@@ -130,7 +131,7 @@ describe("migrations", () => {
 
     expect(drift.missingIndexes).toEqual([
       "access_invitations.access_invitations_status_idx",
-      "access_invitations.access_invitations_pending_email_uidx (expected unique btree (email text_ops) where status = 'pending', found unique btree (email text_ops))",
+      "access_invitations.access_invitations_pending_email_uidx (expected CREATE UNIQUE INDEX ON public.access_invitations USING btree (email) WHERE (status = 'pending'::text), found CREATE UNIQUE INDEX ON public.access_invitations USING btree (email))",
     ]);
     expect(drift.missingConstraints).toEqual([
       "review_settings.<pk>",
@@ -138,6 +139,58 @@ describe("migrations", () => {
     ]);
     expect(drift.nullabilityMismatches).toEqual([]);
     expect(hasDrift(drift)).toBe(true);
+  }, 60_000);
+
+  it("report same-named objects whose details differ", async () => {
+    const db = await pushedDb();
+    // Predicate literal in another case: it would no longer cover lowercase 'pending' rows.
+    await db.execute(sql`drop index access_invitations_pending_email_uidx`);
+    await db.execute(sql`create unique index access_invitations_pending_email_uidx on access_invitations (email)
+      where status = 'PENDING'`);
+    // Lemma moved to INCLUDE, so uniqueness is per user only.
+    await db.execute(sql`drop index vocab_user_lemma_uidx`);
+    await db.execute(sql`create unique index vocab_user_lemma_uidx on vocab_items (user_id) include (normalized_lemma)`);
+    // Left invalid, as a failed CREATE INDEX CONCURRENTLY would.
+    await db.execute(sql`update pg_index set indisvalid = false
+      where indexrelid = 'access_invitations_status_idx'::regclass`);
+    // A deferrable primary key cannot back ON CONFLICT.
+    await db.execute(sql`alter table review_settings drop constraint review_settings_pkey`);
+    await db.execute(sql`alter table review_settings add primary key (user_id) deferrable`);
+    // Same-named FK that points at another schema's users table, unvalidated.
+    await db.execute(sql`create schema legacy`);
+    await db.execute(sql`create table legacy.users (id text primary key)`);
+    await db.execute(sql`alter table review_settings drop constraint review_settings_user_id_users_id_fk`);
+    await db.execute(sql`alter table review_settings add constraint review_settings_user_id_users_id_fk
+      foreign key (user_id) references legacy.users (id) on delete cascade not valid`);
+    // Same-named FK with another ON UPDATE action.
+    await db.execute(sql`alter table access_invitations drop constraint access_invitations_invited_by_user_id_users_id_fk`);
+    await db.execute(sql`alter table access_invitations add constraint access_invitations_invited_by_user_id_users_id_fk
+      foreign key (invited_by_user_id) references users (id) on delete cascade on update cascade`);
+    // New invitations would no longer start as pending.
+    await db.execute(sql`alter table access_invitations alter column status drop default`);
+
+    const drift = await findSchemaDrift(db);
+
+    expect(drift.missingIndexes.map((entry) => entry.split(" (")[0]).sort()).toEqual([
+      "access_invitations.access_invitations_pending_email_uidx",
+      "access_invitations.access_invitations_status_idx",
+      "vocab_items.vocab_user_lemma_uidx",
+    ]);
+    expect(drift.missingIndexes.join("\n")).toContain("WHERE (status = 'PENDING'::text)");
+    expect(drift.missingIndexes.join("\n")).toContain("INCLUDE (normalized_lemma)");
+    expect(drift.missingIndexes.join("\n")).toContain("(INVALID)");
+    expect(drift.missingConstraints.map((entry) => entry.split(" (")[0]).sort()).toEqual([
+      "access_invitations.access_invitations_invited_by_user_id_users_id_fk",
+      "review_settings.<pk>",
+      "review_settings.review_settings_user_id_users_id_fk",
+    ]);
+    const constraints = drift.missingConstraints.join("\n");
+    expect(constraints).toContain("DEFERRABLE");
+    expect(constraints).toContain("REFERENCES legacy.users(id) ON DELETE CASCADE NOT VALID");
+    expect(constraints).toContain("ON UPDATE CASCADE");
+    expect(drift.defaultMismatches).toEqual([
+      "access_invitations.status (expected default 'pending'::text, found none)",
+    ]);
   }, 60_000);
 
   it("report a column whose NOT NULL rule differs", async () => {

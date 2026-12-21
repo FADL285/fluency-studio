@@ -28,7 +28,7 @@ diff for review.
 | :--- | :--- |
 | `pnpm db:generate` | Writes a migration for the difference between `schema.ts` and the last snapshot |
 | `pnpm db:migrate` | Applies migrations the database has not recorded yet (`drizzle.__drizzle_migrations`). Refuses on a `db:push` database that has no recorded migrations, and asks for `db:baseline` first |
-| `pnpm db:baseline` | One-time, for a database created with `db:push`: checks it matches `0000_baseline` (tables, columns, types incl. vector dimensions, NOT NULL, indexes and constraints) and records that migration as applied. Does nothing on an empty or already migrated database. `--dry-run` only checks |
+| `pnpm db:baseline` | One-time, for a database created with `db:push`: checks it matches `0000_baseline` and records that migration as applied (see below for what it compares). Does nothing on an empty or already migrated database. `--dry-run` only checks |
 | `pnpm db:push` | Local throwaway databases only |
 
 ## One-time switch for an existing database
@@ -37,10 +37,19 @@ Production was created with `db:push`, so its tables already exist and `0000_bas
 recorded rather than run:
 
 ```bash
-pnpm db:baseline --dry-run   # lists any missing table, column, index, constraint or type mismatch
+export DATABASE_URL='postgres://...'   # the production database; an exported value wins over .env.local
+pnpm db:baseline --dry-run   # lists every difference from the baseline schema
 pnpm db:baseline             # records 0000_baseline as applied
 pnpm db:migrate              # "Applied 0 migration(s)" confirms the switch
 ```
+
+The check builds the baseline in a scratch in-process Postgres (PGlite + pgvector) and reads
+the same catalog queries from both databases. Postgres prints each definition itself
+(`format_type`, `pg_get_indexdef`, `pg_get_constraintdef`, column defaults), so a same-named
+index or constraint that differs in any stored detail counts as drift: key or `INCLUDE` columns,
+`WHERE` predicates and their literals, `DEFERRABLE`, `ON DELETE` / `ON UPDATE`, `NOT VALID`,
+the referenced schema, `CHECK` expressions, and invalid indexes. Objects the baseline does not
+create are ignored.
 
 The baseline step only writes one row to `drizzle.__drizzle_migrations`; it never changes app
 tables.
@@ -66,6 +75,10 @@ pnpm db:baseline --dry-run          # must now report no drift
 pnpm db:baseline
 git checkout main && pnpm db:migrate   # then apply any later migrations
 ```
+
+Keep the exported `DATABASE_URL` from above for every step: `drizzle-kit` reads
+`drizzle.config.ts`, which falls back to `.env.local` and then to a localhost URL, while the
+scripts also read `.env`. With the variable exported, all of them target the same database.
 
 Never push from a feature branch: it drops what `main` added.
 
