@@ -30,7 +30,9 @@ async function main() {
     for (const column of drift.missingColumns) console.error(`  missing column  ${column}`);
     for (const mismatch of drift.typeMismatches) console.error(`  type mismatch   ${mismatch}`);
     for (const mismatch of drift.nullabilityMismatches) console.error(`  null mismatch   ${mismatch}`);
-    console.error("Bring it up to date with main's schema first (see docs on db:push), then run this again.");
+    for (const index of drift.missingIndexes) console.error(`  missing index   ${index}`);
+    for (const constraint of drift.missingConstraints) console.error(`  missing constr. ${constraint}`);
+    console.error("Reconcile it first (see \"Bringing an older database up to date\" in docs/database.md), then run this again.");
     process.exitCode = 1;
     return;
   }

@@ -29,13 +29,25 @@ interface SnapshotTable {
   name: string;
   schema: string;
   columns: Record<string, { name: string; type: string; notNull: boolean }>;
+  indexes: Record<string, { name: string; isUnique: boolean }>;
+  foreignKeys: Record<string, { name: string }>;
+  uniqueConstraints: Record<string, { name: string }>;
+  compositePrimaryKeys: Record<string, { name: string }>;
+  checkConstraints: Record<string, { name: string }>;
 }
+
+/** Postgres truncates identifiers to 63 bytes, so pushed objects carry the truncated name. */
+const pgName = (name: string) => name.slice(0, 63);
 
 export interface SchemaDrift {
   missingTables: string[];
   missingColumns: string[];
   typeMismatches: string[];
   nullabilityMismatches: string[];
+  /** Indexes (incl. unique ones) the baseline creates but the database lacks or has non-unique. */
+  missingIndexes: string[];
+  /** Foreign key, unique, primary key and check constraints the baseline creates but the database lacks. */
+  missingConstraints: string[];
 }
 
 function rowsOf<T>(result: unknown): T[] {
@@ -86,29 +98,89 @@ function sameType(snapshotType: string, dataType: string, udtName: string): bool
   return aliases[want]?.includes(got) ?? false;
 }
 
-type ColumnInfo = { dataType: string; udtName: string; notNull: boolean };
+type ColumnInfo = { dataType: string; udtName: string; notNull: boolean; formatted: string };
 
 async function publicColumns(db: SqlExecutor): Promise<Map<string, Map<string, ColumnInfo>>> {
-  const rows = rowsOf<{ table_name: string; column_name: string; data_type: string; udt_name: string; is_nullable: string }>(
+  // format_type keeps type modifiers such as vector(768), which information_schema drops.
+  const rows = rowsOf<{
+    table_name: string;
+    column_name: string;
+    data_type: string;
+    udt_name: string;
+    is_nullable: string;
+    formatted: string;
+  }>(
     await db.execute(sql`
-      select table_name, column_name, data_type, udt_name, is_nullable
-      from information_schema.columns
-      where table_schema = 'public'
+      select c.table_name, c.column_name, c.data_type, c.udt_name, c.is_nullable,
+        format_type(a.atttypid, a.atttypmod) as formatted
+      from information_schema.columns c
+      join pg_catalog.pg_attribute a
+        on a.attrelid = format('%I.%I', c.table_schema, c.table_name)::regclass
+       and a.attname = c.column_name
+      where c.table_schema = 'public'
     `),
   );
   const columnsByTable = new Map<string, Map<string, ColumnInfo>>();
   for (const row of rows) {
     const columns = columnsByTable.get(row.table_name) ?? new Map<string, ColumnInfo>();
-    columns.set(row.column_name, { dataType: row.data_type, udtName: row.udt_name, notNull: row.is_nullable === "NO" });
+    columns.set(row.column_name, {
+      dataType: row.data_type,
+      udtName: row.udt_name,
+      notNull: row.is_nullable === "NO",
+      formatted: row.formatted,
+    });
     columnsByTable.set(row.table_name, columns);
   }
   return columnsByTable;
 }
 
-/** Tables, columns, column types and NOT NULL rules where the database differs from the baseline. */
+/** A vector column must also match its dimension, which the base type name alone hides. */
+function sameModifier(snapshotType: string, formatted: string): boolean {
+  const lowered = snapshotType.toLowerCase();
+  if (!lowered.startsWith("vector(")) return true;
+  return lowered === formatted.toLowerCase();
+}
+
+/** Index names (with uniqueness) and constraint names in the public schema. */
+async function publicIndexesAndConstraints(db: SqlExecutor) {
+  const indexes = rowsOf<{ name: string; is_unique: boolean }>(
+    await db.execute(sql`
+      select i.relname as name, x.indisunique as is_unique
+      from pg_catalog.pg_index x
+      join pg_catalog.pg_class i on i.oid = x.indexrelid
+      join pg_catalog.pg_namespace n on n.oid = i.relnamespace
+      where n.nspname = 'public'
+    `),
+  );
+  const constraints = rowsOf<{ name: string }>(
+    await db.execute(sql`
+      select con.conname as name
+      from pg_catalog.pg_constraint con
+      join pg_catalog.pg_namespace n on n.oid = con.connamespace
+      where n.nspname = 'public'
+    `),
+  );
+  return {
+    indexes: new Map(indexes.map((row) => [row.name, Boolean(row.is_unique)])),
+    constraints: new Set(constraints.map((row) => row.name)),
+  };
+}
+
+/**
+ * Everything the baseline creates that the database lacks or has differently: tables,
+ * columns, column types (incl. vector dimensions), NOT NULL rules, indexes and constraints.
+ */
 export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDER): Promise<SchemaDrift> {
   const columnsByTable = await publicColumns(db);
-  const drift: SchemaDrift = { missingTables: [], missingColumns: [], typeMismatches: [], nullabilityMismatches: [] };
+  const existing = await publicIndexesAndConstraints(db);
+  const drift: SchemaDrift = {
+    missingTables: [],
+    missingColumns: [],
+    typeMismatches: [],
+    nullabilityMismatches: [],
+    missingIndexes: [],
+    missingConstraints: [],
+  };
   for (const table of readBaselineSnapshot(folder)) {
     const actual = columnsByTable.get(table.name);
     if (!actual) {
@@ -118,13 +190,27 @@ export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDE
     for (const column of Object.values(table.columns)) {
       const found = actual.get(column.name);
       if (!found) drift.missingColumns.push(`${table.name}.${column.name}`);
-      else if (!sameType(column.type, found.dataType, found.udtName)) {
-        drift.typeMismatches.push(`${table.name}.${column.name} (expected ${column.type}, found ${found.dataType})`);
+      else if (!sameType(column.type, found.dataType, found.udtName) || !sameModifier(column.type, found.formatted)) {
+        drift.typeMismatches.push(`${table.name}.${column.name} (expected ${column.type}, found ${found.formatted})`);
       } else if (Boolean(column.notNull) !== found.notNull) {
         drift.nullabilityMismatches.push(
           `${table.name}.${column.name} (expected ${column.notNull ? "not null" : "nullable"}, found ${found.notNull ? "not null" : "nullable"})`,
         );
       }
+    }
+    for (const index of Object.values(table.indexes)) {
+      const unique = existing.indexes.get(pgName(index.name));
+      if (unique === undefined) drift.missingIndexes.push(`${table.name}.${index.name}`);
+      else if (index.isUnique && !unique) drift.missingIndexes.push(`${table.name}.${index.name} (not unique)`);
+    }
+    const constraintNames = [
+      ...Object.values(table.foreignKeys),
+      ...Object.values(table.uniqueConstraints),
+      ...Object.values(table.compositePrimaryKeys),
+      ...Object.values(table.checkConstraints),
+    ].map((constraint) => constraint.name);
+    for (const name of constraintNames) {
+      if (!existing.constraints.has(pgName(name))) drift.missingConstraints.push(`${table.name}.${name}`);
     }
   }
   return drift;
@@ -135,7 +221,9 @@ export function hasDrift(drift: SchemaDrift): boolean {
     drift.missingTables.length +
       drift.missingColumns.length +
       drift.typeMismatches.length +
-      drift.nullabilityMismatches.length >
+      drift.nullabilityMismatches.length +
+      drift.missingIndexes.length +
+      drift.missingConstraints.length >
     0
   );
 }

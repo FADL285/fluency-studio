@@ -28,7 +28,7 @@ diff for review.
 | :--- | :--- |
 | `pnpm db:generate` | Writes a migration for the difference between `schema.ts` and the last snapshot |
 | `pnpm db:migrate` | Applies migrations the database has not recorded yet (`drizzle.__drizzle_migrations`). Refuses on a `db:push` database that has no recorded migrations, and asks for `db:baseline` first |
-| `pnpm db:baseline` | One-time, for a database created with `db:push`: checks it matches `0000_baseline` (tables, columns, types, NOT NULL) and records that migration as applied. Does nothing on an empty or already migrated database. `--dry-run` only checks |
+| `pnpm db:baseline` | One-time, for a database created with `db:push`: checks it matches `0000_baseline` (tables, columns, types incl. vector dimensions, NOT NULL, indexes and constraints) and records that migration as applied. Does nothing on an empty or already migrated database. `--dry-run` only checks |
 | `pnpm db:push` | Local throwaway databases only |
 
 ## One-time switch for an existing database
@@ -37,14 +37,34 @@ Production was created with `db:push`, so its tables already exist and `0000_bas
 recorded rather than run:
 
 ```bash
-pnpm db:baseline --dry-run   # lists any missing table, column or type mismatch
+pnpm db:baseline --dry-run   # lists any missing table, column, index, constraint or type mismatch
 pnpm db:baseline             # records 0000_baseline as applied
 pnpm db:migrate              # "Applied 0 migration(s)" confirms the switch
 ```
 
-If the dry run reports drift, bring the database up to date with `main`'s schema first, then
-run it again. The baseline step only writes one row to `drizzle.__drizzle_migrations`; it never
-changes app tables.
+The baseline step only writes one row to `drizzle.__drizzle_migrations`; it never changes app
+tables.
+
+### Bringing an older database up to date
+
+If the dry run reports drift, the database is behind `main`'s schema (for example it predates the
+invitation or OAuth tables). Reconcile it once, before the baseline, with a reviewed push from an
+up-to-date `main`:
+
+```bash
+git checkout main && git pull       # never push from a branch: it drops what main added
+pnpm drizzle-kit push --strict --verbose   # prints the SQL and asks before running it
+pnpm db:baseline --dry-run          # must now report no drift
+pnpm db:baseline
+```
+
+Read the printed SQL before you accept it: it should only add the missing tables, columns,
+indexes and constraints. If it wants to drop or rename anything, stop and write that change
+as a migration instead. This is the only time `push` touches production; after the baseline
+every change goes through `db:generate` and `db:migrate`.
+
+`pnpm db:migrate` runs all pending migrations and their journal rows in one transaction (over
+Neon's WebSocket driver), so a failed migration leaves the database as it was.
 
 ## Tests
 

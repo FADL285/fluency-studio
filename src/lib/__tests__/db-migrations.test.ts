@@ -97,6 +97,39 @@ describe("migrations", () => {
     expect(drift.missingColumns).toEqual(["study_reminders.last_sent_day"]);
     expect(drift.typeMismatches).toEqual([]);
     expect(drift.nullabilityMismatches).toEqual([]);
+    expect(drift.missingIndexes).toEqual([]);
+    expect(drift.missingConstraints).toEqual([]);
+  }, 60_000);
+
+  it("report a vector column with the wrong dimension", async () => {
+    const db = await pushedDb();
+    await db.execute(sql`drop index if exists vocab_embedding_hnsw_idx`);
+    await db.execute(sql`alter table vocab_items alter column embedding type vector(1536)`);
+
+    const drift = await findSchemaDrift(db);
+
+    expect(drift.typeMismatches).toEqual(["vocab_items.embedding (expected vector(768), found vector(1536))"]);
+  }, 60_000);
+
+  it("report missing indexes, uniqueness and constraints", async () => {
+    const db = await pushedDb();
+    await db.execute(sql`drop index access_invitations_pending_email_uidx`);
+    await db.execute(sql`create index access_invitations_pending_email_uidx on access_invitations (email)`);
+    await db.execute(sql`drop index access_invitations_status_idx`);
+    const [fk] = (
+      await db.execute<{ name: string }>(sql`select conname as name from pg_constraint
+        where contype = 'f' and conrelid = 'review_settings'::regclass`)
+    ).rows;
+    await db.execute(sql.raw(`alter table review_settings drop constraint "${fk.name}"`));
+
+    const drift = await findSchemaDrift(db);
+
+    expect(drift.missingIndexes).toEqual([
+      "access_invitations.access_invitations_status_idx",
+      "access_invitations.access_invitations_pending_email_uidx (not unique)",
+    ]);
+    expect(drift.missingConstraints).toEqual([`review_settings.${fk.name}`]);
+    expect(hasDrift(drift)).toBe(true);
   }, 60_000);
 
   it("report a column whose NOT NULL rule differs", async () => {
