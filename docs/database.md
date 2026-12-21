@@ -84,8 +84,31 @@ Never push from a feature branch: it drops what `main` added.
 
 Read the printed SQL before you accept it: it should only add the missing tables, columns,
 indexes and constraints. If it wants to drop or rename anything, stop and write that change
-as a migration instead. This is the only time `push` touches production; after the baseline
-every change goes through `db:generate` and `db:migrate`.
+as a reviewed repair (below). This is the only time `push` touches production; after the
+baseline every change goes through `db:generate` and `db:migrate`.
+
+#### Repairing an object that differs
+
+A migration cannot fix drift at this point: `db:baseline` refuses a checkout with more than
+`0000`, and `db:migrate` refuses a database with no recorded migrations. When the dry run
+reports an existing index, constraint or default that differs (for example
+`access_invitations_pending_email_uidx` without its `WHERE status = 'pending'`), repair it by
+hand on the same database, in one transaction, using the statement from
+`migrations/0000_baseline.sql`:
+
+```bash
+grep -n 'access_invitations_pending_email_uidx' migrations/0000_baseline.sql   # copy the exact statement
+psql "$DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 <<'SQL'
+DROP INDEX access_invitations_pending_email_uidx;
+CREATE UNIQUE INDEX "access_invitations_pending_email_uidx" ON "access_invitations" USING btree ("email") WHERE "access_invitations"."status" = 'pending';
+SQL
+pnpm db:baseline --dry-run   # must now report no drift before you record the baseline
+```
+
+Check first that the data fits the baseline definition (for a unique index: no duplicate
+rows it would reject), or the `CREATE` fails and the transaction rolls back. Constraints and
+defaults work the same way (`ALTER TABLE ... DROP CONSTRAINT` / `ADD CONSTRAINT`,
+`ALTER COLUMN ... SET DEFAULT`), always with the baseline's exact definition.
 
 `pnpm db:migrate` runs all pending migrations and their journal rows in one transaction (over
 Neon's WebSocket driver), so a failed migration leaves the database as it was.
