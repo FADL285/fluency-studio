@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
@@ -140,5 +141,41 @@ describe("migrations", () => {
 
     expect(drift.nullabilityMismatches).toEqual(["users.email (expected not null, found nullable)"]);
     expect(hasDrift(drift)).toBe(true);
+  }, 60_000);
+
+  // `pnpm db:migrate` runs Drizzle's transactional migrator over Neon's WebSocket driver. It
+  // shares `PgDialect.migrate` (one transaction for pending migrations and journal rows) with
+  // the PGlite migrator used here, so this pins the rollback behaviour the script relies on.
+  it("roll back a failed migration with its journal row, then apply it on retry", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "migrations-"));
+    try {
+      cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
+      const journalPath = path.join(folder, "meta/_journal.json");
+      const journal = JSON.parse(readFileSync(journalPath, "utf8"));
+      journal.entries.push({ idx: 1, version: "7", when: journal.entries[0].when + 1, tag: "0001_probe", breakpoints: true });
+      writeFileSync(journalPath, JSON.stringify(journal));
+      const probe = path.join(folder, "0001_probe.sql");
+      writeFileSync(
+        probe,
+        "CREATE TABLE migration_probe (id integer);--> statement-breakpoint\nSELECT * FROM table_that_does_not_exist;",
+      );
+
+      const db = await freshDb();
+      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      await expect(migrate(db, { migrationsFolder: folder })).rejects.toThrow();
+
+      const probeTable = await db.execute(sql`select to_regclass('public.migration_probe') as t`);
+      expect(probeTable.rows[0]).toEqual({ t: null });
+      expect(await appliedMigrations(db)).toHaveLength(1);
+
+      writeFileSync(probe, "CREATE TABLE migration_probe (id integer);");
+      await migrate(db, { migrationsFolder: folder });
+
+      expect(await appliedMigrations(db)).toHaveLength(2);
+      const retried = await db.execute(sql`select to_regclass('public.migration_probe')::text as t`);
+      expect(retried.rows[0]).toEqual({ t: "migration_probe" });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   }, 60_000);
 });
