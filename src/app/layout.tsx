@@ -50,8 +50,18 @@ export default function RootLayout({
             position="top-center"
             toastOptions={{
               classNames: {
-                toast:
-                  "!bg-surface !text-ink !border !border-border !shadow-lg !rounded-2xl !font-sans",
+                // Each kind gets its own tint, border and icon colour, so an error never looks
+                // like a success at a glance.
+                toast: "!text-ink !border !shadow-lg !rounded-2xl !font-sans",
+                default: "!bg-surface !border-border",
+                loading: "!bg-surface !border-border",
+                success:
+                  "!bg-[color-mix(in_oklab,var(--success)_16%,var(--surface))] !border-success/40 [&_[data-icon]]:!text-success",
+                error:
+                  "!bg-[color-mix(in_oklab,var(--danger)_14%,var(--surface))] !border-danger/50 [&_[data-icon]]:!text-danger",
+                warning:
+                  "!bg-[color-mix(in_oklab,var(--accent)_14%,var(--surface))] !border-accent/50 [&_[data-icon]]:!text-accent-ink",
+                info: "!bg-surface !border-border [&_[data-icon]]:!text-primary",
                 title: "!text-ink !font-semibold !text-sm",
                 description: "!text-ink-muted !text-xs",
                 actionButton:
