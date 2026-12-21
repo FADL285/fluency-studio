@@ -12,27 +12,33 @@ const EMBEDDING_TIMEOUT_MS = 8_000;
 export async function generateEmbedding768(
   text: string,
 ): Promise<number[] | null> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
   const normalized = text.trim();
-  if (!apiKey || !normalized) {
-    return null;
-  }
+  if (!normalized) return null;
+  return (await generateEmbeddings768([normalized]))?.[0] ?? null;
+}
+
+/**
+ * Embeds several texts in one call, in order. Returns `null` when Gemini is
+ * unavailable, slow, or answers with anything but one vector per text.
+ */
+export async function generateEmbeddings768(texts: string[]): Promise<number[][] | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || texts.length === 0) return null;
 
   try {
     const ai = new GoogleGenAI({ apiKey });
     const response = await ai.models.embedContent({
       model: EMBEDDING_MODEL,
-      contents: normalized,
+      contents: texts,
       config: {
         outputDimensionality: EMBEDDING_DIMENSIONS,
         abortSignal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
       },
     });
-    const values = response.embeddings?.[0]?.values;
-    if (!values || values.length !== EMBEDDING_DIMENSIONS) {
-      return null;
-    }
-    return values;
+    const vectors = (response.embeddings ?? []).map((embedding) => embedding.values ?? []);
+    const complete =
+      vectors.length === texts.length && vectors.every((values) => values.length === EMBEDDING_DIMENSIONS);
+    return complete ? vectors : null;
   } catch {
     return null;
   }

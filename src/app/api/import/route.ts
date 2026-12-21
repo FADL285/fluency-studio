@@ -2,14 +2,14 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { BodyTooLargeError, readLimitedJson } from "@/lib/http/limited-body";
-import { MAX_GRAMMAR_PER_SESSION, MAX_IMPORT_SAVE_BYTES, isPublicWebUrl } from "@/lib/courses/extract";
+import { CEFR_LEVELS, MAX_GRAMMAR_PER_SESSION, MAX_IMPORT_SAVE_BYTES, isPublicWebUrl } from "@/lib/courses/extract";
 import { MAX_WORDS_PER_PASTE } from "@/lib/courses/parse";
-import { WORD_DETAILS_BUDGET_MS, enrichSavedWords } from "@/features/capture/bulk-capture";
+import { indexImportedItems } from "@/features/capture/bulk-capture";
 import { courseErrorResponse } from "@/features/courses/http";
 import { importForUser } from "@/features/courses/import";
 
 export const runtime = "nodejs";
-/** The save itself takes seconds; the rest is for filling in word details after the response. */
+/** The save is database work only, except for a word the preview gave no meaning: that one waits for the AI. */
 export const maxDuration = 300;
 
 const status = z.enum(["new", "saved", "known", "similar"]).optional();
@@ -35,6 +35,8 @@ const importSchema = z
           term: z.string().trim().min(1).max(80),
           meaningAr: z.string().trim().max(200).default(""),
           exampleEn: z.string().trim().max(300).default(""),
+          ipa: z.string().trim().max(120).optional(),
+          cefrLevel: z.enum(CEFR_LEVELS).optional(),
           status,
           existingId: id.optional(),
         }),
@@ -84,8 +86,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await importForUser(user.id, parsed.data, {
-      onSavedWithoutDetails: (ids) =>
-        after(() => enrichSavedWords(user.id, ids, WORD_DETAILS_BUDGET_MS)),
+      onSaved: (ids) => after(() => indexImportedItems(user.id, ids)),
     });
     return NextResponse.json({ result }, { status: 201 });
   } catch (error) {

@@ -1,17 +1,19 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
-import { generateEmbedding768 } from "@/lib/ai/embeddings";
+import { generateEmbedding768, generateEmbeddings768 } from "@/lib/ai/embeddings";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { getDb, rowToFsrsCardDto, rowToVocabDto, schema } from "@/lib/db";
 import { mergeOrCreateVocabItem } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
-import type { FsrsCardDto, VocabItemDto } from "@/lib/types/domain";
+import type { CefrLevel, FsrsCardDto, VocabItemDto } from "@/lib/types/domain";
 
 /** A word that already has its meaning, so saving it doesn't need the AI. */
 interface WordWithMeaning {
   term: string;
   meaning: string;
   example?: string;
+  ipa?: string;
+  cefrLevel?: CefrLevel;
 }
 
 interface BulkSaveInput {
@@ -28,7 +30,7 @@ interface BulkSaveInput {
 export interface BulkSaveResult {
   created: number;
   deduplicated: number;
-  /** The new items, still without IPA, other meanings and an embedding. */
+  /** The new items, still without an embedding. */
   createdIds: string[];
 }
 
@@ -84,6 +86,8 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
         term: word.term,
         primaryMeaningAr: word.meaning,
         contextSentence: word.example,
+        ipa: word.ipa,
+        cefrLevel: word.cefrLevel,
         sourceType: input.sourceType,
         sourceUrl: input.sourceUrl ?? null,
         tags: input.tags,
@@ -174,7 +178,7 @@ function isUniqueViolation(error: unknown): boolean {
  * Saves many words that already have a meaning in two reads and one
  * transaction, without waiting for the AI: a class of 40 words takes about as
  * long as one. Either every word, card and lesson link lands or none does.
- * Terms must be unique by lemma. `enrichSavedWords` adds the rest afterwards.
+ * Terms must be unique by lemma.
  */
 export async function saveWordsWithMeaning(input: BulkSaveInput): Promise<BulkSaveResult> {
   if (input.words.length === 0) return { created: 0, deduplicated: 0, createdIds: [] };
@@ -189,13 +193,59 @@ export async function saveWordsWithMeaning(input: BulkSaveInput): Promise<BulkSa
   }
 }
 
+/**
+ * Adds embeddings to imported words and rules, so semantic search finds them.
+ * One call for all of them, after the response: if it fails they are saved and
+ * reviewable, only missing from semantic search.
+ */
+export async function indexImportedItems(
+  userId: string,
+  ids: { vocabIds: string[]; grammarIds: string[] },
+): Promise<void> {
+  try {
+    const db = getDb();
+    const { vocabItems, grammarNotes } = schema;
+    const ownVocab = and(eq(vocabItems.userId, userId), inArray(vocabItems.id, ids.vocabIds));
+    const ownGrammar = and(eq(grammarNotes.userId, userId), inArray(grammarNotes.id, ids.grammarIds));
+    const [words, rules] = await Promise.all([
+      db
+        .select({ id: vocabItems.id, term: vocabItems.term, meaning: vocabItems.primaryMeaningAr })
+        .from(vocabItems)
+        .where(ownVocab),
+      db
+        .select({ id: grammarNotes.id, title: grammarNotes.title, explanation: grammarNotes.explanationAr })
+        .from(grammarNotes)
+        .where(ownGrammar),
+    ]);
+    const vectors = await generateEmbeddings768([
+      ...words.map((word) => `${word.term} — ${word.meaning}`),
+      ...rules.map((rule) => `${rule.title} — ${rule.explanation}`),
+    ]);
+    if (!vectors) return;
+    const updates: BatchQueries[number][] = [
+      ...words.map((word, i) =>
+        db.update(vocabItems).set({ embedding: vectors[i] }).where(eq(vocabItems.id, word.id)),
+      ),
+      ...rules.map((rule, i) =>
+        db
+          .update(grammarNotes)
+          .set({ embedding: vectors[words.length + i] })
+          .where(eq(grammarNotes.id, rule.id)),
+      ),
+    ];
+    await db.batch(updates as unknown as BatchQueries);
+  } catch (error) {
+    console.warn("[import] search index skipped:", error instanceof Error ? error.message : error);
+  }
+}
+
 /** Leaves room in a 300s route for the save before it and the last AI call after it. */
 export const WORD_DETAILS_BUDGET_MS = 180_000;
 const ENRICH_CONCURRENCY = 4;
 
 /**
  * Adds IPA, nuance, other meanings, examples, CEFR level and an embedding to
- * words saved without them. Runs after the response, so it stops starting new
+ * words pasted with only a meaning. Runs after the response, so it stops starting new
  * words once `budgetMs` is over and skips a word whose AI call fails: that word
  * keeps its meaning and card. The learner's own meaning is never replaced.
  */

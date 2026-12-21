@@ -1,3 +1,5 @@
+import type { CefrLevel } from "@/lib/types/domain";
+
 /** Maximum words accepted in one paste, to keep AI enrichment within a request. */
 export const MAX_WORDS_PER_PASTE = 40;
 
@@ -6,6 +8,8 @@ export interface ParsedWordLine {
   meaning?: string;
   /** Example sentence from the class material, kept as the word's context. */
   example?: string;
+  ipa?: string;
+  cefrLevel?: CefrLevel;
 }
 
 const BULLET_PREFIX = /^\s*(?:[-*•▪◦·]|\d+[.)])\s+/;

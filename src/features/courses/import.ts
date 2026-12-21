@@ -339,8 +339,8 @@ export async function importForUser(
     grammar: ImportedGrammar[];
   },
   options: {
-    /** Gets the ids of new words that still need their AI details (see addWordsForUser). */
-    onSavedWithoutDetails?: (ids: string[]) => void;
+    /** Gets the ids of what was saved, for the route to pass to `indexImportedItems`. */
+    onSaved?: (ids: { vocabIds: string[]; grammarIds: string[] }) => void;
   } = {},
 ): Promise<SessionImportResult> {
   const { destination } = input;
@@ -403,6 +403,8 @@ export async function importForUser(
     }
   }
 
+  const vocabIds: string[] = [];
+  const grammarIds: string[] = [];
   let words: AddWordsResult = { added: 0, alreadySaved: 0, failed: [] };
   if (newWords.length) {
     try {
@@ -413,11 +415,13 @@ export async function importForUser(
           term: word.term,
           ...(word.meaningAr ? { meaning: word.meaningAr } : {}),
           ...(word.exampleEn ? { example: word.exampleEn } : {}),
+          ipa: word.ipa,
+          cefrLevel: word.cefrLevel,
         })),
         {
           sourceUrl: input.sourceUrl,
           tags: lessonId ? [] : [input.title].filter(Boolean),
-          onSavedWithoutDetails: options.onSavedWithoutDetails,
+          onSavedWithoutDetails: (ids) => vocabIds.push(...ids),
         },
       );
     } catch {
@@ -429,20 +433,22 @@ export async function importForUser(
   const failedTermSet = new Set(words.failedTerms ?? []);
   failedWords.push(...newWords.filter((word) => failedTermSet.has(word.term)));
 
-  // Each rule waits for its embedding, so save a few at a time.
   let grammarAdded = 0;
   await mapWithConcurrency(newGrammar, 4, async (rule) => {
     try {
-      await addGrammarForUser(userId, lessonId, {
-        title: rule.title,
-        explanation: rule.explanationAr,
-        examples: rule.examples,
-      });
+      const note = await addGrammarForUser(
+        userId,
+        lessonId,
+        { title: rule.title, explanation: rule.explanationAr, examples: rule.examples },
+        { skipEmbedding: true },
+      );
+      grammarIds.push(note.id);
       grammarAdded += 1;
     } catch {
       failedGrammar.push(rule);
     }
   });
+  if (vocabIds.length + grammarIds.length > 0) options.onSaved?.({ vocabIds, grammarIds });
 
   return {
     lessonId,

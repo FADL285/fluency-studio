@@ -17,7 +17,7 @@ const holder = vi.hoisted(() => ({
   user: null as unknown,
   afterTasks: [] as (() => Promise<unknown>)[],
 }));
-const ai = vi.hoisted(() => ({ analyze: vi.fn(), classify: vi.fn() }));
+const ai = vi.hoisted(() => ({ analyze: vi.fn(), classify: vi.fn(), embed: vi.fn(), embedMany: vi.fn() }));
 
 vi.mock("@/lib/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/db")>();
@@ -32,7 +32,7 @@ vi.mock("@/lib/ai/client", async (importOriginal) => {
     classifyCapturedContent: ai.classify,
   };
 });
-vi.mock("@/lib/ai/embeddings", () => ({ generateEmbedding768: async () => new Array(768).fill(0.1) }));
+vi.mock("@/lib/ai/embeddings", () => ({ generateEmbedding768: ai.embed, generateEmbeddings768: ai.embedMany }));
 vi.mock("@/lib/auth/session", () => ({ resolveRequestUser: async () => holder.user }));
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
@@ -90,6 +90,8 @@ beforeEach(() => {
       cefrLevel: "C1",
     },
   }));
+  ai.embed.mockReset().mockResolvedValue(new Array(768).fill(0.1));
+  ai.embedMany.mockReset().mockImplementation(async (texts: string[]) => texts.map(() => new Array(768).fill(0.1)));
   ai.classify.mockReset().mockRejectedValue(new Error("the save must not wait for the AI"));
 });
 afterEach(() => {
@@ -114,6 +116,8 @@ const lessonWords = (count: number) =>
     term: `stand-up phrase ${i}`,
     meaningAr: `معنى ${i}`,
     exampleEn: `We used phrase ${i} in the stand-up.`,
+    ipa: `/fɹeɪz ${i}/`,
+    cefrLevel: "C1" as const,
     status: "new" as const,
   }));
 const rule = (title: string) => ({ title, explanationAr: "شرح القاعدة", examples: ["I finished it."] });
@@ -122,7 +126,7 @@ const wordsOf = (userId: string) =>
   testDb().select().from(schema.vocabItems).where(eq(schema.vocabItems.userId, userId));
 
 describe("saving an imported lesson", () => {
-  it("saves 24 words and 2 rules before any AI call, then fills in the details", async () => {
+  it("saves what the preview showed without any AI call, then indexes it for search in one call", async () => {
     const course = await newCourse("import-24");
     holder.user = { id: "import-24" };
     holder.queries = 0;
@@ -146,6 +150,8 @@ describe("saving an imported lesson", () => {
     expect(result).toMatchObject({ wordsAdded: 24, grammarAdded: 2, failedWords: [], failedGrammar: [] });
     expect(ai.analyze).not.toHaveBeenCalled();
     expect(ai.classify).not.toHaveBeenCalled();
+    expect(ai.embed).not.toHaveBeenCalled();
+    expect(ai.embedMany).not.toHaveBeenCalled();
     // Must not grow with the number of words.
     expect(holder.queries).toBeLessThan(45);
 
@@ -157,20 +163,45 @@ describe("saving an imported lesson", () => {
 
     expect(holder.afterTasks).toHaveLength(1);
     await holder.afterTasks[0]!();
+    expect(ai.embedMany).toHaveBeenCalledTimes(1);
+    expect(ai.analyze).not.toHaveBeenCalled();
     const saved = await wordsOf("import-24");
-    expect(saved.every((row) => row.ipa === "/test/" && row.cefrLevel === "C1" && row.embedding)).toBe(true);
-    // The lesson's own meaning wins over the AI's.
-    expect(saved.find((row) => row.term === "stand-up phrase 3")?.primaryMeaningAr).toBe("معنى 3");
+    expect(saved.every((row) => row.cefrLevel === "C1" && row.embedding)).toBe(true);
+    const rules = await testDb().select().from(schema.grammarNotes).where(eq(schema.grammarNotes.userId, "import-24"));
+    expect(rules.every((row) => row.embedding)).toBe(true);
+    expect(saved.find((row) => row.term === "stand-up phrase 3")).toMatchObject({
+      primaryMeaningAr: "معنى 3",
+      ipa: "/fɹeɪz 3/",
+      sourceContexts: [{ sentence: "We used phrase 3 in the stand-up." }],
+    });
   });
 
-  it("keeps a word whose details fail, and stops when the time budget is over", async () => {
-    const course = await newCourse("import-ai-down");
+  it("keeps the lesson when indexing for search fails", async () => {
+    const course = await newCourse("import-no-index");
     const { importForUser } = await import("@/features/courses/import");
-    const { enrichSavedWords } = await import("@/features/capture/bulk-capture");
-    let ids: string[] = [];
+    const { indexImportedItems } = await import("@/features/capture/bulk-capture");
+    ai.embedMany.mockResolvedValue(null);
+    let ids = { vocabIds: [] as string[], grammarIds: [] as string[] };
     await importForUser(
+      "import-no-index",
+      { title: "L1", destination: { type: "course", courseId: course.id }, words: lessonWords(2), grammar: [rule("Modals")] },
+      { onSaved: (saved) => (ids = saved) },
+    );
+    await indexImportedItems("import-no-index", ids);
+    expect(ids).toMatchObject({ vocabIds: { length: 2 }, grammarIds: { length: 1 } });
+    expect(await wordsOf("import-no-index")).toHaveLength(2);
+  });
+
+  it("fills in pasted words, keeps one whose details fail, and stops when the time budget is over", async () => {
+    const course = await newCourse("import-ai-down");
+    const { addWordsToLessonForUser, createLessonForUser } = await import("@/features/courses/store");
+    const { enrichSavedWords } = await import("@/features/capture/bulk-capture");
+    const lesson = await createLessonForUser("import-ai-down", course.id, "L1");
+    let ids: string[] = [];
+    await addWordsToLessonForUser(
       "import-ai-down",
-      { title: "L1", destination: { type: "course", courseId: course.id }, words: lessonWords(3), grammar: [] },
+      lesson.id,
+      lessonWords(3).map(({ term, meaningAr }) => ({ term, meaning: meaningAr })),
       { onSavedWithoutDetails: (saved) => (ids = saved) },
     );
     vi.spyOn(console, "warn").mockImplementation(() => undefined);

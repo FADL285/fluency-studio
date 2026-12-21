@@ -564,9 +564,9 @@ interface AddWordsOptions {
   sourceUrl?: string;
   tags?: string[];
   /**
-   * Gets the ids of words saved with the meaning they came with, before the AI
-   * added IPA, nuance and examples. Routes pass them to `enrichSavedWords`
-   * after the response.
+   * Gets the ids of new words saved with the meaning they came with, without
+   * the AI. Routes finish them after the response: `enrichSavedWords` for pasted
+   * words, `indexImportedItems` for an import, which has its details already.
    */
   onSavedWithoutDetails?: (ids: string[]) => void;
 }
@@ -672,6 +672,7 @@ export async function addGrammarForUser(
   userId: string,
   lessonId: string | null,
   input: { title: string; explanation: string; examples: string[] },
+  options: { /** Saves without waiting for the AI; see `indexImportedItems`. */ skipEmbedding?: boolean } = {},
 ): Promise<GrammarNoteDto> {
   const lesson = lessonId ? await findLesson(userId, lessonId) : null;
   const now = new Date();
@@ -708,9 +709,9 @@ export async function addGrammarForUser(
     }
   } else {
     const db = getDb();
-    const embedding = await generateEmbedding768(
-      `${note.title} — ${note.explanationAr}`,
-    ).catch(() => null);
+    const embedding = options.skipEmbedding
+      ? null
+      : await generateEmbedding768(`${note.title} — ${note.explanationAr}`).catch(() => null);
     // Note, card, lesson link and activity time land together, so a failed save leaves nothing behind.
     const noteInsert = db.insert(schema.grammarNotes).values({
         id: note.id,

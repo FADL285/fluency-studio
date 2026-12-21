@@ -1,4 +1,5 @@
 import { MAX_WORDS_PER_PASTE } from "@/lib/courses/parse";
+import type { CefrLevel } from "@/lib/types/domain";
 import type {
   ImportedGrammar,
   ImportedWord,
@@ -271,6 +272,8 @@ export function htmlToText(html: string): string {
   return combined.slice(0, MAX_SLIDE_TEXT_CHARS);
 }
 
+export const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const satisfies readonly CefrLevel[];
+
 function cleanString(value: unknown, maxLength: number): string {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, maxLength) : "";
 }
@@ -290,10 +293,14 @@ export function normalizeSessionPreview(raw: unknown): SessionImportPreview {
     const key = term.toLowerCase();
     if (!term || seenTerms.has(key)) continue;
     seenTerms.add(key);
+    const ipa = cleanString(item.ipa, 120);
+    const cefrLevel = CEFR_LEVELS.find((level) => level === item.cefrLevel);
     words.push({
       term,
       meaningAr: cleanString(item.meaningAr, 200),
       exampleEn: cleanString(item.exampleEn, 300),
+      ...(ipa ? { ipa } : {}),
+      ...(cefrLevel ? { cefrLevel } : {}),
     });
     if (words.length >= MAX_WORDS_PER_PASTE) break;
   }

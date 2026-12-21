@@ -530,6 +530,8 @@ export async function extractSessionContent(
   const { data } = await runGeminiJson<unknown>({
     task: "session_extract",
     cacheInput: digest,
+    // Raise when the prompt's fields change, so older cached answers aren't reused.
+    cacheParams: { version: 2 },
     context: "grammar",
     prompt: buildSessionExtractionPrompt(isFile ? { attached: true } : { slideText: source.slideText }),
     attachment: isFile ? source.file : undefined,
