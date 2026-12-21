@@ -112,24 +112,31 @@ describe("migrations", () => {
     expect(drift.typeMismatches).toEqual(["vocab_items.embedding (expected vector(768), found vector(1536))"]);
   }, 60_000);
 
-  it("report missing indexes, uniqueness and constraints", async () => {
+  it("report missing or different indexes and constraints", async () => {
     const db = await pushedDb();
+    // Same name and still unique, but without the pending-only predicate.
     await db.execute(sql`drop index access_invitations_pending_email_uidx`);
-    await db.execute(sql`create index access_invitations_pending_email_uidx on access_invitations (email)`);
+    await db.execute(sql`create unique index access_invitations_pending_email_uidx on access_invitations (email)`);
     await db.execute(sql`drop index access_invitations_status_idx`);
-    const [fk] = (
-      await db.execute<{ name: string }>(sql`select conname as name from pg_constraint
-        where contype = 'f' and conrelid = 'review_settings'::regclass`)
-    ).rows;
-    await db.execute(sql.raw(`alter table review_settings drop constraint "${fk.name}"`));
+    // Column-level primary key removed while the column stays NOT NULL.
+    await db.execute(sql`alter table review_settings drop constraint review_settings_pkey`);
+    // FK dropped, and a same-named constraint left on another table.
+    await db.execute(sql`alter table review_settings drop constraint review_settings_user_id_users_id_fk`);
+    await db.execute(sql`create table decoy (user_id text)`);
+    await db.execute(sql`alter table decoy add constraint review_settings_user_id_users_id_fk
+      foreign key (user_id) references users (id) on delete cascade`);
 
     const drift = await findSchemaDrift(db);
 
     expect(drift.missingIndexes).toEqual([
       "access_invitations.access_invitations_status_idx",
-      "access_invitations.access_invitations_pending_email_uidx (not unique)",
+      "access_invitations.access_invitations_pending_email_uidx (expected unique btree (email text_ops) where status = 'pending', found unique btree (email text_ops))",
     ]);
-    expect(drift.missingConstraints).toEqual([`review_settings.${fk.name}`]);
+    expect(drift.missingConstraints).toEqual([
+      "review_settings.<pk>",
+      "review_settings.review_settings_user_id_users_id_fk",
+    ]);
+    expect(drift.nullabilityMismatches).toEqual([]);
     expect(hasDrift(drift)).toBe(true);
   }, 60_000);
 

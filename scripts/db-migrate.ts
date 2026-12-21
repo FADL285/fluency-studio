@@ -1,6 +1,7 @@
-import { Pool } from "@neondatabase/serverless";
+import { neonConfig, Pool } from "@neondatabase/serverless";
 import { config } from "dotenv";
 import { drizzle } from "drizzle-orm/neon-serverless";
+import { WebSocket as UndiciWebSocket } from "undici";
 import { migrate } from "drizzle-orm/neon-serverless/migrator";
 import { isDatabaseConfigured } from "@/lib/db";
 import { appliedMigrations, migrationState, MIGRATIONS_FOLDER } from "@/lib/db/migrations";
@@ -22,6 +23,8 @@ async function main() {
     process.exitCode = 1;
     return;
   }
+  // Node 20 has no global WebSocket by default; undici (already a dependency) provides one.
+  neonConfig.webSocketConstructor ??= (globalThis.WebSocket ?? UndiciWebSocket) as typeof WebSocket;
   const pool = new Pool({ connectionString: process.env.DATABASE_URL!.trim() });
   try {
     const db = drizzle({ client: pool });

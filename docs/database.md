@@ -47,6 +47,11 @@ tables.
 
 ### Bringing an older database up to date
 
+Do this switch while `0000_baseline` is the only migration in `migrations/meta/_journal.json`
+(`db:baseline` refuses otherwise; check out the last commit with only `0000` if needed).
+`db:baseline` records only `0000`, so if `main` already has later migrations, a push would
+apply their changes too and the next `db:migrate` would try to run them again.
+
 If the dry run reports drift, the database is behind `main`'s schema (for example it predates the
 invitation or OAuth tables). Reconcile it once, before the baseline, with a reviewed push from an
 up-to-date `main`:

@@ -1,6 +1,6 @@
 import { config } from "dotenv";
 import { getDb, isDatabaseConfigured } from "@/lib/db";
-import { findSchemaDrift, hasDrift, markBaselineApplied, migrationState, readBaseline } from "@/lib/db/migrations";
+import { countMigrations, findSchemaDrift, hasDrift, markBaselineApplied, migrationState, readBaseline } from "@/lib/db/migrations";
 
 config({ path: ".env.local", quiet: true });
 config({ quiet: true });
@@ -22,6 +22,14 @@ async function main() {
   const state = await migrationState(db);
   if (state === "empty") return console.log("Empty database: nothing to baseline. `pnpm db:migrate` creates the schema.");
   if (state === "migrated") return console.log("Migrations are already recorded; nothing to baseline.");
+  if (countMigrations() > 1) {
+    console.error(
+      "migrations/ has more than 0000_baseline, and this step only records 0000. Baseline from a\n" +
+        "checkout whose journal holds only 0000_baseline, then run `pnpm db:migrate` on main.",
+    );
+    process.exitCode = 1;
+    return;
+  }
   const drift = await findSchemaDrift(db);
 
   if (hasDrift(drift)) {

@@ -28,11 +28,23 @@ interface JournalEntry {
 interface SnapshotTable {
   name: string;
   schema: string;
-  columns: Record<string, { name: string; type: string; notNull: boolean }>;
-  indexes: Record<string, { name: string; isUnique: boolean }>;
-  foreignKeys: Record<string, { name: string }>;
-  uniqueConstraints: Record<string, { name: string }>;
-  compositePrimaryKeys: Record<string, { name: string }>;
+  columns: Record<string, { name: string; type: string; notNull: boolean; primaryKey?: boolean }>;
+  indexes: Record<
+    string,
+    {
+      name: string;
+      isUnique: boolean;
+      method: string;
+      where?: string;
+      columns: { expression: string; isExpression: boolean; opclass?: string }[];
+    }
+  >;
+  foreignKeys: Record<
+    string,
+    { name: string; tableTo: string; columnsFrom: string[]; columnsTo: string[]; onDelete?: string }
+  >;
+  uniqueConstraints: Record<string, { name: string; columns: string[] }>;
+  compositePrimaryKeys: Record<string, { name: string; columns: string[] }>;
   checkConstraints: Record<string, { name: string }>;
 }
 
@@ -44,9 +56,9 @@ export interface SchemaDrift {
   missingColumns: string[];
   typeMismatches: string[];
   nullabilityMismatches: string[];
-  /** Indexes (incl. unique ones) the baseline creates but the database lacks or has non-unique. */
+  /** Baseline indexes the database lacks, or has with other columns, method, uniqueness or WHERE. */
   missingIndexes: string[];
-  /** Foreign key, unique, primary key and check constraints the baseline creates but the database lacks. */
+  /** Baseline primary key, foreign key, unique and check constraints the database lacks or defines differently. */
   missingConstraints: string[];
 }
 
@@ -60,6 +72,11 @@ function readJournal(folder: string): JournalEntry[] {
     entries: JournalEntry[];
   };
   return journal.entries;
+}
+
+/** How many migrations the folder's journal lists. */
+export function countMigrations(folder = MIGRATIONS_FOLDER): number {
+  return readJournal(folder).length;
 }
 
 /** The baseline entry with the hash Drizzle's migrator computes for it. */
@@ -141,29 +158,151 @@ function sameModifier(snapshotType: string, formatted: string): boolean {
   return lowered === formatted.toLowerCase();
 }
 
-/** Index names (with uniqueness) and constraint names in the public schema. */
-async function publicIndexesAndConstraints(db: SqlExecutor) {
-  const indexes = rowsOf<{ name: string; is_unique: boolean }>(
+const ON_DELETE: Record<string, string> = { a: "no action", r: "restrict", c: "cascade", n: "set null", d: "set default" };
+
+/** Lowercases a WHERE clause and drops quotes, table prefixes, casts and parentheses for comparison. */
+function normalizePredicate(predicate: string | null | undefined, table: string): string {
+  if (!predicate) return "";
+  return predicate
+    .toLowerCase()
+    .replaceAll('"', "")
+    .replaceAll(`${table}.`, "")
+    .replace(/::[a-z ]+/g, "")
+    .replace(/[()]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * A comparable description of every index and constraint in the public schema, keyed by
+ * "<table>.<name>" (constraint names are only unique per table). Primary keys are also keyed
+ * by "<table>.<pk>" because Postgres names a column-level primary key itself.
+ */
+async function publicIndexesAndConstraints(db: SqlExecutor): Promise<Map<string, string>> {
+  const indexes = rowsOf<{
+    table_name: string;
+    name: string;
+    is_unique: boolean;
+    method: string;
+    columns: string | null;
+    opclasses: string | null;
+    predicate: string | null;
+  }>(
     await db.execute(sql`
-      select i.relname as name, x.indisunique as is_unique
+      select t.relname as table_name, i.relname as name, x.indisunique as is_unique, am.amname as method,
+        (select string_agg(a.attname, ',' order by k.ord)
+           from unnest(x.indkey::int2[]) with ordinality k(attnum, ord)
+           join pg_catalog.pg_attribute a on a.attrelid = x.indrelid and a.attnum = k.attnum) as columns,
+        (select string_agg(o.opcname, ',' order by k.ord)
+           from unnest(x.indclass::oid[]) with ordinality k(opc, ord)
+           join pg_catalog.pg_opclass o on o.oid = k.opc) as opclasses,
+        pg_get_expr(x.indpred, x.indrelid) as predicate
       from pg_catalog.pg_index x
       join pg_catalog.pg_class i on i.oid = x.indexrelid
+      join pg_catalog.pg_class t on t.oid = x.indrelid
+      join pg_catalog.pg_am am on am.oid = i.relam
       join pg_catalog.pg_namespace n on n.oid = i.relnamespace
       where n.nspname = 'public'
     `),
   );
-  const constraints = rowsOf<{ name: string }>(
+  const constraints = rowsOf<{
+    table_name: string;
+    name: string;
+    type: string;
+    columns: string | null;
+    ref_table: string | null;
+    ref_columns: string | null;
+    on_delete: string;
+  }>(
     await db.execute(sql`
-      select con.conname as name
+      select rel.relname as table_name, con.conname as name, con.contype as type,
+        (select string_agg(a.attname, ',' order by k.ord)
+           from unnest(con.conkey) with ordinality k(attnum, ord)
+           join pg_catalog.pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.attnum) as columns,
+        ref.relname as ref_table,
+        (select string_agg(a.attname, ',' order by k.ord)
+           from unnest(con.confkey) with ordinality k(attnum, ord)
+           join pg_catalog.pg_attribute a on a.attrelid = con.confrelid and a.attnum = k.attnum) as ref_columns,
+        con.confdeltype as on_delete
       from pg_catalog.pg_constraint con
-      join pg_catalog.pg_namespace n on n.oid = con.connamespace
+      join pg_catalog.pg_class rel on rel.oid = con.conrelid
+      join pg_catalog.pg_namespace n on n.oid = rel.relnamespace
+      left join pg_catalog.pg_class ref on ref.oid = con.confrelid
       where n.nspname = 'public'
     `),
   );
-  return {
-    indexes: new Map(indexes.map((row) => [row.name, Boolean(row.is_unique)])),
-    constraints: new Set(constraints.map((row) => row.name)),
-  };
+
+  const found = new Map<string, string>();
+  for (const row of indexes) {
+    const opclasses = (row.opclasses ?? "").split(",");
+    found.set(
+      `${row.table_name}.${row.name}`,
+      describeIndex(Boolean(row.is_unique), row.method, (row.columns ?? "").split(","), opclasses, normalizePredicate(row.predicate, row.table_name)),
+    );
+  }
+  for (const row of constraints) {
+    const description = describeConstraint(row.type, row.columns ?? "", row.ref_table, row.ref_columns, ON_DELETE[row.on_delete]);
+    found.set(`${row.table_name}.${row.name}`, description);
+    if (row.type === "p") found.set(`${row.table_name}.<pk>`, description);
+  }
+  return found;
+}
+
+function describeIndex(unique: boolean, method: string, columns: string[], opclasses: (string | undefined)[], predicate: string) {
+  const parts = columns.map((column, i) => (opclasses[i] ? `${column} ${opclasses[i]}` : column));
+  return `${unique ? "unique " : ""}${method} (${parts.join(", ")})${predicate ? ` where ${predicate}` : ""}`;
+}
+
+function describeConstraint(
+  type: string,
+  columns: string,
+  refTable?: string | null,
+  refColumns?: string | null,
+  onDelete?: string,
+): string {
+  if (type === "p") return `primary key (${columns})`;
+  if (type === "u") return `unique (${columns})`;
+  if (type === "f") return `foreign key (${columns}) references ${refTable} (${refColumns}) on delete ${onDelete ?? "no action"}`;
+  return "check";
+}
+
+/** What the baseline expects for each of a table's indexes and constraints, keyed like publicIndexesAndConstraints. */
+function expectedIndexesAndConstraints(table: SnapshotTable, live: Map<string, string>): Map<string, string> {
+  const expected = new Map<string, string>();
+  for (const index of Object.values(table.indexes)) {
+    const key = `${table.name}.${pgName(index.name)}`;
+    // Opclasses are only compared where the schema names one; otherwise the live default is accepted.
+    const liveOpclasses = /\(([^)]*)\)/.exec(live.get(key) ?? "")?.[1].split(", ").map((part) => part.split(" ")[1]) ?? [];
+    const opclasses = index.columns.map((column, i) => column.opclass ?? liveOpclasses[i]);
+    expected.set(
+      key,
+      describeIndex(
+        index.isUnique,
+        index.method,
+        index.columns.map((column) => column.expression),
+        opclasses,
+        normalizePredicate(index.where, table.name),
+      ),
+    );
+  }
+  const pkColumns = Object.values(table.columns).filter((column) => column.primaryKey).map((column) => column.name);
+  if (pkColumns.length > 0) expected.set(`${table.name}.<pk>`, describeConstraint("p", pkColumns.join(",")));
+  for (const pk of Object.values(table.compositePrimaryKeys)) {
+    expected.set(`${table.name}.<pk>`, describeConstraint("p", pk.columns.join(",")));
+  }
+  for (const fk of Object.values(table.foreignKeys)) {
+    expected.set(
+      `${table.name}.${pgName(fk.name)}`,
+      describeConstraint("f", fk.columnsFrom.join(","), fk.tableTo, fk.columnsTo.join(","), fk.onDelete ?? "no action"),
+    );
+  }
+  for (const unique of Object.values(table.uniqueConstraints)) {
+    expected.set(`${table.name}.${pgName(unique.name)}`, describeConstraint("u", unique.columns.join(",")));
+  }
+  for (const check of Object.values(table.checkConstraints)) {
+    expected.set(`${table.name}.${pgName(check.name)}`, describeConstraint("c", ""));
+  }
+  return expected;
 }
 
 /**
@@ -198,19 +337,12 @@ export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDE
         );
       }
     }
-    for (const index of Object.values(table.indexes)) {
-      const unique = existing.indexes.get(pgName(index.name));
-      if (unique === undefined) drift.missingIndexes.push(`${table.name}.${index.name}`);
-      else if (index.isUnique && !unique) drift.missingIndexes.push(`${table.name}.${index.name} (not unique)`);
-    }
-    const constraintNames = [
-      ...Object.values(table.foreignKeys),
-      ...Object.values(table.uniqueConstraints),
-      ...Object.values(table.compositePrimaryKeys),
-      ...Object.values(table.checkConstraints),
-    ].map((constraint) => constraint.name);
-    for (const name of constraintNames) {
-      if (!existing.constraints.has(pgName(name))) drift.missingConstraints.push(`${table.name}.${name}`);
+    const indexKeys = new Set(Object.values(table.indexes).map((index) => `${table.name}.${pgName(index.name)}`));
+    for (const [key, want] of expectedIndexesAndConstraints(table, existing)) {
+      const have = existing.get(key);
+      const list = indexKeys.has(key) ? drift.missingIndexes : drift.missingConstraints;
+      if (have === undefined) list.push(key);
+      else if (have !== want) list.push(`${key} (expected ${want}, found ${have})`);
     }
   }
   return drift;
