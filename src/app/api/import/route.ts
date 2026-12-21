@@ -1,14 +1,16 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { BodyTooLargeError, readLimitedJson } from "@/lib/http/limited-body";
 import { MAX_GRAMMAR_PER_SESSION, MAX_IMPORT_SAVE_BYTES, isPublicWebUrl } from "@/lib/courses/extract";
 import { MAX_WORDS_PER_PASTE } from "@/lib/courses/parse";
+import { WORD_DETAILS_BUDGET_MS, enrichSavedWords } from "@/features/capture/bulk-capture";
 import { courseErrorResponse } from "@/features/courses/http";
 import { importForUser } from "@/features/courses/import";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+/** The save itself takes seconds; the rest is for filling in word details after the response. */
+export const maxDuration = 300;
 
 const status = z.enum(["new", "saved", "known", "similar"]).optional();
 const id = z.string().trim().min(1).max(100);
@@ -81,7 +83,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await importForUser(user.id, parsed.data);
+    const result = await importForUser(user.id, parsed.data, {
+      onSavedWithoutDetails: (ids) =>
+        after(() => enrichSavedWords(user.id, ids, WORD_DETAILS_BUDGET_MS)),
+    });
     return NextResponse.json({ result }, { status: 201 });
   } catch (error) {
     return courseErrorResponse(error);

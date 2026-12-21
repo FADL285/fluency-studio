@@ -26,6 +26,7 @@ import {
   findLesson,
   linkExistingItemsToLesson,
 } from "@/features/courses/store";
+import { mapWithConcurrency } from "@/lib/concurrency";
 import { isSameGrammarTopic, isSameTerm } from "@/lib/courses/dedup";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 
@@ -337,6 +338,10 @@ export async function importForUser(
     words: ImportedWord[];
     grammar: ImportedGrammar[];
   },
+  options: {
+    /** Gets the ids of new words that still need their AI details (see addWordsForUser). */
+    onSavedWithoutDetails?: (ids: string[]) => void;
+  } = {},
 ): Promise<SessionImportResult> {
   const { destination } = input;
   let lessonId: string | null = null;
@@ -409,7 +414,11 @@ export async function importForUser(
           ...(word.meaningAr ? { meaning: word.meaningAr } : {}),
           ...(word.exampleEn ? { example: word.exampleEn } : {}),
         })),
-        { sourceUrl: input.sourceUrl, tags: lessonId ? [] : [input.title].filter(Boolean) },
+        {
+          sourceUrl: input.sourceUrl,
+          tags: lessonId ? [] : [input.title].filter(Boolean),
+          onSavedWithoutDetails: options.onSavedWithoutDetails,
+        },
       );
     } catch {
       const terms = newWords.map((word) => word.term);
@@ -420,8 +429,9 @@ export async function importForUser(
   const failedTermSet = new Set(words.failedTerms ?? []);
   failedWords.push(...newWords.filter((word) => failedTermSet.has(word.term)));
 
+  // Each rule waits for its embedding, so save a few at a time.
   let grammarAdded = 0;
-  for (const rule of newGrammar) {
+  await mapWithConcurrency(newGrammar, 4, async (rule) => {
     try {
       await addGrammarForUser(userId, lessonId, {
         title: rule.title,
@@ -432,7 +442,7 @@ export async function importForUser(
     } catch {
       failedGrammar.push(rule);
     }
-  }
+  });
 
   return {
     lessonId,

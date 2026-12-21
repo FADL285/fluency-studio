@@ -2,6 +2,8 @@ import { GoogleGenAI } from "@google/genai";
 
 const EMBEDDING_MODEL = "gemini-embedding-001";
 const EMBEDDING_DIMENSIONS = 768;
+/** A save waits for its embedding, so a stuck call gives up and saves without one. */
+const EMBEDDING_TIMEOUT_MS = 8_000;
 
 /**
  * Generates a 768-dimensional semantic embedding using `gemini-embedding-001`.
@@ -23,6 +25,7 @@ export async function generateEmbedding768(
       contents: normalized,
       config: {
         outputDimensionality: EMBEDDING_DIMENSIONS,
+        abortSignal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
       },
     });
     const values = response.embeddings?.[0]?.values;

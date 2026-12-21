@@ -1,9 +1,14 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { WORD_DETAILS_BUDGET_MS, enrichSavedWords } from "@/features/capture/bulk-capture";
 import { courseErrorResponse } from "@/features/courses/http";
 import { MAX_WORDS_PER_PASTE, parseWordLines } from "@/lib/courses/parse";
 import { addWordsToLessonForUser } from "@/features/courses/store";
+
+export const runtime = "nodejs";
+/** Words pasted without a meaning wait for the AI, a few at a time. */
+export const maxDuration = 300;
 
 const addWordsSchema = z.object({ text: z.string().max(20_000) });
 
@@ -32,7 +37,10 @@ export async function POST(
 
   const { lessonId } = await context.params;
   try {
-    const result = await addWordsToLessonForUser(user.id, lessonId, words);
+    const result = await addWordsToLessonForUser(user.id, lessonId, words, {
+      onSavedWithoutDetails: (ids) =>
+        after(() => enrichSavedWords(user.id, ids, WORD_DETAILS_BUDGET_MS)),
+    });
     return NextResponse.json({ result }, { status: 201 });
   } catch (error) {
     return courseErrorResponse(error);

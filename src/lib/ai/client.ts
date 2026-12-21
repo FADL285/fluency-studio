@@ -449,6 +449,8 @@ async function runGeminiJson<T>(params: {
   prompt: string;
   /** A file (PDF, image) the model reads alongside the prompt. */
   attachment?: { mimeType: string; base64: string };
+  /** Limit for each model call: a stuck primary model hands over to the fallback model. */
+  timeoutMs?: number;
 }): Promise<{ data: T; cached: boolean }> {
   const ai = getGeminiClient();
   if (!ai) {
@@ -492,6 +494,7 @@ async function runGeminiJson<T>(params: {
           systemInstruction,
           responseMimeType: "application/json",
           temperature: 0.3,
+          ...(params.timeoutMs ? { abortSignal: AbortSignal.timeout(params.timeoutMs) } : {}),
         },
       });
       const text = response.text ?? "";
@@ -534,6 +537,33 @@ export async function extractSessionContent(
   return normalizeSessionPreview(data);
 }
 
+/** One word is a short answer; past this the model is stuck (seen: 36s and more in production). */
+const WORD_LOOKUP_TIMEOUT_MS = 20_000;
+
+type WordAnalysis = Omit<
+  WordLookupResponse,
+  "alreadySaved" | "existingItemId" | "lookupStruggleCount" | "cached"
+>;
+
+/**
+ * Asks Gemini (or its cache) about a word in a sentence. Throws when the AI is
+ * unavailable or fails; `lookupWordInContext` adds the built-in fallback.
+ */
+export async function analyzeWordWithAi(params: {
+  word: string;
+  sentence: string;
+  targetCefr?: string;
+}): Promise<{ data: WordAnalysis; cached: boolean }> {
+  return runGeminiJson<WordAnalysis>({
+    task: "word_lookup",
+    cacheInput: `${params.word}::${params.sentence}`,
+    cacheParams: { targetCefr: params.targetCefr ?? "B2" },
+    context: "vocab",
+    prompt: buildWordLookupPrompt(params),
+    timeoutMs: WORD_LOOKUP_TIMEOUT_MS,
+  });
+}
+
 /**
  * Looks up a clicked word/phrase in sentence context using Gemini (with caching + 429 fallback)
  * or rich Egyptian Arabic demo dictionary when GEMINI_API_KEY is absent.
@@ -570,18 +600,7 @@ export async function lookupWordInContext(params: {
   }
 
   try {
-    const { data, cached } = await runGeminiJson<
-      Omit<
-        WordLookupResponse,
-        "alreadySaved" | "existingItemId" | "lookupStruggleCount" | "cached"
-      >
-    >({
-      task: "word_lookup",
-      cacheInput: `${params.word}::${params.sentence}`,
-      cacheParams: { targetCefr: params.targetCefr ?? "B2" },
-      context: "vocab",
-      prompt: buildWordLookupPrompt(params),
-    });
+    const { data, cached } = await analyzeWordWithAi(params);
 
     return {
       ...data,
