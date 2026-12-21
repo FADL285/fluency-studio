@@ -1,6 +1,3 @@
-# Copy this file to .github/workflows/daily-reminders.yml to turn on the hourly reminder job.
-# (It lives here because automated pushes cannot add workflow files.)
-
 name: Daily review reminders
 
 # Runs twice an hour; the app sends each learner's reminder once, in the hour they picked
