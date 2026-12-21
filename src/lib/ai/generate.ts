@@ -11,7 +11,7 @@ import {
  * pick a level here: `low` for lookups, extraction and chat, `medium` where
  * the model has to judge the learner's English against a scale.
  */
-export const AI_TASK_THINKING = {
+const AI_TASK_THINKING = {
   word_lookup: ThinkingLevel.LOW,
   highlight_action: ThinkingLevel.LOW,
   session_extract: ThinkingLevel.LOW,
