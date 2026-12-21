@@ -127,10 +127,16 @@ All supported variables are listed in `.env.example`:
 | `pnpm start` | Serve production build (`next start`) |
 | `pnpm lint` | Run ESLint (`eslint`) |
 | `pnpm typecheck` | Run TypeScript type check (`tsc --noEmit`) |
+| `pnpm knip` | Find unused files, exports and dependencies (`knip`) |
 | `pnpm test` | Run Vitest suite once (`vitest run`) |
+| `pnpm test:coverage` | Run Vitest with V8 coverage; fails below the floor in `vitest.config.ts` |
 | `pnpm test:watch` | Run Vitest in watch mode (`vitest`) |
 | `pnpm db:generate` | Generate Drizzle SQL migrations (`drizzle-kit generate`) |
 | `pnpm db:push` | Push Drizzle schema directly to Postgres (`drizzle-kit push`) |
+
+### Continuous integration
+
+`docs/ci.workflow.yml` runs lint, type check, knip, tests with coverage and a Demo Mode build on every pull request and on `main`. Copy it to `.github/workflows/ci.yml` to turn it on. The coverage table shows in each run's summary, and the HTML report is uploaded as the `coverage-report` artifact.
 
 ---
 
