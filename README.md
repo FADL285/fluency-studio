@@ -76,10 +76,10 @@ Open `http://localhost:3000`. Without `DATABASE_URL` or `GEMINI_API_KEY`, the ap
    cp .env.example .env.local
    ```
 
-3. Push the Drizzle schema and seed the 43 curriculum units (`30` A1–C2 + `7` Business Tech + `6` Native Slang):
+3. Create the schema from the versioned migrations and seed the 43 curriculum units (`30` A1–C2 + `7` Business Tech + `6` Native Slang):
 
    ```bash
-   pnpm db:push
+   pnpm db:migrate
    pnpm tsx src/lib/db/seed.ts
    ```
 
@@ -131,8 +131,10 @@ All supported variables are listed in `.env.example`:
 | `pnpm test` | Run Vitest suite once (`vitest run`) |
 | `pnpm test:coverage` | Run Vitest with V8 coverage; fails below the floor in `vitest.config.ts` |
 | `pnpm test:watch` | Run Vitest in watch mode (`vitest`) |
-| `pnpm db:generate` | Generate Drizzle SQL migrations (`drizzle-kit generate`) |
-| `pnpm db:push` | Push Drizzle schema directly to Postgres (`drizzle-kit push`) |
+| `pnpm db:generate` | Write a new SQL migration from changes in `schema.ts` (`drizzle-kit generate`) |
+| `pnpm db:migrate` | Apply pending migrations from `migrations/` |
+| `pnpm db:baseline` | One-time: mark a database created with `db:push` as up to date (`--dry-run` to only check) |
+| `pnpm db:push` | Local experiments only. Never run against production (see [docs/database.md](docs/database.md)) |
 
 ### Continuous integration
 
@@ -173,7 +175,7 @@ Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) aut
 
 #### Enable OAuth 2.1
 
-Set `BETTER_AUTH_URL` to the canonical HTTPS origin (for example `https://fluency-studio.fadl.info`), configure `BETTER_AUTH_SECRET` and `DATABASE_URL`, then **run `pnpm db:push` against the intended Neon database before starting the upgraded app**. Review the diff first. The new tables are `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_client_assertion`, `oauth_access_token`, `oauth_refresh_token` and `oauth_consent`. The provider seeds the MCP resource on startup.
+Set `BETTER_AUTH_URL` to the canonical HTTPS origin (for example `https://fluency-studio.fadl.info`), configure `BETTER_AUTH_SECRET` and `DATABASE_URL`, then **run `pnpm db:migrate` against the intended Neon database before starting the upgraded app**. The new tables are `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_client_assertion`, `oauth_access_token`, `oauth_refresh_token` and `oauth_consent`. The provider seeds the MCP resource on startup.
 
 - RFC 9728 discovery uses `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/api/mcp`. An unauthenticated request to `/api/mcp` advertises discovery in `WWW-Authenticate`.
 - RFC 8414 and OpenID discovery use `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration`.
@@ -242,7 +244,7 @@ Set `OWNER_EMAIL` to an address you control. Existing owners can sign in normall
 ### Setup and verification
 
 1. Before deploying, verify the intended owner controls any existing account at that email. Existing accounts remain active after the schema update. Review them in Settings and suspend anyone who should lose access.
-2. After review approval, confirm the database target, back up the database, run `pnpm db:push` from the app directory and inspect the schema diff before applying it. Expect two new user columns and the invitations table with its indexes and references. Stop on unexpected destructive changes.
+2. After review approval, confirm the database target, back up the database, run `pnpm db:migrate` from the app directory. Review the pending SQL in `migrations/` first and stop on unexpected destructive changes.
 3. In Vercel Project Settings, open Environment Variables. Set `OWNER_EMAIL` for Production and confirm `BETTER_AUTH_URL` matches the HTTPS app origin. Keep preview databases separate. Redeploy.
 4. Sign in or complete one of the owner setup methods above. Confirm that only the intended owner has access to member management.
 5. Open **Settings → Access & Invitations (Owner)**. Create an invitation and copy the link before leaving the page. Share it privately. Password registration requires the link and matching email. Google registration requires a verified matching address with a pending invitation. Reissuing an invitation invalidates the previous link. Avoid logging query strings for signup and invitation verification.
@@ -257,7 +259,7 @@ Removing `OWNER_EMAIL` reopens signup. Only an active account can administer the
 1. Push this repository to GitHub.
 2. Import the repository in Vercel (set the Root Directory if deploying from a monorepo, otherwise leave at `/`).
 3. Configure `DATABASE_URL`, `GEMINI_API_KEY`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` (matching your production `https://...` domain) in Vercel Environment Variables.
-4. Run `pnpm db:push` and `pnpm tsx src/lib/db/seed.ts` against your production Neon database.
+4. Run `pnpm db:migrate` and `pnpm tsx src/lib/db/seed.ts` against your production Neon database. A database first set up with `db:push` needs `pnpm db:baseline` once before that (see [docs/database.md](docs/database.md)).
 5. Optional daily review reminder: run `scripts/setup-daily-reminders.sh` from the repo root with the `vercel` and `gh` CLIs signed in. It generates the VAPID keys and a `CRON_SECRET`, sets them in Vercel Production, adds the same `CRON_SECRET` as a GitHub Actions secret and redeploys Production. Set `APP_URL` (env for the script, repository variable for the workflow) if the app is not on `https://fluency-studio.fadl.info`. `.github/workflows/daily-reminders.yml` calls the app every hour; each learner gets one reminder a day at the hour they pick on `/progress` (Cairo time), only when cards are due. On iPhone, notifications work only after Add to Home Screen.
 
 ---
