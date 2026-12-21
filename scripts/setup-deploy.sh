@@ -382,6 +382,9 @@ if [[ ! -d "$APP_DIR/node_modules" ]]; then
   _run_pnpm install
 fi
 
+step "Recording the baseline if this database was set up with db:push (pnpm db:baseline)..."
+_run_pnpm db:baseline
+
 step "Applying database migrations (pnpm db:migrate)..."
 _run_pnpm db:migrate
 

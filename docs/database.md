@@ -27,8 +27,8 @@ diff for review.
 | Command | What it does |
 | :--- | :--- |
 | `pnpm db:generate` | Writes a migration for the difference between `schema.ts` and the last snapshot |
-| `pnpm db:migrate` | Applies migrations the database has not recorded yet (`drizzle.__drizzle_migrations`) |
-| `pnpm db:baseline` | One-time, for a database created with `db:push`: checks it matches `0000_baseline` and records that migration as applied. `--dry-run` only checks |
+| `pnpm db:migrate` | Applies migrations the database has not recorded yet (`drizzle.__drizzle_migrations`). Refuses on a `db:push` database that has no recorded migrations, and asks for `db:baseline` first |
+| `pnpm db:baseline` | One-time, for a database created with `db:push`: checks it matches `0000_baseline` (tables, columns, types, NOT NULL) and records that migration as applied. Does nothing on an empty or already migrated database. `--dry-run` only checks |
 | `pnpm db:push` | Local throwaway databases only |
 
 ## One-time switch for an existing database

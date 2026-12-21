@@ -35,6 +35,7 @@ export interface SchemaDrift {
   missingTables: string[];
   missingColumns: string[];
   typeMismatches: string[];
+  nullabilityMismatches: string[];
 }
 
 function rowsOf<T>(result: unknown): T[] {
@@ -85,23 +86,29 @@ function sameType(snapshotType: string, dataType: string, udtName: string): bool
   return aliases[want]?.includes(got) ?? false;
 }
 
-/** Tables, columns and column types the baseline expects but the database lacks. */
-export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDER): Promise<SchemaDrift> {
-  const rows = rowsOf<{ table_name: string; column_name: string; data_type: string; udt_name: string }>(
+type ColumnInfo = { dataType: string; udtName: string; notNull: boolean };
+
+async function publicColumns(db: SqlExecutor): Promise<Map<string, Map<string, ColumnInfo>>> {
+  const rows = rowsOf<{ table_name: string; column_name: string; data_type: string; udt_name: string; is_nullable: string }>(
     await db.execute(sql`
-      select table_name, column_name, data_type, udt_name
+      select table_name, column_name, data_type, udt_name, is_nullable
       from information_schema.columns
       where table_schema = 'public'
     `),
   );
-  const columnsByTable = new Map<string, Map<string, { dataType: string; udtName: string }>>();
+  const columnsByTable = new Map<string, Map<string, ColumnInfo>>();
   for (const row of rows) {
-    const columns = columnsByTable.get(row.table_name) ?? new Map();
-    columns.set(row.column_name, { dataType: row.data_type, udtName: row.udt_name });
+    const columns = columnsByTable.get(row.table_name) ?? new Map<string, ColumnInfo>();
+    columns.set(row.column_name, { dataType: row.data_type, udtName: row.udt_name, notNull: row.is_nullable === "NO" });
     columnsByTable.set(row.table_name, columns);
   }
+  return columnsByTable;
+}
 
-  const drift: SchemaDrift = { missingTables: [], missingColumns: [], typeMismatches: [] };
+/** Tables, columns, column types and NOT NULL rules where the database differs from the baseline. */
+export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDER): Promise<SchemaDrift> {
+  const columnsByTable = await publicColumns(db);
+  const drift: SchemaDrift = { missingTables: [], missingColumns: [], typeMismatches: [], nullabilityMismatches: [] };
   for (const table of readBaselineSnapshot(folder)) {
     const actual = columnsByTable.get(table.name);
     if (!actual) {
@@ -113,6 +120,10 @@ export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDE
       if (!found) drift.missingColumns.push(`${table.name}.${column.name}`);
       else if (!sameType(column.type, found.dataType, found.udtName)) {
         drift.typeMismatches.push(`${table.name}.${column.name} (expected ${column.type}, found ${found.dataType})`);
+      } else if (Boolean(column.notNull) !== found.notNull) {
+        drift.nullabilityMismatches.push(
+          `${table.name}.${column.name} (expected ${column.notNull ? "not null" : "nullable"}, found ${found.notNull ? "not null" : "nullable"})`,
+        );
       }
     }
   }
@@ -120,7 +131,30 @@ export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDE
 }
 
 export function hasDrift(drift: SchemaDrift): boolean {
-  return drift.missingTables.length + drift.missingColumns.length + drift.typeMismatches.length > 0;
+  return (
+    drift.missingTables.length +
+      drift.missingColumns.length +
+      drift.typeMismatches.length +
+      drift.nullabilityMismatches.length >
+    0
+  );
+}
+
+/**
+ * How the database relates to the migrations:
+ * - "empty": none of the baseline's tables exist, so `db:migrate` builds everything;
+ * - "needs-baseline": tables exist (made by `db:push`) but no migration is recorded, so
+ *   `db:migrate` would replay CREATE TABLE and fail; run `db:baseline` first;
+ * - "migrated": migrations are recorded and `db:migrate` only runs newer ones.
+ */
+export async function migrationState(
+  db: SqlExecutor,
+  folder = MIGRATIONS_FOLDER,
+): Promise<"empty" | "needs-baseline" | "migrated"> {
+  if ((await appliedMigrations(db)).length > 0) return "migrated";
+  const existing = await publicColumns(db);
+  const hasAnyBaselineTable = readBaselineSnapshot(folder).some((table) => existing.has(table.name));
+  return hasAnyBaselineTable ? "needs-baseline" : "empty";
 }
 
 /** Migrations Drizzle has recorded as applied, oldest first. */

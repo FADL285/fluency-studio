@@ -12,6 +12,7 @@ import {
   findSchemaDrift,
   hasDrift,
   markBaselineApplied,
+  migrationState,
   MIGRATIONS_FOLDER,
 } from "@/lib/db/migrations";
 import * as schema from "@/lib/db/schema";
@@ -59,9 +60,11 @@ describe("migrations", () => {
 
   it("create the full schema on an empty database", async () => {
     const db = await freshDb();
+    expect(await migrationState(db)).toBe("empty");
 
     await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
 
+    expect(await migrationState(db)).toBe("migrated");
     expect(hasDrift(await findSchemaDrift(db))).toBe(false);
     expect(await appliedMigrations(db)).toHaveLength(1);
   }, 60_000);
@@ -71,8 +74,10 @@ describe("migrations", () => {
     await db.execute(sql`insert into users (id, name, email, email_verified, created_at, updated_at)
       values ('u1', 'Fadl', 'learner@example.test', true, now(), now())`);
 
+    expect(await migrationState(db)).toBe("needs-baseline");
     expect(hasDrift(await findSchemaDrift(db))).toBe(false);
     expect(await markBaselineApplied(db)).toBe(true);
+    expect(await migrationState(db)).toBe("migrated");
     await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
 
     expect(await appliedMigrations(db)).toHaveLength(1);
@@ -91,5 +96,16 @@ describe("migrations", () => {
     expect(drift.missingTables).toEqual(["review_settings"]);
     expect(drift.missingColumns).toEqual(["study_reminders.last_sent_day"]);
     expect(drift.typeMismatches).toEqual([]);
+    expect(drift.nullabilityMismatches).toEqual([]);
+  }, 60_000);
+
+  it("report a column whose NOT NULL rule differs", async () => {
+    const db = await pushedDb();
+    await db.execute(sql`alter table users alter column email drop not null`);
+
+    const drift = await findSchemaDrift(db);
+
+    expect(drift.nullabilityMismatches).toEqual(["users.email (expected not null, found nullable)"]);
+    expect(hasDrift(drift)).toBe(true);
   }, 60_000);
 });
