@@ -374,16 +374,19 @@ else
 fi
 
 # ── Stage 4: Push Schema, Seed Curriculum & Verify Connections ────────────
-stage "Push schema, seed DB & verify Neon + Gemini"
-say "Installing dependencies (if needed), pushing Drizzle schema, seeding public data, and testing APIs."
+stage "Migrate schema, seed DB & verify Neon + Gemini"
+say "Installing dependencies (if needed), applying migrations, seeding public data, and testing APIs."
 
 if [[ ! -d "$APP_DIR/node_modules" ]]; then
   step "Installing dependencies with pnpm..."
   _run_pnpm install
 fi
 
-step "Pushing schema to Neon Postgres (pnpm db:push)..."
-_run_pnpm db:push
+step "Recording the baseline if this database was set up with db:push (pnpm db:baseline)..."
+_run_pnpm db:baseline
+
+step "Applying database migrations (pnpm db:migrate)..."
+_run_pnpm db:migrate
 
 step "Seeding public curriculum & starter vault (pnpm tsx src/lib/db/seed.ts)..."
 _run_pnpm tsx src/lib/db/seed.ts
