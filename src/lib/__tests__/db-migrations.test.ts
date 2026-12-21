@@ -96,6 +96,11 @@ describe("migrations", () => {
 
     expect(await appliedMigrations(db)).toHaveLength(countMigrations());
     expect(await markBaselineApplied(db)).toBe(false);
+    // A racing run that got past the empty-ledger check still cannot add a second baseline row.
+    await expect(
+      db.execute(sql`insert into drizzle.__drizzle_migrations (hash, created_at)
+        select hash, created_at from drizzle.__drizzle_migrations order by id limit 1`),
+    ).rejects.toThrow();
     const users = await db.execute(sql`select count(*)::int as n from users`);
     expect(users.rows[0]).toEqual({ n: 1 });
   }, 60_000);

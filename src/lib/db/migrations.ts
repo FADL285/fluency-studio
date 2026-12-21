@@ -221,7 +221,8 @@ function referenceCatalog(folder: string): Promise<Catalog> {
 /**
  * Everything the baseline creates that the database lacks or has differently: tables,
  * columns, column types (incl. vector dimensions), NOT NULL rules, defaults, indexes and
- * constraints. Extra objects the baseline does not create are not reported.
+ * constraints. Extra objects the baseline does not create are not reported, except columns that
+ * are NOT NULL without a default (they would make every insert into the table fail).
  */
 export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDER): Promise<SchemaDrift> {
   const [want, have] = await Promise.all([referenceCatalog(folder), readCatalog(db)]);
@@ -346,14 +347,18 @@ export async function markBaselineApplied(db: SqlExecutor, folder = MIGRATIONS_F
       created_at bigint
     )
   `);
-  // One conditional statement, so a second run that races this one inserts nothing in most
-  // cases. Run the baseline from one terminal only.
   const ledger = sql`${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(MIGRATIONS_TABLE)}`;
+  // Every migration has its own journal timestamp, so created_at is unique in a healthy ledger.
+  // The index makes a second, concurrent baseline run conflict and insert nothing.
+  await db.execute(
+    sql`create unique index if not exists ${sql.identifier(`${MIGRATIONS_TABLE}_created_at_uidx`)} on ${ledger} (created_at)`,
+  );
   const inserted = rowsOf<{ id: number }>(
     await db.execute(sql`
       insert into ${ledger} ("hash", "created_at")
       select ${baseline.hash}, ${baseline.when}
       where not exists (select 1 from ${ledger})
+      on conflict (created_at) do nothing
       returning id
     `),
   );
