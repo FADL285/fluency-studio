@@ -216,17 +216,21 @@ step "vercel and gh are ready"
 pause
 
 stage "Generate VAPID keys and CRON_SECRET"
+NEW_VAPID=1
 if vercel env ls production 2>/dev/null | grep -q 'VAPID_PUBLIC_KEY'; then
   warn "Vercel Production already has VAPID keys."
   warn "New keys break every existing phone subscription (users must re-enable)."
-  confirm "Replace them anyway?" || { note "kept existing keys; nothing changed"; exit 0; }
+  confirm "Replace them anyway?" || { NEW_VAPID=0; note "keeping the existing VAPID keys"; }
 fi
-KEYS_JSON=$(npx --yes web-push@4 generate-vapid-keys --json)
-VAPID_PUBLIC_KEY=$(printf '%s' "$KEYS_JSON" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).publicKey)')
-VAPID_PRIVATE_KEY=$(printf '%s' "$KEYS_JSON" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).privateKey)')
+if (( NEW_VAPID )); then
+  KEYS_JSON=$(npx --yes web-push@4 generate-vapid-keys --json)
+  VAPID_PUBLIC_KEY=$(printf '%s' "$KEYS_JSON" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).publicKey)')
+  VAPID_PRIVATE_KEY=$(printf '%s' "$KEYS_JSON" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).privateKey)')
+  unset KEYS_JSON
+  [[ -n "$VAPID_PUBLIC_KEY" && -n "$VAPID_PRIVATE_KEY" ]] || { warn "VAPID key generation failed"; exit 1; }
+fi
 CRON_SECRET=$(openssl rand -hex 32)
-unset KEYS_JSON
-[[ -n "$VAPID_PUBLIC_KEY" && -n "$VAPID_PRIVATE_KEY" && -n "$CRON_SECRET" ]] || { warn "key generation failed"; exit 1; }
+[[ -n "$CRON_SECRET" ]] || { warn "CRON_SECRET generation failed"; exit 1; }
 step "generated (values stay in memory, never printed)"
 pause
 
@@ -236,8 +240,10 @@ _vercel_env() { # NAME VALUE [--sensitive]
     || { warn "failed to set $1 in Vercel"; exit 1; }
   printf '  %s✓ set%s Vercel Production %s\n' "$GREEN" "$RESET" "$1"
 }
-_vercel_env VAPID_PUBLIC_KEY "$VAPID_PUBLIC_KEY"
-_vercel_env VAPID_PRIVATE_KEY "$VAPID_PRIVATE_KEY" --sensitive
+if (( NEW_VAPID )); then
+  _vercel_env VAPID_PUBLIC_KEY "$VAPID_PUBLIC_KEY"
+  _vercel_env VAPID_PRIVATE_KEY "$VAPID_PRIVATE_KEY" --sensitive
+fi
 _vercel_env CRON_SECRET "$CRON_SECRET" --sensitive
 pause
 
@@ -249,7 +255,7 @@ pause
 stage "Redeploy Production"
 say "New env vars only reach new deployments."
 if confirm "Redeploy the live Production deployment of $APP_URL now?"; then
-  DEPLOYMENT=$(vercel inspect "${APP_URL#https://}" 2>&1 | awk '$1=="url"{print $2; exit}')
+  DEPLOYMENT=$(vercel inspect "${APP_URL#https://}" 2>&1 | awk '$1=="url"{print $2; exit}' || true)
   [[ -n "$DEPLOYMENT" ]] || { warn "could not find the live deployment"; exit 1; }
   vercel redeploy "$DEPLOYMENT" --environment production >/dev/null
   step "Production redeployed"
