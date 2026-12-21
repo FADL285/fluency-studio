@@ -1,14 +1,11 @@
-# Copy this file to .github/workflows/daily-reminders.yml to turn on the hourly reminder job.
-# (It lives here because automated pushes cannot add workflow files.)
-
 name: Daily review reminders
 
-# Runs twice an hour; the app sends each learner's reminder once, in the hour they picked
-# (Cairo time). The :37 run retries anything the :07 run couldn't finish (an interrupted run's
-# claims expire after 10 minutes), so even an 11 PM reminder gets a second try before midnight.
+# Runs once an hour; the app sends each learner's reminder once, from the hour they picked
+# (Cairo time) onward. A user an interrupted run couldn't finish (its claims expire after
+# 10 minutes) is picked up by the next hourly run, except an 11 PM reminder, which rolls to tomorrow.
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "7 * * * *"
   workflow_dispatch:
 
 permissions: {}
