@@ -163,6 +163,13 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
   };
 }
 
+/** Postgres unique_violation, thrown directly or wrapped by Drizzle. */
+function isUniqueViolation(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, cause } = error as { code?: unknown; cause?: unknown };
+  return code === "23505" || isUniqueViolation(cause);
+}
+
 /**
  * Saves many words that already have a meaning in two reads and one
  * transaction, without waiting for the AI: a class of 40 words takes about as
@@ -173,9 +180,11 @@ export async function saveWordsWithMeaning(input: BulkSaveInput): Promise<BulkSa
   if (input.words.length === 0) return { created: 0, deduplicated: 0, createdIds: [] };
   try {
     return await saveOnce(input);
-  } catch {
-    // Another tab may have saved one of these words since the read (unique lemma):
-    // nothing was written, so read again and treat it as an existing word.
+  } catch (error) {
+    // Only when another tab saved one of these words since the read (unique lemma):
+    // nothing was written, so read again and treat it as an existing word. After any
+    // other error the batch may have landed, and a retry would boost its new cards.
+    if (!isUniqueViolation(error)) throw error;
     return saveOnce(input);
   }
 }

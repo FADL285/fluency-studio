@@ -215,9 +215,8 @@ describe("saving an imported lesson", () => {
     const original = db.batch;
     const { createLessonForUser } = await import("@/features/courses/store");
     const lesson = await createLessonForUser("import-fail", course.id, "L1");
-    db.batch = async () => {
-      throw new Error("connection lost");
-    };
+    const failingBatch = vi.fn().mockRejectedValue(new Error("connection lost"));
+    db.batch = failingBatch;
     try {
       const result = await importForUser("import-fail", {
         title: "L1",
@@ -226,6 +225,8 @@ describe("saving an imported lesson", () => {
         grammar: [],
       });
       expect(result.wordsAdded).toBe(0);
+      // The batch may have landed before the connection dropped, so it isn't sent again.
+      expect(failingBatch).toHaveBeenCalledTimes(1);
       expect(result.failedWords.map((word) => word.term)).toEqual(["stand-up phrase 0", "stand-up phrase 1"]);
       expect(await wordsOf("import-fail")).toHaveLength(0);
     } finally {
