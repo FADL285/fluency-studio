@@ -10,7 +10,7 @@ import {
   searchStudyNotesForUser,
 } from "@/lib/capture/capture-service";
 import { mcpToolSchemas } from "@/lib/capture/schemas";
-import { updateVocabForUser } from "@/lib/capture/update-vocab";
+import { updateVocabForUser, VocabEditConflictError } from "@/lib/capture/update-vocab";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
 import { activeUser, DEMO_USER, extractApiKeyToken, verifyApiKeyHeader } from "@/lib/auth/session";
@@ -91,11 +91,17 @@ function createFluencyMcpServer(userId: string): McpServer {
         return fail("Nothing to change. Send meaningAr, explanationAr, memoryTipAr, examples or meanings.");
       }
 
-      const result = await updateVocabForUser(
-        userId,
-        { term },
-        { primaryMeaningAr: meaningAr, nuanceAr: explanationAr, mnemonicAr: memoryTipAr, examples, meanings },
-      );
+      let result;
+      try {
+        result = await updateVocabForUser(
+          userId,
+          { term },
+          { primaryMeaningAr: meaningAr, nuanceAr: explanationAr, mnemonicAr: memoryTipAr, examples, meanings },
+        );
+      } catch (error) {
+        if (!(error instanceof VocabEditConflictError)) throw error;
+        return fail(`${error.message} Use search_study_notes to read the saved text.`);
+      }
       if (!result) {
         return fail(`"${term}" is not saved in the vault. Use search_study_notes to find the saved term.`);
       }

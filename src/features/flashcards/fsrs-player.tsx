@@ -1020,6 +1020,8 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                               size="icon"
                               className="-my-2 -mr-2 shrink-0 text-ink-muted"
                               aria-label={`Edit ${current.vocab.term}`}
+                              // A rating in progress replaces the queue and would drop the edit.
+                              disabled={submitting}
                               onClick={() => setEditing(current.vocab ?? null)}
                             >
                               <Pencil className="size-4" aria-hidden="true" />
@@ -1275,7 +1277,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
         </div>
       )}
 
-      <EditWordSheet item={editing} onClose={() => setEditing(null)} onSaved={handleWordEdited} />
+      <EditWordSheet item={editing} onClose={(closed) => setEditing((open) => (open?.id === closed.id ? null : open))} onSaved={handleWordEdited} />
     </div>
   );
 }

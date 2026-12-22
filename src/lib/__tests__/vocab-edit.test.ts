@@ -2,12 +2,20 @@ import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH } from "@/app/api/vocab/[id]/route";
 import { POST as mcpPost } from "@/app/api/mcp/route";
+import { indexImportedItems } from "@/lib/capture/bulk-capture";
 import { updateVocabForUser } from "@/lib/capture/update-vocab";
 import { addDemoUser } from "@/lib/__tests__/fixtures/demo-user";
 import { getDb, schema } from "@/lib/db";
 import { DEMO_USER_ID } from "@/lib/demo/seed-data";
 
-const { afterTasks } = vi.hoisted(() => ({ afterTasks: [] as Array<() => unknown> }));
+const { afterTasks, embed } = vi.hoisted(() => ({
+  afterTasks: [] as Array<() => unknown>,
+  embed: vi.fn<(texts: string[]) => Promise<number[][] | null>>(async () => null),
+}));
+vi.mock("@/lib/ai/embeddings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai/embeddings")>()),
+  generateEmbeddings768: embed,
+}));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: (task: () => unknown) => afterTasks.push(task),
@@ -127,6 +135,45 @@ describe("updateVocabForUser", () => {
     });
   });
 
+  it("keeps both of two edits made at the same time", async () => {
+    const user = await addDemoUser("vocab-edit-user");
+    const id = await saveAisle(user);
+
+    await Promise.all([
+      updateVocabForUser(user, { id }, { primaryMeaningAr: "الطرقة" }),
+      updateVocabForUser(user, { id }, { nuanceAr: RIGHT }),
+    ]);
+
+    const row = await readWord(id);
+    expect(row).toMatchObject({ primaryMeaningAr: "الطرقة", nuanceAr: RIGHT });
+    expect(row.allMeanings[0]).toMatchObject({ meaningAr: "الطرقة", nuanceAr: RIGHT });
+  });
+
+  it("writes nothing when an example or a meaning is not on the word", async () => {
+    const user = await addDemoUser("vocab-edit-user");
+    const id = await saveAisle(user);
+
+    await expect(
+      updateVocabForUser(user, { id }, { nuanceAr: RIGHT, meanings: [{ index: 9, meaningAr: "صف" }] }),
+    ).rejects.toThrow("meaning 9");
+    await expect(
+      updateVocabForUser(user, { id }, { nuanceAr: RIGHT, examples: [{ sentenceEn: "Other.", meaningAr: "تاني" }] }),
+    ).rejects.toThrow('example "Other."');
+    expect((await readWord(id)).nuanceAr).toBe(WRONG);
+  });
+
+  it("does not index a meaning that was corrected while its embedding was being made", async () => {
+    const user = await addDemoUser("vocab-edit-user");
+    const id = await saveAisle(user);
+    embed.mockImplementationOnce(async (texts: string[]) => {
+      await updateVocabForUser(user, { id }, { primaryMeaningAr: "الطرقة" });
+      return texts.map(() => new Array(768).fill(0.5));
+    });
+
+    await indexImportedItems(user, { vocabIds: [id], grammarIds: [] });
+    expect((await readWord(id)).embedding).toBeNull();
+  });
+
   it("never changes another learner's word", async () => {
     const id = await saveAisle(await addDemoUser("vocab-edit-user"));
     const other = await addDemoUser("vocab-edit-other");
@@ -193,5 +240,6 @@ describe("MCP update_vocabulary_item", () => {
     await saveAisle(DEMO_USER_ID);
     expect(await update({ term: "not saved", explanationAr: RIGHT })).toMatchObject({ isError: true });
     expect(await update({ term: "aisle" })).toMatchObject({ isError: true });
+    expect(await update({ term: "aisle", meanings: [{ index: 9, nuanceAr: RIGHT }] })).toMatchObject({ isError: true });
   });
 });

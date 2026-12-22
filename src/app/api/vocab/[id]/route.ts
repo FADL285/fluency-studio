@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { indexImportedItems } from "@/lib/capture/bulk-capture";
 import { vocabEditSchema } from "@/lib/capture/schemas";
-import { updateVocabForUser } from "@/lib/capture/update-vocab";
+import { updateVocabForUser, VocabEditConflictError } from "@/lib/capture/update-vocab";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -20,7 +20,13 @@ export async function PATCH(request: Request, context: Context) {
   }
 
   const { id } = await context.params;
-  const result = await updateVocabForUser(user.id, { id }, parsed.data);
+  let result;
+  try {
+    result = await updateVocabForUser(user.id, { id }, parsed.data);
+  } catch (error) {
+    if (!(error instanceof VocabEditConflictError)) throw error;
+    return NextResponse.json({ error: error.message }, { status: 409 });
+  }
   if (!result) return NextResponse.json({ error: "Word not found." }, { status: 404 });
 
   if (result.needsIndexing) {

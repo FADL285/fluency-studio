@@ -70,7 +70,13 @@ export async function updateCachedVocab(item: VocabItemDto, userId?: string): Pr
   const scope = normalizeUserScope(userId);
   const tx = db.transaction("dueCards", "readwrite");
   for (const record of await tx.store.getAll()) {
-    if ((record.userId ?? DEFAULT_USER_SCOPE) === scope && record.view.vocab?.id === item.id) {
+    const cached = record.view.vocab;
+    // Two saves can answer out of order; keep the newer text (ISO dates sort as strings).
+    if (
+      (record.userId ?? DEFAULT_USER_SCOPE) === scope &&
+      cached?.id === item.id &&
+      cached.updatedAt <= item.updatedAt
+    ) {
       await tx.store.put({ ...record, view: { ...record.view, vocab: item } });
     }
   }

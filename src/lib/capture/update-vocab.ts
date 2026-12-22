@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { vocabEditSchema } from "@/lib/capture/schemas";
+import { vocabTextUnchanged } from "@/lib/capture/vocab-text";
 import { getDb, rowToVocabDto, schema } from "@/lib/db";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type { VocabItemDto } from "@/lib/types/domain";
@@ -54,6 +55,24 @@ function applyVocabEdit(item: VocabItemDto, edit: VocabEdit): VocabItemDto {
   };
 }
 
+/** The parts of an edit that point at an example or a meaning the word does not have. */
+function missingParts(item: VocabItemDto, edit: VocabEdit): string[] {
+  const sentences = new Set(item.examples.map((example) => sentenceKey(example.sentenceEn)));
+  return [
+    ...(edit.examples ?? [])
+      .filter((example) => !sentences.has(sentenceKey(example.sentenceEn)))
+      .map((example) => `example "${example.sentenceEn}"`),
+    ...(edit.meanings ?? [])
+      .filter((meaning) => meaning.index >= item.allMeanings.length)
+      .map((meaning) => `meaning ${meaning.index}`),
+  ];
+}
+
+/** An edit that could not be applied as sent. Nothing was written. */
+export class VocabEditConflictError extends Error {}
+
+const MAX_ATTEMPTS = 3;
+
 /**
  * Corrects a saved word's Arabic text without touching its review schedule or struggle count.
  * Returns `null` when the learner has no such word.
@@ -72,29 +91,34 @@ export async function updateVocabForUser(
       : eq(vocabItems.normalizedLemma, normalizeLemma(target.term)),
   );
 
-  const [row] = await db.select().from(vocabItems).where(owned).limit(1);
-  if (!row) return null;
+  // Another write can change the word between the read and the update. Then nothing is
+  // written, and the edit is applied again to the new text, so both changes are kept.
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    const [row] = await db.select().from(vocabItems).where(owned).limit(1);
+    if (!row) return null;
 
-  const saved = rowToVocabDto(row);
-  const next = applyVocabEdit(saved, edit);
-  const needsIndexing = next.primaryMeaningAr !== saved.primaryMeaningAr;
+    const saved = rowToVocabDto(row);
+    const missing = missingParts(saved, edit);
+    if (missing.length > 0) {
+      throw new VocabEditConflictError(`Nothing was changed. Not found on this word: ${missing.join(", ")}.`);
+    }
 
-  // Write only what this edit changed, so a write to another field in the meantime is kept.
-  const changed = <K extends keyof VocabItemDto>(key: K) =>
-    JSON.stringify(next[key]) === JSON.stringify(saved[key]) ? undefined : next[key];
-
-  const [updated] = await db
-    .update(vocabItems)
-    .set({
-      primaryMeaningAr: changed("primaryMeaningAr"),
-      nuanceAr: changed("nuanceAr"),
-      mnemonicAr: changed("mnemonicAr"),
-      examples: changed("examples"),
-      allMeanings: changed("allMeanings"),
-      ...(needsIndexing ? { embedding: null } : {}),
-      updatedAt: new Date(),
-    })
-    .where(owned)
-    .returning();
-  return updated ? { item: rowToVocabDto(updated), needsIndexing } : null;
+    const next = applyVocabEdit(saved, edit);
+    const needsIndexing = next.primaryMeaningAr !== saved.primaryMeaningAr;
+    const [updated] = await db
+      .update(vocabItems)
+      .set({
+        primaryMeaningAr: next.primaryMeaningAr,
+        nuanceAr: next.nuanceAr,
+        mnemonicAr: next.mnemonicAr,
+        examples: next.examples,
+        allMeanings: next.allMeanings,
+        ...(needsIndexing ? { embedding: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(owned, vocabTextUnchanged(row)))
+      .returning();
+    if (updated) return { item: rowToVocabDto(updated), needsIndexing };
+  }
+  throw new VocabEditConflictError("This word is being changed somewhere else. Try again.");
 }

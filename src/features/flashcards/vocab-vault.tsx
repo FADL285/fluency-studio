@@ -295,7 +295,7 @@ export function VocabVault() {
 
       <EditWordSheet
         item={editing}
-        onClose={() => setEditing(null)}
+        onClose={(closed) => setEditing((open) => (open?.id === closed.id ? null : open))}
         onSaved={() => window.dispatchEvent(new CustomEvent("fluency:vocab-updated"))}
       />
     </div>

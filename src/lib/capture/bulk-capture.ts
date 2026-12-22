@@ -3,6 +3,7 @@ import { type SQL, and, desc, eq, inArray, isNull, notInArray, sql } from "drizz
 import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
 import { generateEmbedding768, generateEmbeddings768 } from "@/lib/ai/embeddings";
 import { mapWithConcurrency } from "@/lib/concurrency";
+import { vocabTextUnchanged } from "@/lib/capture/vocab-text";
 import { getDb, rowToFsrsCardDto, rowToVocabDto, schema } from "@/lib/db";
 import { mergeOrCreateVocabItem } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
@@ -254,7 +255,10 @@ async function indexItems(wordFilter: SQL | undefined, ruleFilter: SQL | undefin
   if (!vectors) return;
   const updates: BatchQueries[number][] = [
     ...words.map((word, i) =>
-      db.update(vocabItems).set({ embedding: vectors[i] }).where(eq(vocabItems.id, word.id)),
+      db.update(vocabItems).set({ embedding: vectors[i] }).where(
+        // A meaning edited since the read has its own indexing run; this vector is stale.
+        and(eq(vocabItems.id, word.id), eq(vocabItems.primaryMeaningAr, word.meaning)),
+      ),
     ),
     ...rules.map((rule, i) =>
       db
@@ -317,6 +321,8 @@ export async function enrichSavedWords(
             eq(schema.vocabItems.id, row.id),
             eq(schema.vocabItems.userId, userId),
             isNull(schema.vocabItems.ipa),
+            // Text the learner corrected while the AI was working wins.
+            vocabTextUnchanged(row),
           ),
         );
       return true;

@@ -25,7 +25,8 @@ export function EditWordSheet({
   onSaved,
 }: {
   item: VocabItemDto | null;
-  onClose: () => void;
+  /** Gets the closed word: a slow save can finish after the learner opened another one. */
+  onClose: (closed: VocabItemDto) => void;
   onSaved: (item: VocabItemDto) => void;
 }) {
   // Keep the last word while the sheet slides away, so it does not close empty.
@@ -33,7 +34,7 @@ export function EditWordSheet({
   if (item && item !== shown) setShown(item);
 
   return (
-    <Drawer open={item !== null} onOpenChange={(open) => !open && onClose()}>
+    <Drawer open={item !== null} onOpenChange={(open) => !open && item && onClose(item)}>
       <DrawerContent>
         {shown ? <EditWordForm key={shown.id} item={shown} onClose={onClose} onSaved={onSaved} /> : null}
       </DrawerContent>
@@ -47,7 +48,7 @@ function EditWordForm({
   onSaved,
 }: {
   item: VocabItemDto;
-  onClose: () => void;
+  onClose: (closed: VocabItemDto) => void;
   onSaved: (item: VocabItemDto) => void;
 }) {
   const { userId } = useStudioSession();
@@ -107,7 +108,7 @@ function EditWordForm({
       // Cards saved for offline review must show the new text too.
       void updateCachedVocab(body.item, userId ?? "demo-learner-local").catch(() => undefined);
       onSaved(body.item);
-      onClose();
+      onClose(item);
     } catch {
       toast.error("Network error. Your changes are not saved yet.");
     } finally {
@@ -175,7 +176,7 @@ function EditWordForm({
       </div>
 
       <DrawerFooter className="flex-row">
-        <Button type="button" variant="outline" className="flex-1" onClick={onClose}>
+        <Button type="button" variant="outline" className="flex-1" onClick={() => onClose(item)}>
           Cancel
         </Button>
         <Button type="submit" className="flex-1" disabled={saving || !complete}>
