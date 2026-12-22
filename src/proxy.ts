@@ -4,6 +4,12 @@ import { buildContentSecurityPolicy, createNonce } from "@/lib/security/csp";
 
 const PUBLIC_PATHS = ["/.well-known", "/login", "/signup", "/manifest.webmanifest", "/sw.js"];
 
+/** A TLS-terminating proxy forwards plain http, so trust its forwarded protocol first. */
+function servedOverHttps(request: NextRequest): boolean {
+  const forwarded = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  return (forwarded ?? request.nextUrl.protocol.replace(/:$/, "")) === "https";
+}
+
 /**
  * Lets the request through with a per-request Content-Security-Policy. Next.js reads the
  * nonce from the request's CSP header and stamps it on its own scripts; the root layout
@@ -15,7 +21,7 @@ function nextWithCsp(request: NextRequest): NextResponse {
     nonce,
     isDev: process.env.NODE_ENV === "development",
     // Only behind HTTPS: on `next start` over http://localhost it would break every request.
-    upgradeInsecureRequests: request.nextUrl.protocol === "https:",
+    upgradeInsecureRequests: servedOverHttps(request),
   });
 
   const requestHeaders = new Headers(request.headers);
@@ -36,6 +42,7 @@ export function proxy(request: NextRequest) {
     pathname.startsWith("/icons/") ||
     pathname === "/sw.js" ||
     pathname === "/manifest.webmanifest" ||
+    pathname === "/.well-known" ||
     pathname.startsWith("/.well-known/")
   ) {
     return NextResponse.next();

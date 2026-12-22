@@ -82,10 +82,22 @@ describe("proxy CSP", () => {
   });
 
   it("leaves API routes and the service worker alone", () => {
-    for (const path of ["/api/me", "/sw.js", "/manifest.webmanifest"]) {
+    for (const path of ["/api/me", "/sw.js", "/manifest.webmanifest", "/.well-known", "/.well-known/openid-configuration"]) {
       const response = proxy(new NextRequest(`https://studio.example${path}`));
       expect(response.headers.get("content-security-policy")).toBeNull();
     }
+  });
+
+  it("upgrades insecure requests when a proxy terminated TLS, and not on plain http", () => {
+    vi.stubEnv("DATABASE_URL", "");
+    const behindProxy = proxy(
+      new NextRequest("http://studio.example/today", { headers: { "x-forwarded-proto": "https" } }),
+    );
+    expect(behindProxy.headers.get("content-security-policy")).toContain("upgrade-insecure-requests");
+    const local = proxy(new NextRequest("http://localhost:3000/today"));
+    expect(local.headers.get("content-security-policy")).not.toContain("upgrade-insecure-requests");
+    const direct = proxy(new NextRequest("https://studio.example/today"));
+    expect(direct.headers.get("content-security-policy")).toContain("upgrade-insecure-requests");
   });
 
   it("still redirects signed-out visitors to login", () => {
