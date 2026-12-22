@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Toaster } from "sonner";
 import { SwRegister } from "@/components/layout/sw-register";
 import { ThemeProvider } from "@/components/layout/theme-provider";
@@ -72,6 +73,8 @@ export default function RootLayout({
             }}
           />
           <SwRegister />
+          {/* Real-user Core Web Vitals; only reports on Vercel once Speed Insights is enabled. */}
+          <SpeedInsights />
         </ThemeProvider>
       </body>
     </html>
