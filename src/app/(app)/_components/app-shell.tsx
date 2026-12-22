@@ -112,6 +112,7 @@ function StudioShell({
 
   const contextValue = React.useMemo<StudioSessionState>(
     () => ({
+      userId,
       profile,
       dailySummary,
       isDemoMode,
@@ -120,7 +121,7 @@ function StudioShell({
       openAiTutor: () => setTutorOpen(true),
       refreshSession: () => loadSession(),
     }),
-    [profile, dailySummary, isDemoMode, isLoadingSession, loadSession],
+    [userId, profile, dailySummary, isDemoMode, isLoadingSession, loadSession],
   );
 
   return (

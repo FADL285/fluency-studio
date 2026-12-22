@@ -137,8 +137,8 @@ function buildCardsQuery(includeAll: boolean, scope?: FsrsReviewScope): string {
 
 export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlayerProps) {
   const prefersReducedMotion = useReducedMotion();
-  const { profile, openQuickCapture } = useStudioSession();
-  const userScopeId = profile?.userId ?? "demo-learner-local";
+  const { userId, openQuickCapture } = useStudioSession();
+  const userScopeId = userId ?? "demo-learner-local";
 
   const [queue, setQueue] = React.useState<FsrsDueCardView[]>([]);
   const [completedCount, setCompletedCount] = React.useState(0);
