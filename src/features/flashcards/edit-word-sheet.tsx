@@ -4,6 +4,7 @@ import * as React from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { EnText } from "@/components/layout/bidi-text";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -14,6 +15,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { Textarea } from "@/components/ui/textarea";
+import { updateCachedVocab } from "@/lib/fsrs/offline-db";
 import type { VocabItemDto } from "@/lib/types/domain";
 
 /** Bottom sheet to correct a saved word's Arabic text. Open while `item` is set. */
@@ -48,17 +50,34 @@ function EditWordForm({
   onClose: () => void;
   onSaved: (item: VocabItemDto) => void;
 }) {
+  const { userId } = useStudioSession();
   const [meaning, setMeaning] = React.useState(item.primaryMeaningAr);
   const [explanation, setExplanation] = React.useState(item.nuanceAr ?? "");
   const [tip, setTip] = React.useState(item.mnemonicAr ?? "");
   const [translations, setTranslations] = React.useState(item.examples.map((ex) => ex.meaningAr));
+  const [meanings, setMeanings] = React.useState(
+    item.allMeanings.map((m) => ({ meaningAr: m.meaningAr, nuanceAr: m.nuanceAr ?? "" })),
+  );
   const [saving, setSaving] = React.useState(false);
 
   // A translation can be corrected but not emptied; one that was saved empty may stay so.
   const changedExamples = item.examples
     .map((ex, idx) => ({ sentenceEn: ex.sentenceEn, saved: ex.meaningAr, meaningAr: translations[idx].trim() }))
     .filter((ex) => ex.meaningAr !== ex.saved.trim());
-  const complete = meaning.trim() !== "" && changedExamples.every((ex) => ex.meaningAr !== "");
+  // Only what the learner touched, so a list entry that repeats the main text still follows it.
+  const changedMeanings = meanings.flatMap((m, index) => {
+    const saved = item.allMeanings[index];
+    const meaningAr = m.meaningAr !== saved.meaningAr ? m.meaningAr.trim() : undefined;
+    const nuanceAr = m.nuanceAr !== (saved.nuanceAr ?? "") ? m.nuanceAr.trim() : undefined;
+    return meaningAr === undefined && nuanceAr === undefined ? [] : [{ index, meaningAr, nuanceAr }];
+  });
+  const complete =
+    meaning.trim() !== "" &&
+    changedExamples.every((ex) => ex.meaningAr !== "") &&
+    changedMeanings.every((m) => m.meaningAr !== "");
+
+  const editMeaning = (index: number, change: Partial<(typeof meanings)[number]>) =>
+    setMeanings((prev) => prev.map((old, i) => (i === index ? { ...old, ...change } : old)));
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -69,10 +88,11 @@ function EditWordForm({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          primaryMeaningAr: meaning,
-          nuanceAr: explanation,
-          mnemonicAr: tip,
+          primaryMeaningAr: meaning !== item.primaryMeaningAr ? meaning : undefined,
+          nuanceAr: explanation !== (item.nuanceAr ?? "") ? explanation : undefined,
+          mnemonicAr: tip !== (item.mnemonicAr ?? "") ? tip : undefined,
           examples: changedExamples.map(({ sentenceEn, meaningAr }) => ({ sentenceEn, meaningAr })),
+          meanings: changedMeanings,
         }),
       });
       const body = (await response.json().catch(() => null)) as {
@@ -84,6 +104,8 @@ function EditWordForm({
         return;
       }
       toast.success("Changes saved.");
+      // Cards saved for offline review must show the new text too.
+      void updateCachedVocab(body.item, userId ?? "demo-learner-local").catch(() => undefined);
       onSaved(body.item);
       onClose();
     } catch {
@@ -125,6 +147,31 @@ function EditWordForm({
             maxLength={2000}
           />
         ))}
+        {item.allMeanings.length > 0 ? (
+          <details>
+            <summary className="cursor-pointer py-3 text-sm font-medium text-ink-muted hover:text-ink">
+              All meanings ({item.allMeanings.length})
+            </summary>
+            <div className="mt-2 space-y-4">
+              {item.allMeanings.map((saved, idx) => (
+                <React.Fragment key={`${idx}-${saved.partOfSpeech}`}>
+                  <ArabicField
+                    label={`${idx + 1}. ${saved.partOfSpeech}: meaning`}
+                    value={meanings[idx].meaningAr}
+                    onChange={(meaningAr) => editMeaning(idx, { meaningAr })}
+                    maxLength={500}
+                  />
+                  <ArabicField
+                    label={`${idx + 1}. ${saved.partOfSpeech}: note`}
+                    value={meanings[idx].nuanceAr}
+                    onChange={(nuanceAr) => editMeaning(idx, { nuanceAr })}
+                    maxLength={2000}
+                  />
+                </React.Fragment>
+              ))}
+            </div>
+          </details>
+        ) : null}
       </div>
 
       <DrawerFooter className="flex-row">

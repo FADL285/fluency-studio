@@ -32,7 +32,6 @@ import {
   getPendingOfflineReviews,
   removeCachedDueCard,
   syncPendingReviews,
-  updateCachedVocab,
 } from "@/lib/fsrs/offline-db";
 import { containsArabic } from "@/lib/courses/parse";
 import { isVocabSiblingType } from "@/lib/fsrs/siblings";
@@ -558,7 +557,6 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
     setQueue((prev) =>
       prev.map((view) => (view.vocab?.id === item.id ? { ...view, vocab: item } : view)),
     );
-    void updateCachedVocab(item, userScopeId).catch(() => undefined);
     window.dispatchEvent(
       new CustomEvent("fluency:vocab-updated", { detail: { source: "fsrs-player" } }),
     );

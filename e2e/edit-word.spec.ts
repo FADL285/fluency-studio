@@ -27,8 +27,8 @@ test("correcting a word during review keeps the card open", async ({ page }) => 
   // Digits rate a card, so typing one here must not.
   const fixed = `معنى متعدل 1 ${Date.now().toString(36)}`;
   const sheet = page.getByRole("dialog");
-  await sheet.getByLabel("Meaning").fill("");
-  await sheet.getByLabel("Meaning").pressSequentially(fixed);
+  await sheet.getByRole("textbox", { name: /^Meaning/ }).fill("");
+  await sheet.getByRole("textbox", { name: /^Meaning/ }).pressSequentially(fixed);
   await sheet.getByRole("button", { name: "Save" }).click();
 
   await expect(sheet).toBeHidden();

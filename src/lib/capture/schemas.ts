@@ -33,6 +33,17 @@ export const vocabEditSchema = z.object({
     .array(z.object({ sentenceEn: z.string().trim().min(1), meaningAr: arabicText(2000).min(1) }))
     .max(100)
     .optional(),
+  /** New text for entries of the "All meanings" list, by their position in it (from 0). */
+  meanings: z
+    .array(
+      z.object({
+        index: z.number().int().nonnegative(),
+        meaningAr: arabicText(500).min(1).optional(),
+        nuanceAr: arabicText(2000).optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
 });
 
 /**
@@ -57,6 +68,9 @@ export const mcpToolSchemas = {
     memoryTipAr: vocabEditSchema.shape.mnemonicAr.describe("New Egyptian Arabic memory tip."),
     examples: vocabEditSchema.shape.examples.describe(
       "New Arabic translations for saved example sentences. sentenceEn must match the saved sentence.",
+    ),
+    meanings: vocabEditSchema.shape.meanings.describe(
+      "New text for entries of allMeanings in search results. index is the entry's position, from 0.",
     ),
   }),
 

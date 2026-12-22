@@ -81,20 +81,20 @@ function createFluencyMcpServer(userId: string): McpServer {
     {
       title: "Correct Saved Vocabulary Item",
       description:
-        "Correct the Egyptian Arabic meaning, explanation, memory tip or example translations of a word already saved in Fluency Studio. Use search_study_notes first to read the saved text. Fields you leave out stay as they are, and the review schedule does not change.",
+        "Correct the Egyptian Arabic meaning, explanation, memory tip, example translations or meanings list of a word already saved in Fluency Studio. Use search_study_notes first to read the saved text. Fields you leave out stay as they are, and the review schedule does not change.",
       inputSchema: mcpToolSchemas.update_vocabulary_item,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ term, meaningAr, explanationAr, memoryTipAr, examples }) => {
+    async ({ term, meaningAr, explanationAr, memoryTipAr, examples, meanings }) => {
       const fail = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
-      if ([meaningAr, explanationAr, memoryTipAr, examples].every((field) => field === undefined)) {
-        return fail("Nothing to change. Send meaningAr, explanationAr, memoryTipAr or examples.");
+      if ([meaningAr, explanationAr, memoryTipAr, examples, meanings].every((field) => field === undefined)) {
+        return fail("Nothing to change. Send meaningAr, explanationAr, memoryTipAr, examples or meanings.");
       }
 
       const result = await updateVocabForUser(
         userId,
         { term },
-        { primaryMeaningAr: meaningAr, nuanceAr: explanationAr, mnemonicAr: memoryTipAr, examples },
+        { primaryMeaningAr: meaningAr, nuanceAr: explanationAr, mnemonicAr: memoryTipAr, examples, meanings },
       );
       if (!result) {
         return fail(`"${term}" is not saved in the vault. Use search_study_notes to find the saved term.`);
@@ -119,6 +119,7 @@ function createFluencyMcpServer(userId: string): McpServer {
                   nuanceAr: item.nuanceAr,
                   mnemonicAr: item.mnemonicAr,
                   examples: item.examples,
+                  allMeanings: item.allMeanings,
                 },
               },
               null,
@@ -203,6 +204,7 @@ function createFluencyMcpServer(userId: string): McpServer {
                   nuanceAr: item.nuanceAr,
                   mnemonicAr: item.mnemonicAr,
                   examples: item.examples,
+                  allMeanings: item.allMeanings,
                   lookupStruggleCount: item.lookupStruggleCount,
                 })),
                 grammar: grammarMatches.map((note) => ({

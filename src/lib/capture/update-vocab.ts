@@ -24,6 +24,8 @@ function applyVocabEdit(item: VocabItemDto, edit: VocabEdit): VocabItemDto {
     (edit.examples ?? []).map((example) => [sentenceKey(example.sentenceEn), example.meaningAr]),
   );
 
+  const meanings = new Map((edit.meanings ?? []).map((meaning) => [meaning.index, meaning]));
+
   return {
     ...item,
     primaryMeaningAr,
@@ -35,16 +37,20 @@ function applyVocabEdit(item: VocabItemDto, edit: VocabEdit): VocabItemDto {
     })),
     // The review card also lists every meaning. Where it repeats the text being corrected,
     // correct it there too, so the old mistake does not stay on the card.
-    allMeanings: item.allMeanings.map((meaning) => ({
-      ...meaning,
-      meaningAr: meaning.meaningAr === item.primaryMeaningAr ? primaryMeaningAr : meaning.meaningAr,
-      ...(meaning.nuanceAr && meaning.nuanceAr === item.nuanceAr
-        ? { nuanceAr: nuanceAr ?? undefined }
-        : {}),
-      ...(meaning.exampleAr
-        ? { exampleAr: translations.get(sentenceKey(meaning.exampleEn)) ?? meaning.exampleAr }
-        : {}),
-    })),
+    allMeanings: item.allMeanings.map((meaning, index) => {
+      const own = meanings.get(index);
+      const repeated = meaning.nuanceAr && meaning.nuanceAr === item.nuanceAr ? nuanceAr : meaning.nuanceAr;
+      return {
+        ...meaning,
+        meaningAr:
+          own?.meaningAr ??
+          (meaning.meaningAr === item.primaryMeaningAr ? primaryMeaningAr : meaning.meaningAr),
+        nuanceAr: (own?.nuanceAr ?? repeated) || undefined,
+        exampleAr: meaning.exampleAr
+          ? (translations.get(sentenceKey(meaning.exampleEn)) ?? meaning.exampleAr)
+          : meaning.exampleAr,
+      };
+    }),
   };
 }
 
@@ -73,14 +79,18 @@ export async function updateVocabForUser(
   const next = applyVocabEdit(saved, edit);
   const needsIndexing = next.primaryMeaningAr !== saved.primaryMeaningAr;
 
+  // Write only what this edit changed, so a write to another field in the meantime is kept.
+  const changed = <K extends keyof VocabItemDto>(key: K) =>
+    JSON.stringify(next[key]) === JSON.stringify(saved[key]) ? undefined : next[key];
+
   const [updated] = await db
     .update(vocabItems)
     .set({
-      primaryMeaningAr: next.primaryMeaningAr,
-      nuanceAr: next.nuanceAr,
-      mnemonicAr: next.mnemonicAr,
-      examples: next.examples,
-      allMeanings: next.allMeanings,
+      primaryMeaningAr: changed("primaryMeaningAr"),
+      nuanceAr: changed("nuanceAr"),
+      mnemonicAr: changed("mnemonicAr"),
+      examples: changed("examples"),
+      allMeanings: changed("allMeanings"),
       ...(needsIndexing ? { embedding: null } : {}),
       updatedAt: new Date(),
     })

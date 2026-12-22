@@ -62,9 +62,6 @@ function normalizeUserScope(userId?: string): string {
   return userId?.trim() || DEFAULT_USER_SCOPE;
 }
 
-/**
- * Caches the latest due FSRS deck in IndexedDB scoped by user so offline reviews never leak across accounts.
- */
 /** Puts a corrected word into the saved due cards, so an offline review shows the new text. */
 export async function updateCachedVocab(item: VocabItemDto, userId?: string): Promise<void> {
   const db = await getOfflineDb();
@@ -80,6 +77,9 @@ export async function updateCachedVocab(item: VocabItemDto, userId?: string): Pr
   await tx.done;
 }
 
+/**
+ * Caches the latest due FSRS deck in IndexedDB scoped by user so offline reviews never leak across accounts.
+ */
 export async function cacheDueCards(
   cards: FsrsDueCardView[],
   userId?: string,

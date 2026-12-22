@@ -107,6 +107,26 @@ describe("updateVocabForUser", () => {
     });
   });
 
+  it("corrects one entry of the meanings list by its position", async () => {
+    const user = await addDemoUser("vocab-edit-user");
+    const id = await saveAisle(user);
+
+    await updateVocabForUser(
+      user,
+      { id },
+      { primaryMeaningAr: "الطرقة", meanings: [{ index: 1, meaningAr: "صف رفوف", nuanceAr: "في المحلات" }] },
+    );
+
+    const row = await readWord(id);
+    expect(row.allMeanings[0]).toMatchObject({ meaningAr: "الطرقة", nuanceAr: WRONG });
+    expect(row.allMeanings[1]).toEqual({
+      partOfSpeech: "noun",
+      meaningAr: "صف رفوف",
+      nuanceAr: "في المحلات",
+      exampleEn: "It is in aisle five.",
+    });
+  });
+
   it("never changes another learner's word", async () => {
     const id = await saveAisle(await addDemoUser("vocab-edit-user"));
     const other = await addDemoUser("vocab-edit-other");
