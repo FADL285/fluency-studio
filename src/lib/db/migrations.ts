@@ -62,6 +62,11 @@ function rowsOf<T>(result: unknown): T[] {
   return ((result as { rows?: T[] } | null)?.rows ?? []) as T[];
 }
 
+/** The hash Drizzle's migrator records for a migration: sha256 of its SQL file. */
+function migrationHash(folder: string, tag: string): string {
+  return createHash("sha256").update(readFileSync(path.join(folder, `${tag}.sql`)).toString()).digest("hex");
+}
+
 function readJournal(folder: string): JournalEntry[] {
   const journal = JSON.parse(readFileSync(path.join(folder, "meta/_journal.json"), "utf8")) as {
     entries: JournalEntry[];
@@ -78,8 +83,7 @@ export function countMigrations(folder = MIGRATIONS_FOLDER): number {
 export function readBaseline(folder = MIGRATIONS_FOLDER): { tag: string; when: number; hash: string } {
   const [first] = readJournal(folder);
   if (!first) throw new Error(`No migrations found in ${folder}.`);
-  const query = readFileSync(path.join(folder, `${first.tag}.sql`)).toString();
-  return { tag: first.tag, when: first.when, hash: createHash("sha256").update(query).digest("hex") };
+  return { tag: first.tag, when: first.when, hash: migrationHash(folder, first.tag) };
 }
 
 /** Table names the baseline creates, from its snapshot. */
@@ -102,6 +106,7 @@ export async function readCatalog(db: SqlExecutor): Promise<Catalog> {
     default_expr: string | null;
     identity: string | null;
     generated: string | null;
+    domain_default: string | null;
   }>(
     await db.execute(sql`
       select c.relname as table_name, a.attname as column_name,
@@ -110,7 +115,8 @@ export async function readCatalog(db: SqlExecutor): Promise<Catalog> {
                then ' collate ' || coll.collname else '' end as type,
         a.attnotnull as not_null,
         pg_get_expr(d.adbin, d.adrelid) as default_expr,
-        a.attidentity::text as identity, a.attgenerated::text as generated
+        a.attidentity::text as identity, a.attgenerated::text as generated,
+        case when t.typtype = 'd' then pg_get_expr(t.typdefaultbin, 0) end as domain_default
       from pg_catalog.pg_attribute a
       join pg_catalog.pg_class c on c.oid = a.attrelid
       join pg_catalog.pg_namespace n on n.oid = c.relnamespace
@@ -163,6 +169,8 @@ export async function readCatalog(db: SqlExecutor): Promise<Catalog> {
     const extras = [
       row.identity ? `identity ${row.identity}` : "",
       row.generated ? `generated ${row.generated}` : "",
+      // A column of a domain with a DEFAULT gets that value when an insert omits it.
+      row.default_expr || !row.domain_default ? "" : `domain default ${row.domain_default}`,
     ].filter(Boolean);
     table.set(row.column_name, {
       type: row.type,
@@ -293,8 +301,9 @@ export function hasDrift(drift: SchemaDrift): boolean {
  * - "needs-baseline": tables exist (made by `db:push`) but no migration is recorded, so
  *   `db:migrate` would replay CREATE TABLE and fail; run `db:baseline` first;
  * - "migrated": migrations are recorded and `db:migrate` only runs newer ones;
- * - "foreign-ledger": migrations are recorded but the first one is not this repo's baseline
- *   (another project's ledger, or a different baseline), so nothing should run.
+ * - "foreign-ledger": the recorded rows are not this repo's journal in order (another
+ *   project's ledger, a different baseline, or an applied migration whose SQL file changed),
+ *   so nothing should run.
  */
 export async function migrationState(
   db: SqlExecutor,
@@ -303,10 +312,13 @@ export async function migrationState(
   const applied = await appliedMigrations(db);
   if (applied.length > 0) {
     // Drizzle skips every migration older than the newest recorded row, so a ledger written by
-    // another project would make `db:migrate` silently do nothing. Ours starts with the baseline.
-    const baseline = readBaseline(folder);
-    const first = applied[0];
-    return first.hash === baseline.hash && first.createdAt === baseline.when ? "migrated" : "foreign-ledger";
+    // another project would make `db:migrate` silently do nothing. Every recorded row must be
+    // the journal entry at the same position, so a foreign row after our baseline is caught too.
+    const journal = readJournal(folder);
+    const isJournalPrefix =
+      applied.length <= journal.length &&
+      applied.every((row, i) => row.createdAt === journal[i].when && row.hash === migrationHash(folder, journal[i].tag));
+    return isJournalPrefix ? "migrated" : "foreign-ledger";
   }
   const { columns } = await readCatalog(db);
   const hasAnyBaselineTable = baselineTables(folder).some((table) => columns.has(table));
@@ -350,9 +362,14 @@ export async function markBaselineApplied(db: SqlExecutor, folder = MIGRATIONS_F
   const ledger = sql`${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(MIGRATIONS_TABLE)}`;
   // Every migration has its own journal timestamp, so created_at is unique in a healthy ledger.
   // The index makes a second, concurrent baseline run conflict and insert nothing.
-  await db.execute(
-    sql`create unique index if not exists ${sql.identifier(`${MIGRATIONS_TABLE}_created_at_uidx`)} on ${ledger} (created_at)`,
-  );
+  try {
+    await db.execute(
+      sql`create unique index if not exists ${sql.identifier(`${MIGRATIONS_TABLE}_created_at_uidx`)} on ${ledger} (created_at)`,
+    );
+  } catch (error) {
+    // A concurrent run can create the same index first (unique violation on the catalog).
+    if ((error as { code?: string }).code !== "23505") throw error;
+  }
   const inserted = rowsOf<{ id: number }>(
     await db.execute(sql`
       insert into ${ledger} ("hash", "created_at")

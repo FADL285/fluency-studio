@@ -243,6 +243,9 @@ describe("migrations", () => {
     await db.execute(sql`alter table review_settings add column legacy_flag text not null default 'x'`);
     await db.execute(sql`alter table review_settings alter column legacy_flag drop default`);
     await db.execute(sql`alter table review_settings add column harmless_note text`);
+    // A domain DEFAULT fills the column when an insert omits it, so it does not block.
+    await db.execute(sql`create domain defaulted_text as text default 'x'`);
+    await db.execute(sql`alter table review_settings add column domain_flag defaulted_text not null`);
     await db.execute(sql`alter table users alter column email type text collate "C"`);
 
     const drift = await findSchemaDrift(db);
@@ -259,6 +262,15 @@ describe("migrations", () => {
 
     expect(await migrationState(db)).toBe("foreign-ledger");
     expect(await markBaselineApplied(db)).toBe(false);
+  }, 60_000);
+
+  it("treat a ledger with a foreign row after this repo's baseline as foreign", async () => {
+    const db = await freshDb();
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    expect(await migrationState(db)).toBe("migrated");
+    await db.execute(sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('other-project', 9999999999999)`);
+
+    expect(await migrationState(db)).toBe("foreign-ledger");
   }, 60_000);
 
   // `pnpm db:migrate` runs Drizzle's transactional migrator over Neon's WebSocket driver. It

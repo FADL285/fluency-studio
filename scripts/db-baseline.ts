@@ -1,6 +1,6 @@
 import { config } from "dotenv";
 import { getDb, isDatabaseConfigured } from "@/lib/db";
-import { countMigrations, findSchemaDrift, hasDrift, markBaselineApplied, migrationState, readBaseline } from "@/lib/db/migrations";
+import { findSchemaDrift, hasDrift, markBaselineApplied, migrationState, readBaseline } from "@/lib/db/migrations";
 
 config({ path: ".env.local", quiet: true });
 config({ quiet: true });
@@ -23,18 +23,12 @@ async function main() {
   if (state === "empty") return console.log("Empty database: nothing to baseline. `pnpm db:migrate` creates the schema.");
   if (state === "migrated") return console.log("Migrations are already recorded; nothing to baseline.");
   if (state === "foreign-ledger") {
-    console.error("drizzle.__drizzle_migrations has rows that do not start with this repo's 0000_baseline. Check DATABASE_URL.");
+    console.error("drizzle.__drizzle_migrations has rows that are not this repo's migrations in order. Check DATABASE_URL.");
     process.exitCode = 1;
     return;
   }
-  if (countMigrations() > 1) {
-    console.error(
-      "migrations/ has more than 0000_baseline, and this step only records 0000. Baseline from a\n" +
-        "checkout whose journal holds only 0000_baseline, then run `pnpm db:migrate` on main.",
-    );
-    process.exitCode = 1;
-    return;
-  }
+  // The check below compares against 0000_baseline only, and only 0000 is recorded, so this runs
+  // from main even when later migrations exist: `pnpm db:migrate` then applies those.
   const drift = await findSchemaDrift(db);
 
   if (hasDrift(drift)) {

@@ -31,8 +31,9 @@ async function main() {
     const state = await migrationState(db);
     if (state === "foreign-ledger") {
       console.error(
-        "drizzle.__drizzle_migrations already has rows, but the first one is not this repo's\n" +
-          "0000_baseline. Is DATABASE_URL pointing at the right database? Nothing was run.",
+        "drizzle.__drizzle_migrations has rows that are not this repo's migrations in order\n" +
+          "(another project's ledger, or an applied migration whose SQL changed). Is DATABASE_URL\n" +
+          "pointing at the right database? Nothing was run.",
       );
       process.exitCode = 1;
       return;

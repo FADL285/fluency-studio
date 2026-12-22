@@ -55,33 +55,38 @@ equivalent but differently written default (for example `CURRENT_TIMESTAMP` inst
 `now()`) also counts as drift: the check stops, and you set the baseline's definition.
 
 `db:baseline` and `db:migrate` also refuse a database whose `drizzle.__drizzle_migrations`
-already has rows that do not start with this repo's `0000_baseline` (another project's ledger),
-because Drizzle would otherwise skip every migration without an error.
+already has rows that are not this repo's journal in order (another project's ledger, or a
+migration whose SQL file was edited after it ran), because Drizzle would otherwise skip
+migrations without an error.
 
 The baseline step only writes one row to `drizzle.__drizzle_migrations`; it never changes app
 tables.
 
 ### Bringing an older database up to date
 
-Do the whole switch, push included, from a checkout whose `migrations/meta/_journal.json` lists
-only `0000_baseline`. `db:baseline` records only `0000`; if the checkout had later migrations,
-the push would apply them and the next `db:migrate` would try to run them again. `db:baseline`
-refuses in that case, but by then the push has already run, so check first.
+`db:baseline` checks the database against `0000_baseline` and records only that migration, so
+run it from `main` even when `main` has later migrations: `db:migrate` then applies them. Only
+the reconciling push below must come from a checkout whose journal lists only `0000_baseline`,
+because a push from a later checkout would also create what the later migrations add, and
+`db:migrate` would then fail trying to create it again.
 
 If the dry run reports drift, the database is behind the baseline schema (for example it
 predates the invitation or OAuth tables). Reconcile it once, before the baseline, with a
-reviewed push:
+reviewed push from a baseline-only checkout, then go back to `main` for the check, so the
+current drift check (with every rule above) decides whether the baseline is recorded:
 
 ```bash
 git checkout main && git pull
-# Stop if main already lists more than 0000_baseline; then check out the commit that added
-# migrations/ (the "Switch the database to versioned Drizzle migrations" merge) instead.
+# Push from a checkout whose journal lists only 0000_baseline. When main already lists more,
+# check out the commit that added migrations/ (the "Switch the database to versioned Drizzle
+# migrations" merge) for the push only.
 # Chained with && so a failed check stops everything after it, even when pasted at once.
 node -e "const j=require('./migrations/meta/_journal.json');if(j.entries.length!==1){console.error('journal has',j.entries.length,'migrations: use a baseline-only checkout');process.exit(1)}" \
   && pnpm drizzle-kit push --strict --verbose \
+  && git checkout main \
   && pnpm db:baseline --dry-run \
   && pnpm db:baseline \
-  && git checkout main && pnpm db:migrate
+  && pnpm db:migrate
 # push prints the SQL and asks before running it; the dry run must report no drift.
 ```
 
@@ -98,8 +103,8 @@ baseline every change goes through `db:generate` and `db:migrate`.
 
 #### Repairing an object that differs
 
-A migration cannot fix drift at this point: `db:baseline` refuses a checkout with more than
-`0000`, and `db:migrate` refuses a database with no recorded migrations. When the dry run
+A migration cannot fix drift at this point: `db:migrate` refuses a database with no recorded
+migrations, and `db:baseline` records only `0000`. When the dry run
 reports an existing index, constraint or default that differs (for example
 `access_invitations_pending_email_uidx` without its `WHERE status = 'pending'`), repair it by
 hand on the same database, in one transaction, using the statement from
