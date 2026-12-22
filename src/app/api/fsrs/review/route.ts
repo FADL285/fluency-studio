@@ -38,6 +38,7 @@ export async function POST(request: Request) {
 
   const { cardId, rating, durationMs } = parsed.data;
   const now = new Date();
+  const reviewDate = reviewTime(parsed.data.reviewedAt, now);
 
   const db = getDb();
   const [cardRow] = await db
@@ -52,10 +53,31 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "FSRS card not found." }, { status: 404 });
   }
 
+  // A retry of a review that was already saved (its response was lost): answer with the
+  // card as it is, without rating it again.
+  const [existingLog] = await db
+    .select({ id: schema.reviewLogs.id })
+    .from(schema.reviewLogs)
+    .where(
+      and(
+        eq(schema.reviewLogs.userId, user.id),
+        eq(schema.reviewLogs.cardId, cardId),
+        eq(schema.reviewLogs.reviewedAt, reviewDate),
+      ),
+    )
+    .limit(1);
+  if (existingLog) {
+    const card = rowToFsrsCardDto(cardRow);
+    return NextResponse.json(
+      { card, duplicate: true, previewIntervals: await previewReviewIntervals(card, now) },
+      { status: 200 },
+    );
+  }
+
   const { nextCard, revlog } = await reviewFsrsCard(
     rowToFsrsCardDto(cardRow),
     rating,
-    now,
+    reviewDate,
   );
 
   await db.batch([
@@ -108,4 +130,17 @@ export async function POST(request: Request) {
     },
     { status: 200 },
   );
+}
+
+/** Clock skew allowed between the learner's device and the server. */
+const MAX_FUTURE_SKEW_MS = 2 * 60_000;
+/** An online review older than this is a stale retry; it is recorded at the server's time. */
+const MAX_REVIEW_AGE_MS = 24 * 60 * 60_000;
+
+/** The device's rating time when it is plausible, otherwise the server's time. */
+function reviewTime(reviewedAt: string | undefined, now: Date): Date {
+  if (!reviewedAt) return now;
+  const at = new Date(reviewedAt);
+  const age = now.getTime() - at.getTime();
+  return age < -MAX_FUTURE_SKEW_MS || age > MAX_REVIEW_AGE_MS ? now : at;
 }
