@@ -36,7 +36,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | **Text-to-Speech** | The voices built into the browser or phone (`speechSynthesis`, via `src/lib/speech/device-voice.ts`) |
 | **Remote MCP Server** | `@modelcontextprotocol/sdk@1.32.2` (Streamable HTTP at `/api/mcp`) |
 | **UI, Animation & Validation** | `tailwindcss@4.3.3`, `motion@15.0.2`, `vaul@1.1.2`, `lucide-react@1.89.0`, `next-themes@0.4.6`, `sonner@2.0.8`, `zod@4.6.7` |
-| **Testing** | `vitest@5.1.2` |
+| **Testing** | `vitest@5.1.2` (unit and API), `@playwright/test@1.66.1` (browser tests) |
 
 ---
 
@@ -161,6 +161,7 @@ All supported variables are listed in `.env.example`:
 | `pnpm test` | Run Vitest suite once (`vitest run`) |
 | `pnpm test:coverage` | Run Vitest with V8 coverage; fails below the floor in `vitest.config.ts` |
 | `pnpm test:watch` | Run Vitest in watch mode (`vitest`) |
+| `pnpm test:e2e` | Run the Playwright browser tests against the last `pnpm build`, in Demo Mode |
 | `pnpm db:generate` | Write a new SQL migration from changes in `schema.ts` (`drizzle-kit generate`) |
 | `pnpm db:migrate` | Apply pending migrations from `migrations/` |
 | `pnpm db:baseline` | One-time: mark a database created with `db:push` as up to date (`--dry-run` to only check) |
@@ -168,7 +169,25 @@ All supported variables are listed in `.env.example`:
 
 ### Continuous integration
 
-`docs/ci.workflow.yml` runs lint, type check, knip, tests with coverage and a Demo Mode build on every pull request and on `main`. Copy it to `.github/workflows/ci.yml` to turn it on. The coverage table shows in each run's summary, and the HTML report is uploaded as the `coverage-report` artifact.
+`.github/workflows/ci.yml` (a copy is kept in `docs/ci.workflow.yml`) runs lint, type check, knip, tests with coverage and a Demo Mode build on every pull request and on `main`. The coverage table shows in each run's summary, and the HTML report is uploaded as the `coverage-report` artifact.
+
+### Browser tests
+
+`e2e/` holds Playwright tests that drive a production build on a phone-sized and a desktop browser. They run in Demo Mode, so they never touch a real database or spend AI requests, and they cover:
+
+- every main page loads with no Content-Security-Policy violation, the bottom navigation works, and unknown pages answer 404
+- a captured phrase is saved and can be found in the vault
+- rating a flashcard moves the session forward, and a review made offline is queued and synced when the connection returns
+
+```bash
+pnpm build
+pnpm exec playwright install chromium   # once
+pnpm test:e2e
+```
+
+`docs/e2e.workflow.yml` runs them in GitHub Actions; copy it to `.github/workflows/e2e.yml` to turn it on. A failing run uploads the report, screenshots and traces as the `playwright-report` artifact.
+
+The test command always starts its own server on port 3100 (`E2E_PORT` changes it) and fails if that port is busy. To test a server that is already running, set `E2E_BASE_URL`.
 
 ---
 
