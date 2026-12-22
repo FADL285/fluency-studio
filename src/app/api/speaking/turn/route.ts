@@ -7,6 +7,7 @@ import {
   isGeminiConfigured,
   PRIMARY_GEMINI_MODEL,
 } from "@/lib/ai/client";
+import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { buildTurnMicroTipAr } from "@/lib/speaking/analysis";
@@ -220,7 +221,7 @@ async function generateTurnWithGemini(params: {
   parts.push({ text: promptText });
 
   const callModel = async (model: string) => {
-    const response = await ai.models.generateContent({
+    const response = await generateForTask(ai, "speaking_turn", {
       model,
       contents: [{ role: "user", parts }],
       config: {

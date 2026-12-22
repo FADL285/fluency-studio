@@ -5,6 +5,7 @@ import {
   createRuntimeAiCacheStore,
   executeWithCacheAndFallback,
 } from "@/lib/ai/cache";
+import { generateForTask, type AiTask } from "@/lib/ai/generate";
 import {
   buildEgyptianArabicSystemPrompt,
   buildHighlightActionPrompt,
@@ -442,7 +443,7 @@ function parseJsonFromGemini<T>(rawText: string): T {
 }
 
 async function runGeminiJson<T>(params: {
-  task: string;
+  task: AiTask;
   cacheInput: string;
   cacheParams?: Record<string, unknown>;
   context: PromptTaskContext;
@@ -472,7 +473,7 @@ async function runGeminiJson<T>(params: {
     primaryModel: PRIMARY_GEMINI_MODEL,
     fallbackModel: FALLBACK_GEMINI_MODEL,
     runModel: async (model) => {
-      const response = await ai.models.generateContent({
+      const response = await generateForTask(ai, params.task, {
         model,
         contents: params.attachment
           ? [

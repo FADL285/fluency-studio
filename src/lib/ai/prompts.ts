@@ -100,13 +100,18 @@ export function buildHighlightActionPrompt(params: {
             contextTag: "everyday | tech | ielts | slang",
           },
         ],
-        microDrill: {
-          type: "fill_blank | rewrite",
-          promptEn: "Short fill-in-the-blank or rewrite prompt in English",
-          hintAr: "تلميح بسيط بالعامية المصرية",
-          answerEn: "Expected English answer",
-          explanationAr: "ليه الإجابة دي صح بالعامية المصرية",
-        },
+        // Only "practice_now" shows a drill; asking for it elsewhere pays for text nobody sees.
+        ...(params.action === "practice_now"
+          ? {
+              microDrill: {
+                type: "fill_blank | rewrite",
+                promptEn: "Short fill-in-the-blank or rewrite prompt in English",
+                hintAr: "تلميح بسيط بالعامية المصرية",
+                answerEn: "Expected English answer",
+                explanationAr: "ليه الإجابة دي صح بالعامية المصرية",
+              },
+            }
+          : {}),
       },
       null,
       2,

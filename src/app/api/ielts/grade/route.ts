@@ -11,6 +11,7 @@ import {
   isGeminiConfigured,
   PRIMARY_GEMINI_MODEL,
 } from "@/lib/ai/client";
+import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
@@ -121,7 +122,7 @@ async function gradeWritingWithGemini(params: {
     primaryModel: PRIMARY_GEMINI_MODEL,
     fallbackModel: FALLBACK_GEMINI_MODEL,
     runModel: async (model) => {
-      const response = await ai.models.generateContent({
+      const response = await generateForTask(ai, "ielts_writing_grade", {
         model,
         contents: [
           `Grade this IELTS ${params.track.toUpperCase()} ${params.section === "writing_t1" ? "Task 1" : "Task 2"} submission strictly against the 4 official IELTS criteria.`,
@@ -233,7 +234,7 @@ async function gradeSpeakingWithGemini(params: {
     primaryModel: PRIMARY_GEMINI_MODEL,
     fallbackModel: FALLBACK_GEMINI_MODEL,
     runModel: async (model) => {
-      const response = await ai.models.generateContent({
+      const response = await generateForTask(ai, "ielts_speaking_grade", {
         model,
         contents: [
           `Evaluate this IELTS Speaking ${params.part.toUpperCase()} response against official IELTS Speaking criteria.`,

@@ -11,6 +11,7 @@ import {
   isGeminiConfigured,
   PRIMARY_GEMINI_MODEL,
 } from "@/lib/ai/client";
+import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
               'Return ONLY JSON: { "coachTipAr": "..." }',
             ].join("\n");
 
-            const response = await ai.models.generateContent({
+            const response = await generateForTask(ai, "media_dictation_coach", {
               model,
               contents: prompt,
               config: {
