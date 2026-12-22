@@ -1,4 +1,4 @@
-import type { GrammarNoteDto, VocabItemDto } from "@/lib/types/domain";
+import type { CefrLevel, GrammarNoteDto, VocabItemDto } from "@/lib/types/domain";
 
 export interface CourseProgressCounts {
   wordCount: number;
@@ -68,6 +68,8 @@ export interface ImportedWord {
   term: string;
   meaningAr: string;
   exampleEn: string;
+  ipa?: string;
+  cefrLevel?: CefrLevel;
   /** Set by the preview: new, already in review, or already remembered well. */
   status?: ImportItemStatus;
   /** The learner's existing item when status isn't "new". */

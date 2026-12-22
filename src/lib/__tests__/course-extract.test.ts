@@ -140,6 +140,20 @@ describe("normalizeSessionPreview", () => {
   });
 });
 
+describe("normalizeSessionPreview pronunciation and level", () => {
+  it("keeps the IPA and a real CEFR level, and drops anything else", () => {
+    const { words } = normalizeSessionPreview({
+      words: [
+        { term: "bottleneck", ipa: " /ˈbɑːtəlnek/ ", cefrLevel: "B2" },
+        { term: "deep dive", ipa: 5, cefrLevel: "advanced" },
+      ],
+    });
+    expect(words[0]).toMatchObject({ ipa: "/ˈbɑːtəlnek/", cefrLevel: "B2" });
+    expect(words[1]).not.toHaveProperty("ipa");
+    expect(words[1]).not.toHaveProperty("cefrLevel");
+  });
+});
+
 describe("normalizeSessionPreview term prefixes", () => {
   it("strips list markers but keeps digits that belong to the term", () => {
     const terms = normalizeSessionPreview({

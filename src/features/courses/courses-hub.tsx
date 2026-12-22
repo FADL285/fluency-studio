@@ -112,14 +112,14 @@ export function CoursesHub() {
         </Card>
       ) : null}
 
-      <ul className="grid gap-3 sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {courses.map((course) => (
           <li key={course.id}>
             <Card className="flex h-full flex-col gap-4 p-5">
               <div className="space-y-1">
                 <Link
                   href={`/courses/${course.id}`}
-                  className="font-display text-lg font-bold text-ink hover:text-primary"
+                  className="font-display text-lg font-bold text-ink hover:text-primary [overflow-wrap:anywhere]"
                 >
                   {course.title}
                 </Link>
@@ -133,10 +133,10 @@ export function CoursesHub() {
                 {course.lastLesson ? (
                   <Link
                     href={`/lessons/${course.lastLesson.id}`}
-                    className={cn(buttonVariants({ variant: "primary", size: "sm" }), "gap-1.5")}
+                    className={cn(buttonVariants({ variant: "primary", size: "sm" }), "max-w-full gap-1.5")}
                   >
-                    Continue: {course.lastLesson.title}
-                    <ArrowRight className="size-3.5" aria-hidden="true" />
+                    <span className="min-w-0 truncate">Continue: {course.lastLesson.title}</span>
+                    <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
                   </Link>
                 ) : null}
                 <Link

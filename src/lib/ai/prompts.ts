@@ -135,7 +135,7 @@ export function buildSessionExtractionPrompt(
       : "The attached file is one English lesson's material: class slides, a worksheet, a book page, notes or a photo of them. Read all of it, including text inside images.",
     "Extract only what the learner should keep reviewing:",
     "- sessionTitle: the lesson's topic in English, with its session/unit number if the material shows it (e.g. \"Session 7: Life experiences\").",
-    "- words: the target vocabulary and phrases it teaches (Vocabulary / Phrases / Useful language sections, word lists, glossaries, and key phrases highlighted in readings). Use the dictionary form of each term. Skip names, instructions and everyday words a B1 learner already knows.",
+    "- words: the target vocabulary and phrases it teaches (Vocabulary / Phrases / Useful language sections, word lists, glossaries, and key phrases highlighted in readings). Use the dictionary form of each term. Give its American IPA and CEFR level (A1 to C2). Skip names, instructions and everyday words a B1 learner already knows.",
     "- grammar: each grammar rule it teaches, with a short explanation and the example sentences from the material (add one or two of your own only if it has none).",
     "Ignore website menus, ads, comments, warm-ups, discussion questions, exercise instructions, answer keys, links and teacher notes.",
     "- isLessonMaterial: false when the material isn't teaching English (a news site, a shop, a login page, an error page, unrelated content); then return empty lists.",
@@ -148,6 +148,8 @@ export function buildSessionExtractionPrompt(
         words: [
           {
             term: "look on the bright side",
+            ipa: "/lʊk ɑːn ðə braɪt saɪd/",
+            cefrLevel: "B2",
             meaningAr: "تبص للجانب الحلو من الموضوع",
             exampleEn: "Try to look on the bright side.",
           },

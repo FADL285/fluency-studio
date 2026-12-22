@@ -253,6 +253,22 @@ export function VocabVault() {
                       </div>
                     ))}
                   </div>
+                ) : item.sourceContexts[0] ? (
+                  /* Imported words have the lesson's sentence instead of AI examples. */
+                  <div className="flex items-start justify-between gap-2 rounded-xl border border-border bg-surface-muted/45 p-3">
+                    <InteractiveText
+                      text={item.sourceContexts[0].sentence}
+                      sourceType="vocab_vault"
+                      className="text-sm leading-relaxed"
+                    />
+                    <AudioButton
+                      text={item.sourceContexts[0].sentence}
+                      accent="US"
+                      label=""
+                      size="sm"
+                      variant="ghost"
+                    />
+                  </div>
                 ) : null}
 
                 {item.tags.length > 0 ? (

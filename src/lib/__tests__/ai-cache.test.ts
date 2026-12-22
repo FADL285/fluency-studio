@@ -33,6 +33,38 @@ describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib
       expect(diffInput).not.toBe(base);
       expect(diffParams).not.toBe(base);
     });
+
+    it.each([
+      ["an overloaded model", Object.assign(new Error("The model is overloaded"), { status: 503 })],
+      ["a call that ran out of time", new DOMException("The operation was aborted due to timeout", "TimeoutError")],
+    ])("falls back to fallbackModel on %s", async (_label, error) => {
+      const runModel = vi.fn(async (model: string) => {
+        if (model === "primary") throw error;
+        return { ok: true };
+      });
+      const result = await executeWithCacheAndFallback({
+        cacheKey: "busy",
+        cacheStore: { get: async () => null, set: async () => undefined },
+        primaryModel: "primary",
+        fallbackModel: "lite",
+        runModel,
+      });
+      expect(result).toMatchObject({ data: { ok: true }, model: "lite" });
+    });
+
+    it("does not retry a request the model rejected", async () => {
+      const runModel = vi.fn().mockRejectedValue(Object.assign(new Error("Invalid argument"), { status: 400 }));
+      await expect(
+        executeWithCacheAndFallback({
+          cacheKey: "bad",
+          cacheStore: { get: async () => null, set: async () => undefined },
+          primaryModel: "primary",
+          fallbackModel: "lite",
+          runModel,
+        }),
+      ).rejects.toThrow("Invalid argument");
+      expect(runModel).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("executeWithCacheAndFallback", () => {

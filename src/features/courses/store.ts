@@ -1,5 +1,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { saveWordsWithMeaning } from "@/features/capture/bulk-capture";
 import { captureAndSchedule } from "@/features/capture/capture-service";
+import { mapWithConcurrency } from "@/lib/concurrency";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import {
   getDb,
@@ -545,25 +547,6 @@ async function linkItemToLesson(
     .onConflictDoNothing();
 }
 
-/** Runs async work over items with a small concurrency cap, preserving order. */
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      results[index] = await worker(items[index]);
-    }
-  });
-  await Promise.all(runners);
-  return results;
-}
-
 /**
  * Saves each pasted word through the normal capture pipeline (AI meaning in
  * Egyptian Arabic, IPA, examples, dedup, FSRS card) and links it to the lesson.
@@ -572,19 +555,32 @@ export async function addWordsToLessonForUser(
   userId: string,
   lessonId: string,
   words: ParsedWordLine[],
+  options: Pick<AddWordsOptions, "onSavedWithoutDetails"> = {},
 ): Promise<AddWordsResult> {
-  return addWordsForUser(userId, lessonId, words);
+  return addWordsForUser(userId, lessonId, words, options);
+}
+
+interface AddWordsOptions {
+  sourceUrl?: string;
+  tags?: string[];
+  /**
+   * Gets the ids of new words saved with the meaning they came with, without
+   * the AI. Routes finish them after the response: `enrichSavedWords` for pasted
+   * words, `indexImportedItems` for an import, which has its details already.
+   */
+  onSavedWithoutDetails?: (ids: string[]) => void;
 }
 
 /**
- * Saves words through the capture pipeline, into a lesson or (lessonId null)
- * straight into the learner's review. `sourceUrl` records where they came from.
+ * Saves words into a lesson or (lessonId null) straight into the learner's
+ * review. Words that come with a meaning are saved together without waiting for
+ * the AI; the others need the capture pipeline to find their meaning.
  */
 export async function addWordsForUser(
   userId: string,
   lessonId: string | null,
   words: ParsedWordLine[],
-  options: { sourceUrl?: string; tags?: string[] } = {},
+  options: AddWordsOptions = {},
 ): Promise<AddWordsResult> {
   const lesson = lessonId ? await findLesson(userId, lessonId) : null;
   const course = lesson
@@ -603,13 +599,44 @@ export async function addWordsForUser(
   });
 
   type Outcome = { ok: true; status: "created" | "deduplicated" } | { ok: false; word: ParsedWordLine };
-  const outcomes = await mapWithConcurrency<ParsedWordLine, Outcome>(uniqueWords, 4, async (word) => {
+  const sourceType = lesson ? "course" : "import";
+  const result: AddWordsResult = { added: 0, alreadySaved: 0, failed: [], failedTerms: [] };
+  const fail = (word: ParsedWordLine) => {
+    result.failedTerms?.push(word.term);
+    result.failed.push(word.meaning ? `${word.term} - ${word.meaning}` : word.term);
+  };
+
+  const readyWords = isDatabaseConfigured()
+    ? uniqueWords.flatMap((word) => (word.meaning ? [{ ...word, meaning: word.meaning }] : []))
+    : [];
+  if (readyWords.length > 0) {
+    try {
+      const saved = await saveWordsWithMeaning({
+        userId,
+        lessonId: lesson?.id,
+        words: readyWords,
+        sourceType,
+        sourceUrl: options.sourceUrl,
+        tags,
+        now,
+      });
+      result.added += saved.created;
+      result.alreadySaved += saved.deduplicated;
+      if (saved.createdIds.length > 0) options.onSavedWithoutDetails?.(saved.createdIds);
+    } catch (error) {
+      console.error("[courses] saving words failed", error);
+      readyWords.forEach(fail);
+    }
+  }
+
+  const wordsToLookUp = isDatabaseConfigured() ? uniqueWords.filter((word) => !word.meaning) : uniqueWords;
+  const outcomes = await mapWithConcurrency<ParsedWordLine, Outcome>(wordsToLookUp, 4, async (word) => {
     try {
       const capture = await captureAndSchedule({
         userId,
         text: word.term,
         url: options.sourceUrl,
-        sourceType: lesson ? "course" : "import",
+        sourceType,
         tags,
         meaningArOverride: word.meaning,
         contextSentence: word.example || undefined,
@@ -621,16 +648,9 @@ export async function addWordsForUser(
     }
   });
 
-  const result: AddWordsResult = { added: 0, alreadySaved: 0, failed: [], failedTerms: [] };
   for (const outcome of outcomes) {
-    if (!outcome.ok) {
-      result.failedTerms?.push(outcome.word.term);
-      result.failed.push(
-        outcome.word.meaning
-          ? `${outcome.word.term} - ${outcome.word.meaning}`
-          : outcome.word.term,
-      );
-    } else if (outcome.status === "created") result.added += 1;
+    if (!outcome.ok) fail(outcome.word);
+    else if (outcome.status === "created") result.added += 1;
     else result.alreadySaved += 1;
   }
 
@@ -652,6 +672,7 @@ export async function addGrammarForUser(
   userId: string,
   lessonId: string | null,
   input: { title: string; explanation: string; examples: string[] },
+  options: { /** Saves without waiting for the AI; see `indexImportedItems`. */ skipEmbedding?: boolean } = {},
 ): Promise<GrammarNoteDto> {
   const lesson = lessonId ? await findLesson(userId, lessonId) : null;
   const now = new Date();
@@ -688,9 +709,9 @@ export async function addGrammarForUser(
     }
   } else {
     const db = getDb();
-    const embedding = await generateEmbedding768(
-      `${note.title} — ${note.explanationAr}`,
-    ).catch(() => null);
+    const embedding = options.skipEmbedding
+      ? null
+      : await generateEmbedding768(`${note.title} — ${note.explanationAr}`).catch(() => null);
     // Note, card, lesson link and activity time land together, so a failed save leaves nothing behind.
     const noteInsert = db.insert(schema.grammarNotes).values({
         id: note.id,
