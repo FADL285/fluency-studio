@@ -95,6 +95,7 @@ export function BottomNav({ onQuickCapture, dueCardsCount }: BottomNavProps) {
               <li key={item.href} className="flex-1">
                 <Link
                   href={item.href}
+                  prefetch
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "group relative flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1 text-[11px] font-medium transition-colors",
@@ -142,6 +143,7 @@ export function BottomNav({ onQuickCapture, dueCardsCount }: BottomNavProps) {
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "group flex min-h-12 items-center justify-between rounded-xl border px-3.5 py-2.5 transition-colors",

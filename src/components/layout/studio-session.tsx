@@ -5,6 +5,8 @@ import type { DailyPlanSummary, UserProfileDto } from "@/lib/types/domain";
 
 /** What every screen inside the app shell can read about the signed-in session. */
 export interface StudioSessionState {
+  /** Known from the first render, before `profile` loads. Null outside the app shell. */
+  userId: string | null;
   profile: UserProfileDto | null;
   dailySummary: DailyPlanSummary | null;
   isDemoMode: boolean;
@@ -20,6 +22,7 @@ export function useStudioSession(): StudioSessionState {
   const ctx = React.useContext(StudioSessionContext);
   if (!ctx) {
     return {
+      userId: null,
       profile: null,
       dailySummary: null,
       isDemoMode: false,

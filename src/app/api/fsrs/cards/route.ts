@@ -190,6 +190,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json(
     {
+      userId: user.id,
       dueCards,
       totalDue,
       totalCards,

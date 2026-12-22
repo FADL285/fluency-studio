@@ -85,6 +85,8 @@ it("introduces only the daily limit of new cards and keeps every review", async 
   expect(body.totalDue).toBe(20);
   expect(body.newHeldBack).toBe(25);
   expect(body.sessionSize).toBe(20);
+  // The browser saves cards offline only under the account that owns them.
+  expect(body.userId).toBe(DEMO_USER_ID);
 });
 
 it("counts new cards already started today", async () => {
