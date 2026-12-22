@@ -8,7 +8,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
+import { getDb, isDemoMode, schema } from "@/lib/db";
 import {
   authorizeRegistration,
   databaseHooks,
@@ -138,9 +138,9 @@ const globalForAuth = globalThis as typeof globalThis & {
  * Avoids throwing during build time or Local Demo Mode.
  */
 export function getAuth(): AppAuth {
-  if (!isDatabaseConfigured()) {
+  if (isDemoMode()) {
     throw new Error(
-      "Better Auth requires DATABASE_URL. Check isDatabaseConfigured() before calling getAuth().",
+      "Better Auth requires DATABASE_URL. Check isDemoMode() before calling getAuth().",
     );
   }
 

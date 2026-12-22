@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addDemoUser } from "@/lib/__tests__/fixtures/demo-user";
 
 // Simulate the word step failing as a whole (graph lookup or the final activity update).
 vi.mock("@/lib/courses/store", async (importOriginal) => {
@@ -22,7 +23,7 @@ describe("importSessionForUser when the word step throws", () => {
   });
 
   it("keeps the lesson, saves the grammar and returns the words for a retry", async () => {
-    const user = "import-failure-user";
+    const user = await addDemoUser("import-failure-user");
     const course = await createCourseForUser(user, { title: "Level 8", provider: null });
     const words = [{ term: "worry about", meaningAr: "يقلق من", exampleEn: "" }];
     const result = await importSessionForUser(user, course.id, {

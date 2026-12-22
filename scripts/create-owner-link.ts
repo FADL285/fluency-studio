@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { config } from "dotenv";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { hashInviteToken, normalizeEmail, ownerSetupIdentifier } from "@/lib/auth/invitations";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
+import { getDb, isDemoMode, schema } from "@/lib/db";
 
 config({ path: ".env.local", quiet: true });
 config({ quiet: true });
@@ -19,7 +19,7 @@ function fail(message: string) {
 }
 
 async function main() {
-  if (!isDatabaseConfigured()) {
+  if (isDemoMode()) {
     return fail("DATABASE_URL is not configured. Set it in .env.local or your environment.");
   }
 

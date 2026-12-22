@@ -7,6 +7,7 @@ import type {
   GrammarNoteDto,
   VocabItemDto,
 } from "@/lib/types/domain";
+import { getDemoDatabase } from "./demo";
 import { createNeonRetryFetch } from "./neon-retry";
 import * as schema from "./schema";
 
@@ -18,21 +19,23 @@ const globalForDb = globalThis as typeof globalThis & {
 };
 
 /**
- * Returns true when DATABASE_URL is configured so live Neon Postgres persistence can be used.
+ * Local Demo Mode: no DATABASE_URL. The app then runs on an in-process demo database
+ * (lib/db/demo.ts) with seeded data, nobody signs in, and AI features never call Gemini.
  */
-export function isDatabaseConfigured(): boolean {
-  return Boolean(process.env.DATABASE_URL?.trim());
+export function isDemoMode(): boolean {
+  return !process.env.DATABASE_URL?.trim();
 }
 
 /**
- * Lazily constructs and caches the Drizzle + Neon HTTP client without throwing at module import time.
+ * Lazily constructs and caches the database client without throwing at module import time:
+ * Neon over HTTP when DATABASE_URL is set, otherwise the in-process demo database.
  */
 export function getDb(): AppDatabase {
   const url = process.env.DATABASE_URL?.trim();
   if (!url) {
-    throw new Error(
-      "DATABASE_URL is not configured. Check isDatabaseConfigured() before calling getDb().",
-    );
+    // Same Postgres dialect and schema; the demo driver adds a sequential batch(), the only
+    // neon-http extra the app uses.
+    return getDemoDatabase() as unknown as AppDatabase;
   }
 
   if (globalForDb.__fluencyStudioDb && globalForDb.__fluencyStudioDbUrl === url) {

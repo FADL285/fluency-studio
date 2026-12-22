@@ -10,6 +10,7 @@ import {
   createCourseForUser,
   getLessonDetailForUser,
 } from "@/lib/courses/store";
+import { addDemoUser } from "@/lib/__tests__/fixtures/demo-user";
 
 const deck = `<html><head><title>Level 8 · Session 7</title></head><body>
   <h2>Vocabulary</h2><p>worry about</p><p>look on the bright side</p>
@@ -95,7 +96,7 @@ describe("importSessionForUser", () => {
   });
 
   it("creates the session as a lesson with its words and grammar", async () => {
-    const user = "import-test-user";
+    const user = await addDemoUser("import-test-user");
     const course = await createCourseForUser(user, { title: "Level 8", provider: null });
     const result = await importSessionForUser(user, course.id, {
       title: "Session 7: Life experiences",
@@ -135,7 +136,7 @@ describe("importSessionForUser retry", () => {
   });
 
   it("adds a retry to the same lesson and refuses a lesson from another course", async () => {
-    const user = "import-retry-user";
+    const user = await addDemoUser("import-retry-user");
     const course = await createCourseForUser(user, { title: "Level 9", provider: null });
     const other = await createCourseForUser(user, { title: "Level 10", provider: null });
     const first = await importSessionForUser(user, course.id, {
@@ -175,7 +176,7 @@ describe("annotatePreview and importForUser (no course)", () => {
   });
 
   it("marks words already in review, saves only new ones, and links existing ones into a lesson", async () => {
-    const user = "import-dedup-user";
+    const user = await addDemoUser("import-dedup-user");
     const first = await importForUser(user, {
       title: "BBC article",
       destination: { type: "review" },
@@ -226,7 +227,7 @@ describe("annotatePreview and importForUser (no course)", () => {
   });
 
   it("rechecks grammar at save time and saves an item deleted since the preview as new", async () => {
-    const user = "import-stale-user";
+    const user = await addDemoUser("import-stale-user");
     await importForUser(user, {
       title: "",
       destination: { type: "review" },

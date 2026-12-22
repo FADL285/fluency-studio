@@ -35,7 +35,7 @@ vi.mock("web-push", () => {
 
 vi.mock("@/lib/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/db")>();
-  return { ...actual, isDatabaseConfigured: () => true, getDb: () => holder.db };
+  return { ...actual, isDemoMode: () => false, getDb: () => holder.db };
 });
 
 const USER = "user-fadl";

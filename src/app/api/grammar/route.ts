@@ -3,11 +3,10 @@ import { NextResponse } from "next/server";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   getDb,
-  isDatabaseConfigured,
   rowToGrammarDto,
   schema,
 } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { createStarterGrammarNotes } from "@/lib/demo/seed-data";
 import type { GrammarNoteDto } from "@/lib/types/domain";
 
 /**
@@ -23,26 +22,21 @@ export async function GET(request: Request) {
   const cefr = searchParams.get("cefr")?.trim().toUpperCase() ?? "";
   const query = searchParams.get("q")?.trim().toLowerCase() ?? "";
 
-  let allNotes: GrammarNoteDto[];
-  if (!isDatabaseConfigured()) {
-    allNotes = [...getDemoStore().grammar];
-  } else {
-    const db = getDb();
-    const rows = await db
-      .select()
-      .from(schema.grammarNotes)
-      .where(
-        or(
-          eq(schema.grammarNotes.userId, user.id),
-          isNull(schema.grammarNotes.userId),
-        ),
-      )
-      .orderBy(desc(schema.grammarNotes.createdAt));
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(schema.grammarNotes)
+    .where(
+      or(
+        eq(schema.grammarNotes.userId, user.id),
+        isNull(schema.grammarNotes.userId),
+      ),
+    )
+    .orderBy(desc(schema.grammarNotes.createdAt));
 
-    // Fall back to curated demo notes if live DB hasn't been seeded with grammar yet
-    allNotes =
-      rows.length > 0 ? rows.map(rowToGrammarDto) : [...getDemoStore().grammar];
-  }
+  // A learner with no notes yet sees the curated starter set.
+  const allNotes: GrammarNoteDto[] =
+    rows.length > 0 ? rows.map(rowToGrammarDto) : createStarterGrammarNotes();
 
   const notes = allNotes.filter((note) => {
     if (cefr && cefr !== "ALL" && note.cefrLevel !== cefr) {

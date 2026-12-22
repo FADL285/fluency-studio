@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { createInitialFsrsCard } from "@/lib/fsrs/scheduler";
-import { getDemoStore } from "@/lib/demo/store";
+import { eq } from "drizzle-orm";
+import { getDb, schema } from "@/lib/db";
+import { DEMO_USER_ID } from "@/lib/demo/seed-data";
 import type { FsrsCardDto } from "@/lib/types/domain";
 
 vi.mock("@/lib/auth/session", async (importOriginal) => {
@@ -17,40 +19,61 @@ const { GET: getSettings, PATCH: patchSettings } = await import(
 const past = new Date(Date.now() - 60_000);
 
 async function seed(newCount: number, reviewCount: number) {
-  const store = getDemoStore();
-  store.reviewLogs = [];
-  const vocab = store.vocab[0];
+  const db = getDb();
+  await db.delete(schema.reviewLogs).where(eq(schema.reviewLogs.userId, DEMO_USER_ID));
+  await db.delete(schema.fsrsCards).where(eq(schema.fsrsCards.userId, DEMO_USER_ID));
+  await db.delete(schema.reviewSettings).where(eq(schema.reviewSettings.userId, DEMO_USER_ID));
+  await db.delete(schema.vocabItems).where(eq(schema.vocabItems.userId, DEMO_USER_ID));
+
+  const ids = [
+    ...Array.from({ length: newCount }, (_, i) => `new-${i}`),
+    ...Array.from({ length: reviewCount }, (_, i) => `rev-${i}`),
+  ];
+  await db.insert(schema.vocabItems).values(
+    ids.map((id) => ({
+      id: `vocab-${id}`,
+      userId: DEMO_USER_ID,
+      term: id,
+      normalizedLemma: id,
+      primaryMeaningAr: "كلمة",
+    })),
+  );
   const cards: FsrsCardDto[] = [];
-  for (let i = 0; i < newCount; i++) {
+  for (const id of ids) {
     const card = await createInitialFsrsCard({
-      id: `new-${i}`,
-      userId: "demo-user",
+      id,
+      userId: DEMO_USER_ID,
       itemType: "vocab",
-      itemId: vocab.id,
+      itemId: `vocab-${id}`,
       now: past,
     });
-    cards.push(card);
+    cards.push(
+      id.startsWith("rev-")
+        ? {
+            ...card,
+            state: 2,
+            reps: 3,
+            stability: 5,
+            difficulty: 5,
+            lastReview: new Date(Date.now() - 5 * 86_400_000).toISOString(),
+            due: past.toISOString(),
+          }
+        : card,
+    );
   }
-  for (let i = 0; i < reviewCount; i++) {
-    cards.push({
-      ...cards[0],
-      id: `rev-${i}`,
-      state: 2,
-      reps: 3,
-      stability: 5,
-      difficulty: 5,
-      lastReview: new Date(Date.now() - 5 * 86_400_000).toISOString(),
-      due: past.toISOString(),
-    });
-  }
-  store.cards = cards;
+  await db.insert(schema.fsrsCards).values(
+    cards.map((card) => ({
+      ...card,
+      due: new Date(card.due),
+      lastReview: card.lastReview ? new Date(card.lastReview) : null,
+    })),
+  );
 }
 
 const json = (response: Response) => response.json() as Promise<Record<string, unknown>>;
 
 beforeEach(async () => {
   vi.stubEnv("DATABASE_URL", "");
-  (globalThis as { __fluencyReviewSettings?: unknown }).__fluencyReviewSettings = undefined;
   await seed(40, 5);
 });
 

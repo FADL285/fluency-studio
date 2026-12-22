@@ -13,8 +13,7 @@ import {
 } from "@/lib/ai/client";
 import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, schema } from "@/lib/db";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import {
   aggregateWeakSoundHit,
@@ -29,39 +28,11 @@ import type {
   JournalEntryDto,
   SpeakingCorrectionDto,
   SpeakingPersona,
+  SpeakingSessionDto,
   SpeakingPersonaId,
   WeakSoundRecordDto,
 } from "@/lib/speaking/types";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
-
-export interface SpeakingSessionDto {
-  id: string;
-  topic: string;
-  mode: "live" | "push_to_talk" | "ielts_mock" | "text";
-  accent: AccentPreference;
-  personaId: SpeakingPersonaId;
-  transcript: string;
-  durationSec: number;
-  estimatedBand: number;
-  cefrEstimate: CefrLevel;
-  feedbackAr: string;
-  createdAt: string;
-}
-
-interface UserSpeakingBucket {
-  sessions: SpeakingSessionDto[];
-  corrections: SpeakingCorrectionDto[];
-  weakSounds: WeakSoundRecordDto[];
-  journalEntries: JournalEntryDto[];
-}
-
-interface SpeakingDemoStoreState {
-  users: Record<string, UserSpeakingBucket>;
-}
-
-const globalForSpeakingStore = globalThis as typeof globalThis & {
-  __fluencyStudioSpeakingStore?: SpeakingDemoStoreState;
-};
 
 const SPEAKING_PERSONAS: SpeakingPersona[] = [
   {
@@ -283,165 +254,6 @@ function createSeededWeakSounds(): WeakSoundRecordDto[] {
   ];
 }
 
-function createSeededCorrections(): SpeakingCorrectionDto[] {
-  const now = Date.now();
-  return [
-    {
-      id: "seed-corr-1",
-      sessionId: "seed-session-1",
-      userSentence: "I am agree with you on moving the cache layer.",
-      correctedSentence: "I completely agree with you on moving the cache layer.",
-      errorType: "grammar",
-      explanationAr:
-        "في الإنجليزي بنقول I agree أو I completely agree على طول من غير am لأن agree فعل مش صفة.",
-      severity: "medium",
-      savedToFsrs: false,
-      createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: "seed-corr-2",
-      sessionId: "seed-session-1",
-      userSentence: "Yesterday we discuss about the database bottleneck.",
-      correctedSentence: "Yesterday we discussed the database bottleneck.",
-      errorType: "grammar",
-      explanationAr:
-        "طالما الجملة فيها yesterday يبقى نستخدم الماضي (discussed)، والفعل discuss بيجي وراه المفعول على طول من غير about.",
-      severity: "high",
-      savedToFsrs: false,
-      createdAt: new Date(now - 3 * 60 * 60 * 1000 - 1000).toISOString(),
-    },
-    {
-      id: "seed-corr-3",
-      sessionId: "seed-session-1",
-      userSentence: "I very like how fast the onboarding feels now.",
-      correctedSentence: "I really like how smooth the onboarding feels now.",
-      errorType: "phrasing",
-      explanationAr:
-        "قبل الأفعال زي like أو enjoy بنقول really مش very، وكلمة smooth بتدي وصف أشيك لتجربة المستخدم.",
-      severity: "medium",
-      savedToFsrs: false,
-      createdAt: new Date(now - 3 * 60 * 60 * 1000 - 2000).toISOString(),
-    },
-    {
-      id: "seed-corr-4",
-      sessionId: "seed-session-1",
-      userSentence: "Can you share more informations before tomorrow's standup?",
-      correctedSentence: "Can you share a bit more context before tomorrow's standup?",
-      errorType: "vocab",
-      explanationAr:
-        "كلمة information ما بتتجمعش بـ s أبداً، وفي كلام الشغل النيتيف بيحبوا يقولوا more context أو more details.",
-      severity: "low",
-      savedToFsrs: false,
-      createdAt: new Date(now - 3 * 60 * 60 * 1000 - 3000).toISOString(),
-    },
-  ];
-}
-
-function createSeededSessions(): SpeakingSessionDto[] {
-  const now = Date.now();
-  return [
-    {
-      id: "seed-session-1",
-      topic: "Senior Software Engineer Interviewer",
-      mode: "push_to_talk",
-      accent: "US",
-      personaId: "swe_interviewer",
-      transcript: [
-        "Coach: Thanks for joining today! Tell me about a tricky bottleneck you navigated recently.",
-        "User: Yesterday we discuss about the database bottleneck. I am agree with you on moving the cache layer because I very like how fast the onboarding feels now. Can you share more informations before tomorrow's standup?",
-      ].join("\n"),
-      durationSec: 185,
-      estimatedBand: 6.5,
-      cefrEstimate: "B2",
-      feedbackAr:
-        "بداية قوية وواضحة جداً! قدرت تشرح المشكلة التقنية بثقة، ومع شوية تظبيط في الأزمنة وحروف الجر (زي discussed من غير about) مستواك هينط لـ B2+/C1 بسهولة.",
-      createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
-}
-
-function createSeededJournalEntries(): JournalEntryDto[] {
-  const now = Date.now();
-  return [
-    {
-      id: "seed-journal-1",
-      promptEn: "Explain one technical tradeoff you made this week in 60 seconds.",
-      entryText:
-        "Today I explained to my team why we should add Redis caching. In the same time, I was worried about stale data, so we decided to keep TTL short.",
-      correctedText:
-        "Earlier today, I walked my team through why adding a Redis cache made sense. At the same time, I wanted to guard against stale reads, so we kept the TTL fairly short.",
-      feedbackAr:
-        "فكرتك ممتازة ومرتبة! التغيير الأهم هنا إننا استبدلنا explained to بـ walked my team through (أشهر تعبير في اجتماعات السوفتوير)، وكمان at the same time بدل in the same time.",
-      keyTakeaways: [
-        {
-          phrase: "walked my team through",
-          meaningAr: "شرحت للفريق خطوة بخطوة",
-          explanationAr:
-            "أشيك وطبيعي أكتر بكتير في الـ standups وdesign reviews من explained to.",
-        },
-        {
-          phrase: "at the same time",
-          meaningAr: "في نفس الوقت",
-          explanationAr:
-            "دايماً بنستخدم حرف الجر at مش in مع the same time.",
-        },
-      ],
-      cefrEstimate: "B2",
-      mood: "focused",
-      createdAt: new Date(now - 18 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: "seed-journal-2",
-      promptEn: "Describe a small win or funny moment from your day without translating.",
-      entryText:
-        "Yesterday I go to a new coffee place near the office and I very like their iced latte, even though it was a bit crowded.",
-      correctedText:
-        "Yesterday I checked out a new coffee spot near the office and I really liked their iced latte, even though the place was packed.",
-      feedbackAr:
-        "حكاية لطيفة وسريعة! خد بالك بس إن طالما بدأت بـ Yesterday يبقى الفعل في الماضي (went / checked out)، وكمان really liked بدل very like.",
-      keyTakeaways: [
-        {
-          phrase: "checked out a new spot",
-          meaningAr: "جرّبت مكان جديد",
-          explanationAr:
-            "تعبير كاجوال طبيعي جداً بدل go to a new place لما تحكي لحد عن كافيه أو مطعم.",
-        },
-        {
-          phrase: "the place was packed",
-          meaningAr: "المكان كان زحمة جداً",
-          explanationAr:
-            "packed بتدي إحساس نيتيف حيوي أكتر من a bit crowded.",
-        },
-      ],
-      cefrEstimate: "B2",
-      mood: "energized",
-      createdAt: new Date(now - 42 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
-}
-
-function getSpeakingStoreState(): SpeakingDemoStoreState {
-  if (!globalForSpeakingStore.__fluencyStudioSpeakingStore) {
-    globalForSpeakingStore.__fluencyStudioSpeakingStore = {
-      users: {},
-    };
-  }
-  return globalForSpeakingStore.__fluencyStudioSpeakingStore;
-}
-
-function getUserSpeakingBucket(userId: string): UserSpeakingBucket {
-  const store = getSpeakingStoreState();
-  if (!store.users[userId]) {
-    store.users[userId] = {
-      sessions: createSeededSessions(),
-      corrections: createSeededCorrections(),
-      weakSounds: createSeededWeakSounds(),
-      journalEntries: createSeededJournalEntries(),
-    };
-  }
-  return store.users[userId];
-}
-
 async function getWeakSoundMeta(
   userId: string,
   rowId: string,
@@ -521,14 +333,6 @@ function mapWeaknessRowToDto(
 export async function getWeakSoundsForUser(
   userId: string,
 ): Promise<WeakSoundRecordDto[]> {
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserSpeakingBucket(userId);
-    return bucket.weakSounds.map((item) => ({
-      ...item,
-      drillSentences: [...item.drillSentences],
-    }));
-  }
-
   const db = getDb();
   let rows = await db
     .select()
@@ -647,15 +451,6 @@ async function logWeakSoundHitForUser(
   userId: string,
   hit: WeakSoundHitInput,
 ): Promise<WeakSoundRecordDto[]> {
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserSpeakingBucket(userId);
-    bucket.weakSounds = aggregateWeakSoundHit(bucket.weakSounds, hit);
-    return bucket.weakSounds.map((item) => ({
-      ...item,
-      drillSentences: [...item.drillSentences],
-    }));
-  }
-
   const db = getDb();
   const current = await getWeakSoundsForUser(userId);
   const updated = aggregateWeakSoundHit(current, hit);
@@ -708,15 +503,6 @@ export async function practiceWeakSoundForUser(
   id: string,
   score: number,
 ): Promise<WeakSoundRecordDto[]> {
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserSpeakingBucket(userId);
-    bucket.weakSounds = recordWeakSoundPractice(bucket.weakSounds, id, score);
-    return bucket.weakSounds.map((item) => ({
-      ...item,
-      drillSentences: [...item.drillSentences],
-    }));
-  }
-
   const db = getDb();
   const current = await getWeakSoundsForUser(userId);
   const updated = recordWeakSoundPractice(current, id, score);
@@ -924,14 +710,6 @@ async function analyzeJournalWithGeminiOrFallback(params: {
 export async function getJournalEntriesForUser(
   userId: string,
 ): Promise<JournalEntryDto[]> {
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserSpeakingBucket(userId);
-    return [...bucket.journalEntries].sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
-  }
-
   const db = getDb();
   const rows = await db
     .select()
@@ -999,12 +777,6 @@ export async function createJournalEntryForUser(
     createdAt: now.toISOString(),
   };
 
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserSpeakingBucket(userId);
-    bucket.journalEntries.unshift(entry);
-    return entry;
-  }
-
   const db = getDb();
   await db.insert(schema.journalEntries).values({
     id: entry.id,
@@ -1037,10 +809,6 @@ function inferPersonaIdFromTopic(topic: string): SpeakingPersonaId {
 }
 
 async function getSavedCorrectionLemmaSet(userId: string): Promise<Set<string>> {
-  if (!isDatabaseConfigured()) {
-    const demoVocab = getDemoStore().vocab;
-    return new Set(demoVocab.map((item) => item.normalizedLemma));
-  }
   const db = getDb();
   const rows = await db
     .select({ normalizedLemma: schema.vocabItems.normalizedLemma })
@@ -1061,28 +829,6 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
     getSavedCorrectionLemmaSet(userId),
     getWeakSoundsForUser(userId),
   ]);
-
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserSpeakingBucket(userId);
-    return {
-      sessions: [...bucket.sessions].sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      ),
-      corrections: bucket.corrections
-        .map((c) => ({
-          ...c,
-          savedToFsrs:
-            Boolean(c.savedToFsrs) ||
-            savedLemmas.has(normalizeLemma(c.correctedSentence)),
-        }))
-        .sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        ),
-      weakSounds,
-    };
-  }
 
   const db = getDb();
   const [sessionRows, correctionRows] = await Promise.all([
@@ -1202,43 +948,35 @@ export async function saveSpeakingSessionForUser(params: {
     }),
   );
 
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserSpeakingBucket(params.userId);
-    bucket.sessions.unshift(session);
-    if (correctionDtos.length > 0) {
-      bucket.corrections = [...correctionDtos, ...bucket.corrections];
-    }
-  } else {
-    const db = getDb();
-    await db.insert(schema.speakingSessions).values({
-      id: session.id,
-      userId: params.userId,
-      topic: session.topic,
-      mode: session.mode,
-      accent: session.accent,
-      transcript: session.transcript,
-      durationSec: session.durationSec,
-      estimatedBand: session.estimatedBand,
-      cefrEstimate: session.cefrEstimate,
-      feedbackAr: session.feedbackAr,
-      createdAt: now,
-    });
+  const db = getDb();
+  await db.insert(schema.speakingSessions).values({
+    id: session.id,
+    userId: params.userId,
+    topic: session.topic,
+    mode: session.mode,
+    accent: session.accent,
+    transcript: session.transcript,
+    durationSec: session.durationSec,
+    estimatedBand: session.estimatedBand,
+    cefrEstimate: session.cefrEstimate,
+    feedbackAr: session.feedbackAr,
+    createdAt: now,
+  });
 
-    if (correctionDtos.length > 0) {
-      await db.insert(schema.speakingCorrections).values(
-        correctionDtos.map((item) => ({
-          id: item.id,
-          sessionId: session.id,
-          userId: params.userId,
-          userSentence: item.userSentence,
-          correctedSentence: item.correctedSentence,
-          errorType: item.errorType,
-          explanationAr: item.explanationAr,
-          severity: item.severity,
-          createdAt: now,
-        })),
-      );
-    }
+  if (correctionDtos.length > 0) {
+    await db.insert(schema.speakingCorrections).values(
+      correctionDtos.map((item) => ({
+        id: item.id,
+        sessionId: session.id,
+        userId: params.userId,
+        userSentence: item.userSentence,
+        correctedSentence: item.correctedSentence,
+        errorType: item.errorType,
+        explanationAr: item.explanationAr,
+        severity: item.severity,
+        createdAt: now,
+      })),
+    );
   }
 
   let updatedWeakSounds: WeakSoundRecordDto[] =

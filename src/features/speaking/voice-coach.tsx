@@ -38,7 +38,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ErrorLog } from "@/features/speaking/error-log";
-import type { SpeakingSessionDto } from "@/lib/speaking/store";
+import type { SpeakingSessionDto } from "@/lib/speaking/types";
 import type {
   SpeakingCorrectionDto,
   SpeakingPersona,

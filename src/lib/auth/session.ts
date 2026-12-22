@@ -5,8 +5,7 @@ import { unstable_rethrow } from "next/navigation";
 import { headers } from "next/headers";
 import { getAuth } from "@/lib/auth/auth";
 import { isOwnerEmail, isInviteOnlyMode } from "@/lib/auth/invitations";
-import { getDb, schema, isDatabaseConfigured } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, schema, isDemoMode } from "@/lib/db";
 
 export interface AuthenticatedUser {
   id: string;
@@ -28,6 +27,12 @@ export const DEMO_USER: AuthenticatedUser = {
   email: "demo@fluencystudio.app",
   isDemoMode: true,
 };
+
+/**
+ * API keys Local Demo Mode accepts, for the extension and MCP clients. The demo UI shows and
+ * sends the second one.
+ */
+const DEMO_API_KEYS = new Set(["demo-api-key", "fs_demo_local_key_2026"]);
 
 export async function activeUser(id: string): Promise<AuthenticatedUser | null> {
   const { users } = schema;
@@ -73,7 +78,7 @@ async function activeSessionUser(
 export const getCurrentUser = cache(readCurrentUser);
 
 async function readCurrentUser(): Promise<AuthenticatedUser | null> {
-  if (!isDatabaseConfigured()) {
+  if (isDemoMode()) {
     return DEMO_USER;
   }
 
@@ -109,7 +114,7 @@ export function extractApiKeyToken(request: Request): string | null {
 }
 
 /**
- * Verifies an API key from request headers against the Demo Store (in Demo Mode) or Better Auth (in Live Mode).
+ * Verifies an API key from request headers: the fixed demo key in Local Demo Mode, Better Auth otherwise.
  */
 export async function verifyApiKeyHeader(
   request: Request,
@@ -119,14 +124,9 @@ export async function verifyApiKeyHeader(
     return { valid: false };
   }
 
-  if (!isDatabaseConfigured()) {
-    if (token === "demo-api-key") {
+  if (isDemoMode()) {
+    if (DEMO_API_KEYS.has(token)) {
       return { valid: true, userId: DEMO_USER.id, keyName: "Demo Default Key" };
-    }
-    const store = getDemoStore();
-    const matched = store.apiKeys.find((k) => k.key === token && k.enabled);
-    if (matched) {
-      return { valid: true, userId: DEMO_USER.id, keyName: matched.name };
     }
     return { valid: false };
   }
@@ -163,9 +163,9 @@ export async function resolveRequestUser(
   if (hasApiKeyHeader) {
     const apiKeyResult = await verifyApiKeyHeader(request);
     if (apiKeyResult.valid && apiKeyResult.userId) {
-      return isDatabaseConfigured() ? apiKeyResult.user ?? null : DEMO_USER;
+      return isDemoMode() ? DEMO_USER : apiKeyResult.user ?? null;
     }
-    if (isDatabaseConfigured()) {
+    if (!isDemoMode()) {
       return null;
     }
   }

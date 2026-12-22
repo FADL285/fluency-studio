@@ -4,13 +4,11 @@ import { cosineSimilarity, generateEmbedding768 } from "@/lib/ai/embeddings";
 import {
   computeOverallCefr,
   getDb,
-  isDatabaseConfigured,
   rowToFsrsCardDto,
   rowToGrammarDto,
   rowToVocabDto,
   schema,
 } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
 import type {
   AssistantMessageDto,
   AssistantSnapshotSummary,
@@ -22,7 +20,6 @@ import {
   createSeededAssistantMessages,
   getBenchmarksForUser,
   getIeltsAttemptsForUser,
-  getUserIeltsBucket,
   getWeaknessInsightsForUser,
 } from "@/lib/ielts/store";
 import { getSpeakingOverviewForUser } from "@/lib/speaking/store";
@@ -120,123 +117,113 @@ export async function buildRagContextAndRetrieve(
   const pgvectorVocabMatches: Array<VocabItemDto & { similarityScore: number }> = [];
   const pgvectorGrammarMatches: Array<GrammarNoteDto & { similarityScore: number }> = [];
 
-  if (!isDatabaseConfigured()) {
-    const demoStore = getDemoStore();
-    profileCefrBySkill = demoStore.profile.cefrBySkill;
-    targetIeltsBand = demoStore.profile.targetIeltsBand;
-    ieltsTrack = demoStore.profile.ieltsTrack;
-    allVocab = demoStore.vocab;
-    allGrammar = demoStore.grammar;
-    allCards = demoStore.cards;
-  } else {
-    const db = getDb();
-    const [profileRows, vocabRows, grammarRows, cardRows] = await Promise.all([
+  const db = getDb();
+  const [profileRows, vocabRows, grammarRows, cardRows] = await Promise.all([
+    db
+      .select()
+      .from(schema.userProfile)
+      .where(eq(schema.userProfile.userId, userId))
+      .limit(1),
+    db
+      .select()
+      .from(schema.vocabItems)
+      .where(eq(schema.vocabItems.userId, userId))
+      .orderBy(desc(schema.vocabItems.lookupStruggleCount)),
+    db
+      .select()
+      .from(schema.grammarNotes)
+      .where(
+        or(
+          eq(schema.grammarNotes.userId, userId),
+          isNull(schema.grammarNotes.userId),
+        ),
+      ),
+    db
+      .select()
+      .from(schema.fsrsCards)
+      .where(eq(schema.fsrsCards.userId, userId)),
+  ]);
+
+  if (profileRows[0]) {
+    profileCefrBySkill = profileRows[0].cefrBySkill;
+    targetIeltsBand = profileRows[0].targetIeltsBand;
+    ieltsTrack = profileRows[0].ieltsTrack;
+  }
+
+  allVocab = vocabRows.map(rowToVocabDto);
+  allGrammar = grammarRows.map(rowToGrammarDto);
+  allCards = cardRows.map(rowToFsrsCardDto);
+
+  try {
+    const [unitsRows, progressRows] = await Promise.all([
+      db.select({ id: schema.curriculumUnits.id }).from(schema.curriculumUnits),
       db
-        .select()
-        .from(schema.userProfile)
-        .where(eq(schema.userProfile.userId, userId))
-        .limit(1),
-      db
-        .select()
+        .select({ status: schema.curriculumProgress.status })
+        .from(schema.curriculumProgress)
+        .where(eq(schema.curriculumProgress.userId, userId)),
+    ]);
+    if (unitsRows.length > 0) {
+      curriculumTotalCount = unitsRows.length;
+    }
+    curriculumCompletedCount = progressRows.filter(
+      (p) => p.status === "completed",
+    ).length;
+  } catch {
+    // Curriculum tables optional
+  }
+
+  if (queryEmbedding) {
+    try {
+      const vocabSimilarity = sql<number>`1 - (${cosineDistance(schema.vocabItems.embedding, queryEmbedding)})`;
+      const vectorVocabRows = await db
+        .select({
+          item: schema.vocabItems,
+          similarity: vocabSimilarity,
+        })
         .from(schema.vocabItems)
-        .where(eq(schema.vocabItems.userId, userId))
-        .orderBy(desc(schema.vocabItems.lookupStruggleCount)),
-      db
-        .select()
+        .where(
+          and(
+            eq(schema.vocabItems.userId, userId),
+            isNotNull(schema.vocabItems.embedding),
+          ),
+        )
+        .orderBy((t) => desc(t.similarity))
+        .limit(5);
+
+      for (const row of vectorVocabRows) {
+        pgvectorVocabMatches.push({
+          ...rowToVocabDto(row.item),
+          similarityScore: Number(row.similarity) || 0,
+        });
+      }
+
+      const grammarSimilarity = sql<number>`1 - (${cosineDistance(schema.grammarNotes.embedding, queryEmbedding)})`;
+      const vectorGrammarRows = await db
+        .select({
+          note: schema.grammarNotes,
+          similarity: grammarSimilarity,
+        })
         .from(schema.grammarNotes)
         .where(
-          or(
-            eq(schema.grammarNotes.userId, userId),
-            isNull(schema.grammarNotes.userId),
+          and(
+            or(
+              eq(schema.grammarNotes.userId, userId),
+              isNull(schema.grammarNotes.userId),
+            ),
+            isNotNull(schema.grammarNotes.embedding),
           ),
-        ),
-      db
-        .select()
-        .from(schema.fsrsCards)
-        .where(eq(schema.fsrsCards.userId, userId)),
-    ]);
+        )
+        .orderBy((t) => desc(t.similarity))
+        .limit(3);
 
-    if (profileRows[0]) {
-      profileCefrBySkill = profileRows[0].cefrBySkill;
-      targetIeltsBand = profileRows[0].targetIeltsBand;
-      ieltsTrack = profileRows[0].ieltsTrack;
-    }
-
-    allVocab = vocabRows.map(rowToVocabDto);
-    allGrammar = grammarRows.map(rowToGrammarDto);
-    allCards = cardRows.map(rowToFsrsCardDto);
-
-    try {
-      const [unitsRows, progressRows] = await Promise.all([
-        db.select({ id: schema.curriculumUnits.id }).from(schema.curriculumUnits),
-        db
-          .select({ status: schema.curriculumProgress.status })
-          .from(schema.curriculumProgress)
-          .where(eq(schema.curriculumProgress.userId, userId)),
-      ]);
-      if (unitsRows.length > 0) {
-        curriculumTotalCount = unitsRows.length;
+      for (const row of vectorGrammarRows) {
+        pgvectorGrammarMatches.push({
+          ...rowToGrammarDto(row.note),
+          similarityScore: Number(row.similarity) || 0,
+        });
       }
-      curriculumCompletedCount = progressRows.filter(
-        (p) => p.status === "completed",
-      ).length;
     } catch {
-      // Curriculum tables optional
-    }
-
-    if (queryEmbedding) {
-      try {
-        const vocabSimilarity = sql<number>`1 - (${cosineDistance(schema.vocabItems.embedding, queryEmbedding)})`;
-        const vectorVocabRows = await db
-          .select({
-            item: schema.vocabItems,
-            similarity: vocabSimilarity,
-          })
-          .from(schema.vocabItems)
-          .where(
-            and(
-              eq(schema.vocabItems.userId, userId),
-              isNotNull(schema.vocabItems.embedding),
-            ),
-          )
-          .orderBy((t) => desc(t.similarity))
-          .limit(5);
-
-        for (const row of vectorVocabRows) {
-          pgvectorVocabMatches.push({
-            ...rowToVocabDto(row.item),
-            similarityScore: Number(row.similarity) || 0,
-          });
-        }
-
-        const grammarSimilarity = sql<number>`1 - (${cosineDistance(schema.grammarNotes.embedding, queryEmbedding)})`;
-        const vectorGrammarRows = await db
-          .select({
-            note: schema.grammarNotes,
-            similarity: grammarSimilarity,
-          })
-          .from(schema.grammarNotes)
-          .where(
-            and(
-              or(
-                eq(schema.grammarNotes.userId, userId),
-                isNull(schema.grammarNotes.userId),
-              ),
-              isNotNull(schema.grammarNotes.embedding),
-            ),
-          )
-          .orderBy((t) => desc(t.similarity))
-          .limit(3);
-
-        for (const row of vectorGrammarRows) {
-          pgvectorGrammarMatches.push({
-            ...rowToGrammarDto(row.note),
-            similarityScore: Number(row.similarity) || 0,
-          });
-        }
-      } catch {
-        // Fall back to lexical + struggle ranking if embeddings are absent
-      }
+      // Fall back to lexical + struggle ranking if embeddings are absent
     }
   }
 
@@ -388,15 +375,6 @@ export async function getAssistantStateForUser(userId: string): Promise<{
 }> {
   const ragContext = await buildRagContextAndRetrieve(userId, "progress summary");
 
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserIeltsBucket(userId);
-    return {
-      threadId: bucket.assistantThreadId,
-      messages: [...bucket.assistantMessages],
-      snapshotSummary: ragContext.snapshot,
-    };
-  }
-
   const db = getDb();
   const [thread] = await db
     .select()
@@ -471,15 +449,6 @@ export async function clearAssistantThreadForUser(
 ): Promise<{ threadId: string; messages: AssistantMessageDto[] }> {
   const welcome = createSeededAssistantMessages();
 
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserIeltsBucket(userId);
-    bucket.assistantMessages = welcome;
-    return {
-      threadId: bucket.assistantThreadId,
-      messages: welcome,
-    };
-  }
-
   const db = getDb();
   const [thread] = await db
     .select()
@@ -543,16 +512,6 @@ export async function appendAssistantTurnForUser(
     suggestedVocab: params.suggestedVocab,
     createdAt: new Date(now.getTime() + 10).toISOString(),
   };
-
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserIeltsBucket(userId);
-    bucket.assistantMessages.push(userMessage, assistantMessage);
-    return {
-      threadId: bucket.assistantThreadId,
-      userMessage,
-      assistantMessage,
-    };
-  }
 
   const db = getDb();
   let targetThreadId = params.threadId;

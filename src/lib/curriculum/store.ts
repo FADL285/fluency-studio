@@ -5,7 +5,7 @@ import type {
   CurriculumUnitDto,
   LearningTrackId,
 } from "@/lib/curriculum/types";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
+import { getDb, schema } from "@/lib/db";
 import {
   ALL_SEED_UNITS,
   BUSINESS_WRITING_PROMPTS,
@@ -50,42 +50,6 @@ function getGlobalStore(): Map<string, Map<string, CurriculumProgressRecord>> {
     globalForCurriculum.__fluencyStudioCurriculumStore = new Map();
   }
   return globalForCurriculum.__fluencyStudioCurriculumStore;
-}
-
-function getUserDemoProgressMap(
-  userId: string,
-): Map<string, CurriculumProgressRecord> {
-  const store = getGlobalStore();
-  let userMap = store.get(userId);
-  if (!userMap) {
-    const nowIso = new Date().toISOString();
-    userMap = new Map<string, CurriculumProgressRecord>([
-      [
-        "gen-a1-1",
-        {
-          unitId: "gen-a1-1",
-          status: "completed",
-          percentComplete: 100,
-          quizScore: 100,
-          completedAt: nowIso,
-          updatedAt: nowIso,
-        },
-      ],
-      [
-        "gen-a1-2",
-        {
-          unitId: "gen-a1-2",
-          status: "in_progress",
-          percentComplete: 45,
-          quizScore: null,
-          completedAt: null,
-          updatedAt: nowIso,
-        },
-      ],
-    ]);
-    store.set(userId, userMap);
-  }
-  return userMap;
 }
 
 function normalizeStatus(raw: string): CurriculumStatus {
@@ -160,10 +124,6 @@ function buildSummaryByLevel(
 async function loadProgressMapForUser(
   userId: string,
 ): Promise<Map<string, CurriculumProgressRecord>> {
-  if (!isDatabaseConfigured()) {
-    return getUserDemoProgressMap(userId);
-  }
-
   const db = getDb();
   const rows = await db
     .select()
@@ -316,12 +276,6 @@ export async function updateCurriculumProgressForUser(params: {
     completedAt: completedAtIso,
     updatedAt: nowIso,
   };
-
-  if (!isDatabaseConfigured()) {
-    const userMap = getUserDemoProgressMap(params.userId);
-    userMap.set(seedUnit.id, nextRecord);
-    return attachProgress(seedUnit, nextRecord);
-  }
 
   const db = getDb();
 

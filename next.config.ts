@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Local Demo Mode runs PGlite (Postgres in WASM) in-process; load it from node_modules
+  // instead of bundling, and ship the SQL migrations it applies on start.
+  serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-pgvector"],
+  outputFileTracingIncludes: { "/**": ["./migrations/**/*"] },
   experimental: {
     // Reuse a visited page's server payload for 5 min (the session cookie cache's age), so
     // switching tabs does not wait on a serverless round trip or a cold database. Pages here

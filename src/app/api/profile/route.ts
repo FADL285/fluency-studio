@@ -9,8 +9,7 @@ import {
   getCurrentUser,
   resolveRequestUser,
 } from "@/lib/auth/session";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, isDemoMode, schema } from "@/lib/db";
 import { getProfileForUser } from "@/lib/profile/load";
 
 const profilePatchSchema = z.object({
@@ -41,24 +40,6 @@ export async function GET(request: Request) {
   const user = await resolveRequestUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-    return NextResponse.json(
-      {
-        canonicalOrigin: null,
-        profile: store.profile,
-        apiKeys: store.apiKeys.map((k) => ({
-          id: k.id,
-          name: k.name,
-          start: k.start,
-          enabled: k.enabled,
-          createdAt: k.createdAt,
-        })),
-      },
-      { status: 200 },
-    );
   }
 
   const db = getDb();
@@ -119,33 +100,6 @@ export async function PATCH(request: Request) {
   }
 
   const updates = parsed.data;
-
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-    store.profile = {
-      ...store.profile,
-      ...(updates.name ? { name: updates.name } : {}),
-      ...(updates.targetIeltsBand !== undefined
-        ? { targetIeltsBand: updates.targetIeltsBand }
-        : {}),
-      ...(updates.dailyGoalMinutes !== undefined
-        ? { dailyGoalMinutes: updates.dailyGoalMinutes }
-        : {}),
-      ...(updates.preferredAccent
-        ? { preferredAccent: updates.preferredAccent }
-        : {}),
-      ...(updates.ieltsTrack ? { ieltsTrack: updates.ieltsTrack } : {}),
-      ...(updates.cefrBySkill
-        ? {
-            cefrBySkill: {
-              ...store.profile.cefrBySkill,
-              ...updates.cefrBySkill,
-            },
-          }
-        : {}),
-    };
-    return NextResponse.json({ profile: store.profile }, { status: 200 });
-  }
 
   const db = getDb();
   // Creates the row on a first visit; the update below then changes only the fields this
@@ -209,9 +163,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const user = isDatabaseConfigured()
-    ? await getCurrentUser()
-    : await resolveRequestUser(request);
+  const user = isDemoMode()
+    ? await resolveRequestUser(request)
+    : await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -229,31 +183,6 @@ export async function POST(request: Request) {
       { error: "Invalid API key action.", issues: parsed.error.issues },
       { status: 400 },
     );
-  }
-
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-    if (parsed.data.action === "create_api_key") {
-      const token = `fs_demo_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
-      const record = {
-        id: crypto.randomUUID(),
-        name: parsed.data.name,
-        key: token,
-        start: token.slice(0, 12),
-        enabled: true,
-        createdAt: new Date().toISOString(),
-      };
-      store.apiKeys.unshift(record);
-      return NextResponse.json({ apiKey: record }, { status: 201 });
-    }
-
-    const revokeId = parsed.data.id;
-    const idx = store.apiKeys.findIndex((k) => k.id === revokeId);
-    if (idx < 0) {
-      return NextResponse.json({ error: "API key not found." }, { status: 404 });
-    }
-    store.apiKeys.splice(idx, 1);
-    return NextResponse.json({ revoked: true, id: revokeId }, { status: 200 });
   }
 
   const auth = getAuth();

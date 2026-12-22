@@ -12,8 +12,7 @@ import { mcpToolSchemas } from "@/lib/capture/schemas";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
 import { activeUser, DEMO_USER, extractApiKeyToken, verifyApiKeyHeader } from "@/lib/auth/session";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, isDemoMode, schema } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -208,39 +207,6 @@ function createFluencyMcpServer(userId: string): McpServer {
           };
         });
 
-      if (!isDatabaseConfigured()) {
-        const store = getDemoStore();
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify(
-                {
-                  weaknessFocusAr: store.stats.weaknessFocusAr,
-                  highestStruggleItems: struggleVocab,
-                  pronunciationWeaknesses: [
-                    {
-                      phonemeOrPattern: "/p/ vs /b/ aspiration",
-                      exampleWord: "deploy / pipeline",
-                      tipAr:
-                        "طلّع هواء خفيف مع حرف P عشان ما يتنطقش زي B، خصوصاً في كلمات الشغل زي deploy.",
-                    },
-                    {
-                      phonemeOrPattern: "/θ/ and /ð/ (th)",
-                      exampleWord: "Thursday / though",
-                      tipAr:
-                        "طرف لسانك يلمس سنّانك الفوقانية بالراحة بدل ما تقلبها S أو Z.",
-                    },
-                  ],
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      }
-
       const db = getDb();
       const [insights, pronunciationRows, correctionRows] = await Promise.all([
         db
@@ -308,7 +274,7 @@ function createFluencyMcpServer(userId: string): McpServer {
 }
 
 async function handleMcpRequest(request: Request): Promise<Response> {
-  const live = isDatabaseConfigured();
+  const live = !isDemoMode();
   const origin = live ? authOrigin() : new URL(request.url).origin;
   const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, {
     status: 401,

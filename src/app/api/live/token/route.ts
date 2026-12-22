@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { LIVE_GEMINI_MODEL } from "@/lib/ai/client";
-import { isDatabaseConfigured } from "@/lib/db";
+import { geminiApiKey } from "@/lib/ai/key";
 import { getPersonaById } from "@/lib/speaking/store";
 import type { AccentPreference } from "@/lib/types/domain";
 
@@ -37,8 +37,8 @@ export async function POST(request: Request) {
       ? parsed.data.accent
       : persona.defaultAccent;
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || !isDatabaseConfigured() || user.isDemoMode) {
+  const apiKey = geminiApiKey();
+  if (!apiKey || user.isDemoMode) {
     return NextResponse.json(
       {
         mode: "demo_ptt",

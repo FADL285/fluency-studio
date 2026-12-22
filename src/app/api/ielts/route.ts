@@ -1,8 +1,7 @@
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, schema } from "@/lib/db";
 import { getIeltsAttemptsForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
 import {
   IELTS_LISTENING_DRILLS,
@@ -26,25 +25,19 @@ export async function GET(request: Request) {
   let track: IeltsTrack = "general";
   let targetBand = 8.0;
 
-  if (!isDatabaseConfigured()) {
-    const demoStore = getDemoStore();
-    track = demoStore.profile.ieltsTrack;
-    targetBand = demoStore.profile.targetIeltsBand;
-  } else {
-    const db = getDb();
-    const [profileRow] = await db
-      .select({
-        ieltsTrack: schema.userProfile.ieltsTrack,
-        targetIeltsBand: schema.userProfile.targetIeltsBand,
-      })
-      .from(schema.userProfile)
-      .where(eq(schema.userProfile.userId, user.id))
-      .limit(1);
+  const db = getDb();
+  const [profileRow] = await db
+    .select({
+      ieltsTrack: schema.userProfile.ieltsTrack,
+      targetIeltsBand: schema.userProfile.targetIeltsBand,
+    })
+    .from(schema.userProfile)
+    .where(eq(schema.userProfile.userId, user.id))
+    .limit(1);
 
-    if (profileRow) {
-      track = profileRow.ieltsTrack;
-      targetBand = profileRow.targetIeltsBand;
-    }
+  if (profileRow) {
+    track = profileRow.ieltsTrack;
+    targetBand = profileRow.targetIeltsBand;
   }
 
   const [attempts, weaknessData] = await Promise.all([

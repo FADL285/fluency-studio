@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
+import { getDb, schema } from "@/lib/db";
 
 const DEFAULT_CACHE_MODEL =
   process.env.GEMINI_PRIMARY_MODEL?.trim() || "gemini-helium";
@@ -168,15 +168,12 @@ export function readMemoryAiCache(key: string): unknown | null {
 }
 
 /**
- * Creates an AI cache store backed by Neon Postgres (`ai_cache`) when configured,
- * or a process-wide in-memory Map in Local Demo Mode.
+ * Creates an AI cache store backed by Postgres (`ai_cache`). Writes also land in a
+ * process-wide Map, which answers reads when the database cannot.
  */
 export function createRuntimeAiCacheStore(defaultTask = "general"): AiCacheStore {
   return {
     async get(key: string) {
-      if (!isDatabaseConfigured()) {
-        return getMemoryAiCacheMap().get(key) ?? null;
-      }
       try {
         const db = getDb();
         const rows = await db
@@ -197,9 +194,6 @@ export function createRuntimeAiCacheStore(defaultTask = "general"): AiCacheStore
 
     async set(key: string, value: unknown, meta?: { task?: string; model?: string }) {
       getMemoryAiCacheMap().set(key, value);
-      if (!isDatabaseConfigured()) {
-        return;
-      }
       try {
         const db = getDb();
         const now = new Date();

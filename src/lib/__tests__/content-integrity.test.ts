@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ALL_SEED_UNITS } from "@/lib/db/seed-data";
-import { getDemoStore } from "@/lib/demo/store";
+import { createDemoStudyData } from "@/lib/demo/seed-data";
 import {
   EFSET_QUICK_QUESTIONS,
   IELTS_LISTENING_DRILLS,
@@ -85,7 +85,7 @@ describe("Base Content & Resource Integrity", () => {
     expect(seedText).not.toContain("بتنسي");
     expect(seedText).not.toContain("مفشوخ");
 
-    const demoStore = getDemoStore();
+    const demoStore = createDemoStudyData();
     const demoText = JSON.stringify(demoStore);
     expect(demoText).not.toContain("demo1");
     expect(demoText).not.toContain("أطبيعي");

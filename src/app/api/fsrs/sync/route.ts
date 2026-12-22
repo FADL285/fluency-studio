@@ -4,12 +4,10 @@ import { fsrsSyncRequestSchema } from "@/lib/capture/schemas";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   getDb,
-  isDatabaseConfigured,
   rowToFsrsCardDto,
   schema,
 } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
-import { ensureSiblingCardsInMemory, shouldEnsureSiblings } from "@/lib/fsrs/siblings";
+import { shouldEnsureSiblings } from "@/lib/fsrs/siblings";
 import { siblingInsertStatements } from "@/lib/fsrs/siblings-db";
 import { reviewFsrsCard } from "@/lib/fsrs/scheduler";
 import type { FsrsCardDto } from "@/lib/types/domain";
@@ -55,60 +53,6 @@ export async function POST(request: Request) {
 
   const resolveEntryId = (entry: (typeof orderedReviews)[number]) =>
     entry.id ?? `${entry.cardId}:${new Date(entry.reviewedAt).toISOString()}`;
-
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-
-    for (const entry of orderedReviews) {
-      const entryId = resolveEntryId(entry);
-      const idempotencyKey = `${entry.cardId}:${new Date(entry.reviewedAt).toISOString()}`;
-      if (store.syncedReviewKeys.has(idempotencyKey)) {
-        skippedCount += 1;
-        duplicateIds.push(entryId);
-        continue;
-      }
-
-      const cardIdx = store.cards.findIndex((c) => c.id === entry.cardId);
-      if (cardIdx < 0) {
-        skippedCount += 1;
-        unresolvedIds.push(entryId);
-        continue;
-      }
-
-      const reviewDate = new Date(entry.reviewedAt);
-      const { nextCard, revlog } = await reviewFsrsCard(
-        store.cards[cardIdx],
-        entry.rating,
-        reviewDate,
-      );
-      store.cards[cardIdx] = nextCard;
-      ensureSiblingCardsInMemory(store.cards, store.vocab, nextCard, reviewDate);
-      store.syncedReviewKeys.add(idempotencyKey);
-      store.reviewLogs.push({
-        id: entry.id ?? crypto.randomUUID(),
-        cardId: nextCard.id,
-        userId: user.id,
-        ...revlog,
-        durationMs: entry.durationMs,
-      });
-
-      updatedCardMap.set(nextCard.id, nextCard);
-      appliedIds.push(entryId);
-      syncedCount += 1;
-    }
-
-    return NextResponse.json(
-      {
-        syncedCount,
-        skippedCount,
-        appliedIds,
-        duplicateIds,
-        unresolvedIds,
-        updatedCards: Array.from(updatedCardMap.values()),
-      },
-      { status: 200 },
-    );
-  }
 
   const db = getDb();
   const now = new Date();

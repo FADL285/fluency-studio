@@ -1,8 +1,7 @@
 import "server-only";
 import { desc, eq } from "drizzle-orm";
 import { buildAiCacheKey, createRuntimeAiCacheStore } from "@/lib/ai/cache";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, schema } from "@/lib/db";
 import {
   calculateIeltsOverallBand,
   isBenchmarkDue,
@@ -29,138 +28,6 @@ interface IeltsAttemptMetaCache {
     improved: string;
     reasonAr: string;
   }>;
-}
-
-interface UserIeltsBucket {
-  benchmarks: BenchmarkTestDto[];
-  attempts: IeltsAttemptDto[];
-  assistantThreadId: string;
-  assistantMessages: AssistantMessageDto[];
-}
-
-interface IeltsDemoStoreState {
-  users: Record<string, UserIeltsBucket>;
-}
-
-const globalForIeltsStore = globalThis as typeof globalThis & {
-  __fluencyStudioIeltsStore?: IeltsDemoStoreState;
-};
-
-function createSeededBenchmarks(): BenchmarkTestDto[] {
-  const now = Date.now();
-  const daysAgo = (days: number) =>
-    new Date(now - days * 86_400_000).toISOString();
-
-  return [
-    {
-      id: "seed-bench-placement",
-      source: "placement",
-      title: "Initial Adaptive Placement",
-      testDate: daysAgo(92),
-      overallScore100: 48,
-      cefrLevel: "B1",
-      ieltsEquiv: 5.0,
-      skillScores: { reading: 52, listening: 50, writing: 44, speaking: 46 },
-      certificateUrl: null,
-      notes: "Initial diagnostic placement baseline.",
-    },
-    {
-      id: "seed-bench-efset-quick",
-      source: "built_in_efset_quick",
-      title: "EF SET Quick Check (15m)",
-      testDate: daysAgo(63),
-      overallScore100: 55,
-      cefrLevel: "B2",
-      ieltsEquiv: 6.0,
-      skillScores: { reading: 58, listening: 56, writing: 52, speaking: 54 },
-      certificateUrl: null,
-      notes: "Month 2 progress check — solid B2 jump after FSRS & Voice Lab.",
-    },
-    {
-      id: "seed-bench-external-efset",
-      source: "external_efset",
-      title: "External EF SET Certificate",
-      testDate: daysAgo(34),
-      overallScore100: 62,
-      cefrLevel: "C1",
-      ieltsEquiv: 7.0,
-      skillScores: { reading: 68, listening: 66, writing: 56, speaking: 58 },
-      certificateUrl: "https://cert.efset.org/demo-ahmed-c1",
-      notes: "Imported EF SET certificate — 34 days ago (monthly check due!).",
-    },
-  ];
-}
-
-function createSeededIeltsAttempts(): IeltsAttemptDto[] {
-  const now = Date.now();
-  const hoursAgo = (h: number) => new Date(now - h * 3_600_000).toISOString();
-
-  return [
-    {
-      id: "seed-ielts-reading-1",
-      track: "general",
-      section: "reading",
-      prompt: "The Rise of Asynchronous Engineering Culture",
-      userResponse: "4/4 questions answered accurately",
-      bandScore: 7.5,
-      criteriaScores: { accuracy: 88, tfng: 100, summary: 75 },
-      feedbackAr:
-        "قراءة سريعة وممتازة! استوعبت التفاصيل الدقيقة في True/False/Not Given بوضوح.",
-      createdAt: hoursAgo(96),
-    },
-    {
-      id: "seed-ielts-listening-1",
-      track: "general",
-      section: "listening",
-      prompt: "Section 1/2 — Coworking & Study Hub Orientation",
-      userResponse: "3/3 listening items",
-      bandScore: 7.0,
-      criteriaScores: { accuracy: 85, distractors: 80 },
-      feedbackAr:
-        "أداء قوي جداً! قدرت تلقط المشتتات لما المتحدث غير السعر والوقت في نفس الجملة.",
-      createdAt: hoursAgo(72),
-    },
-    {
-      id: "seed-ielts-writing-t2",
-      track: "general",
-      section: "writing_t2",
-      prompt: "Remote Work & Urban Balance (Task 2 Essay)",
-      userResponse:
-        "I am agree that remote work has many benefits for workers. Yesterday we discuss about how traffic wastes time, and in my opinion I think companies should allow remote days.",
-      bandScore: 6.0,
-      criteriaScores: {
-        taskResponse: 6.5,
-        coherenceCohesion: 6.5,
-        lexicalResource: 6.0,
-        grammaticalRangeAccuracy: 5.5,
-      },
-      feedbackAr:
-        "أفكارك منطقية وواضحة، بس فيه كام غلطة متكررة زي I am agree و discuss about نزلت تقييم الـ Grammar لـ 5.5. ظبط دول وهتطلع لـ 7.0+ فوراً.",
-      modelAnswer:
-        "While remote work introduces minor coordination challenges, I am convinced that its benefits for deep focus and urban sustainability far outweigh any drawbacks...",
-      createdAt: hoursAgo(48),
-    },
-    {
-      id: "seed-ielts-speaking-1",
-      track: "general",
-      section: "speaking",
-      prompt: "Part 1 — Work, Tech & Daily Routine",
-      userResponse:
-        "I work as a software engineer and I very like solving backend issues with my team, even when deadlines are tight.",
-      bandScore: 6.5,
-      criteriaScores: {
-        fluencyCoherence: 7.0,
-        lexicalResource: 6.5,
-        grammaticalRangeAccuracy: 6.0,
-        pronunciation: 6.5,
-      },
-      feedbackAr:
-        "طلاقتك حلوة جداً وواثق! خد بالك بس من I very like (الأصح I really enjoy) ووسّع إجابتك بمثال سريع.",
-      modelAnswer:
-        "I work as a software engineer, and what I genuinely enjoy most is diagnosing tricky performance bottlenecks with my team before shipping clean solutions.",
-      createdAt: hoursAgo(24),
-    },
-  ];
 }
 
 /** Seed thread for Local Demo Mode. Also used by assistant.ts. */
@@ -192,27 +59,6 @@ export function createSeededAssistantMessages(): AssistantMessageDto[] {
       createdAt: now,
     },
   ];
-}
-
-function getIeltsStoreState(): IeltsDemoStoreState {
-  if (!globalForIeltsStore.__fluencyStudioIeltsStore) {
-    globalForIeltsStore.__fluencyStudioIeltsStore = { users: {} };
-  }
-  return globalForIeltsStore.__fluencyStudioIeltsStore;
-}
-
-/** Demo-mode bucket for one user. Also used by assistant.ts. */
-export function getUserIeltsBucket(userId: string): UserIeltsBucket {
-  const store = getIeltsStoreState();
-  if (!store.users[userId]) {
-    store.users[userId] = {
-      benchmarks: createSeededBenchmarks(),
-      attempts: createSeededIeltsAttempts(),
-      assistantThreadId: `demo-thread-${userId}`,
-      assistantMessages: createSeededAssistantMessages(),
-    };
-  }
-  return store.users[userId];
 }
 
 // ============================================================================
@@ -291,27 +137,19 @@ export async function getBenchmarksForUser(userId: string): Promise<{
   benchmarks: BenchmarkTestDto[];
   dueInfo: BenchmarkDueStatus;
 }> {
-  let benchmarks: BenchmarkTestDto[];
 
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserIeltsBucket(userId);
-    benchmarks = [...bucket.benchmarks].sort(
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(schema.benchmarkTests)
+    .where(eq(schema.benchmarkTests.userId, userId))
+    .orderBy(desc(schema.benchmarkTests.completedAt));
+
+  const benchmarks: BenchmarkTestDto[] = rows
+    .map(mapBenchmarkRowToDto)
+    .sort(
       (a, b) => new Date(a.testDate).getTime() - new Date(b.testDate).getTime(),
     );
-  } else {
-    const db = getDb();
-    const rows = await db
-      .select()
-      .from(schema.benchmarkTests)
-      .where(eq(schema.benchmarkTests.userId, userId))
-      .orderBy(desc(schema.benchmarkTests.completedAt));
-
-    benchmarks = rows
-      .map(mapBenchmarkRowToDto)
-      .sort(
-        (a, b) => new Date(a.testDate).getTime() - new Date(b.testDate).getTime(),
-      );
-  }
 
   const latest = benchmarks[benchmarks.length - 1] ?? null;
   const dueInfo = isBenchmarkDue(latest ? latest.testDate : null);
@@ -360,14 +198,36 @@ export async function saveBenchmarkForUser(
     notes: input.notes ?? null,
   };
 
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserIeltsBucket(userId);
-    bucket.benchmarks.push(benchmark);
+  const db = getDb();
+  await db.insert(schema.benchmarkTests).values({
+    id: benchmark.id,
+    userId,
+    skill: input.source,
+    cefrResult: benchmark.cefrLevel,
+    score: score100,
+    totalQuestions: input.totalQuestions ?? 10,
+    weakAreas: input.weakAreas ?? [],
+    answers: {
+      source: benchmark.source,
+      title: benchmark.title,
+      ieltsEquiv: benchmark.ieltsEquiv,
+      skillScores: benchmark.skillScores,
+      certificateUrl: benchmark.certificateUrl,
+      notes: benchmark.notes,
+      submittedAnswers: input.submittedAnswers ?? {},
+    },
+    completedAt: validDate,
+    createdAt: now,
+  });
 
-    // Sync profile skill estimates when placement or full exam completes
-    const demoStore = getDemoStore();
-    if (input.source === "placement" || input.source === "built_in_efset_full") {
-      const nextSkills = { ...demoStore.profile.cefrBySkill };
+  if (input.source === "placement" || input.source === "built_in_efset_full") {
+    const [profile] = await db
+      .select()
+      .from(schema.userProfile)
+      .where(eq(schema.userProfile.userId, userId))
+      .limit(1);
+    if (profile) {
+      const nextSkills = { ...profile.cefrBySkill };
       for (const skill of ["reading", "listening", "writing", "speaking"] as const) {
         if (typeof input.skillScores[skill] === "number") {
           nextSkills[skill] = toStandardCefr(
@@ -375,54 +235,10 @@ export async function saveBenchmarkForUser(
           );
         }
       }
-      demoStore.profile.cefrBySkill = nextSkills;
-    }
-    demoStore.stats.estimatedIeltsBand = roundIeltsBand(
-      (demoStore.stats.estimatedIeltsBand + benchmark.ieltsEquiv) / 2,
-    );
-  } else {
-    const db = getDb();
-    await db.insert(schema.benchmarkTests).values({
-      id: benchmark.id,
-      userId,
-      skill: input.source,
-      cefrResult: benchmark.cefrLevel,
-      score: score100,
-      totalQuestions: input.totalQuestions ?? 10,
-      weakAreas: input.weakAreas ?? [],
-      answers: {
-        source: benchmark.source,
-        title: benchmark.title,
-        ieltsEquiv: benchmark.ieltsEquiv,
-        skillScores: benchmark.skillScores,
-        certificateUrl: benchmark.certificateUrl,
-        notes: benchmark.notes,
-        submittedAnswers: input.submittedAnswers ?? {},
-      },
-      completedAt: validDate,
-      createdAt: now,
-    });
-
-    if (input.source === "placement" || input.source === "built_in_efset_full") {
-      const [profile] = await db
-        .select()
-        .from(schema.userProfile)
-        .where(eq(schema.userProfile.userId, userId))
-        .limit(1);
-      if (profile) {
-        const nextSkills = { ...profile.cefrBySkill };
-        for (const skill of ["reading", "listening", "writing", "speaking"] as const) {
-          if (typeof input.skillScores[skill] === "number") {
-            nextSkills[skill] = toStandardCefr(
-              mapEfSetScore(input.skillScores[skill]).cefrLevel,
-            );
-          }
-        }
-        await db
-          .update(schema.userProfile)
-          .set({ cefrBySkill: nextSkills, updatedAt: now })
-          .where(eq(schema.userProfile.userId, userId));
-      }
+      await db
+        .update(schema.userProfile)
+        .set({ cefrBySkill: nextSkills, updatedAt: now })
+        .where(eq(schema.userProfile.userId, userId));
     }
   }
 
@@ -437,13 +253,6 @@ export async function saveBenchmarkForUser(
 export async function getIeltsAttemptsForUser(
   userId: string,
 ): Promise<IeltsAttemptDto[]> {
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserIeltsBucket(userId);
-    return [...bucket.attempts].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
-  }
-
   const db = getDb();
   const rows = await db
     .select()
@@ -507,12 +316,6 @@ export async function saveIeltsAttemptForUser(
     modelAnswer: input.modelAnswer,
     createdAt: now.toISOString(),
   };
-
-  if (!isDatabaseConfigured()) {
-    const bucket = getUserIeltsBucket(userId);
-    bucket.attempts.unshift(attempt);
-    return attempt;
-  }
 
   const db = getDb();
   await db.insert(schema.ieltsAttempts).values({
@@ -631,51 +434,35 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
   let lapsedCardCount = 0;
   let struggleVocabTerms: string[] = [];
 
-  if (!isDatabaseConfigured()) {
-    const demoStore = getDemoStore();
-    targetBand = demoStore.profile.targetIeltsBand;
-    const struggled = demoStore.vocab.filter((v) => v.lookupStruggleCount > 0);
-    struggleVocabCount = struggled.reduce(
-      (sum, v) => sum + v.lookupStruggleCount,
-      0,
-    );
-    struggleVocabTerms = struggled.map(
-      (v) => `${v.term} (looked up ${v.lookupStruggleCount}x)`,
-    );
-    lapsedCardCount = demoStore.cards.filter(
-      (c) => c.lapses > 0 || new Date(c.due).getTime() <= Date.now(),
-    ).length;
-  } else {
-    const db = getDb();
-    const [profileRows, vocabRows, cardRows] = await Promise.all([
-      db
-        .select()
-        .from(schema.userProfile)
-        .where(eq(schema.userProfile.userId, userId))
-        .limit(1),
-      db
-        .select()
-        .from(schema.vocabItems)
-        .where(eq(schema.vocabItems.userId, userId)),
-      db
-        .select()
-        .from(schema.fsrsCards)
-        .where(eq(schema.fsrsCards.userId, userId)),
-    ]);
+  const db = getDb();
+  const [profileRows, vocabRows, cardRows] = await Promise.all([
+    db
+      .select()
+      .from(schema.userProfile)
+      .where(eq(schema.userProfile.userId, userId))
+      .limit(1),
+    db
+      .select()
+      .from(schema.vocabItems)
+      .where(eq(schema.vocabItems.userId, userId)),
+    db
+      .select()
+      .from(schema.fsrsCards)
+      .where(eq(schema.fsrsCards.userId, userId)),
+  ]);
 
-    targetBand = profileRows[0]?.targetIeltsBand ?? 8.0;
-    const struggled = vocabRows.filter((v) => v.lookupStruggleCount > 0);
-    struggleVocabCount = struggled.reduce(
-      (sum, v) => sum + v.lookupStruggleCount,
-      0,
-    );
-    struggleVocabTerms = struggled.map(
-      (v) => `${v.term} (looked up ${v.lookupStruggleCount}x)`,
-    );
-    lapsedCardCount = cardRows.filter(
-      (c) => c.lapses > 0 || c.due.getTime() <= Date.now(),
-    ).length;
-  }
+  targetBand = profileRows[0]?.targetIeltsBand ?? 8.0;
+  const struggled = vocabRows.filter((v) => v.lookupStruggleCount > 0);
+  struggleVocabCount = struggled.reduce(
+    (sum, v) => sum + v.lookupStruggleCount,
+    0,
+  );
+  struggleVocabTerms = struggled.map(
+    (v) => `${v.term} (looked up ${v.lookupStruggleCount}x)`,
+  );
+  lapsedCardCount = cardRows.filter(
+    (c) => c.lapses > 0 || c.due.getTime() <= Date.now(),
+  ).length;
 
   const bandEstimator = computeBandEstimator({
     attempts,
@@ -710,33 +497,31 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
     struggleVocabTerms,
   });
 
-  if (isDatabaseConfigured()) {
-    try {
-      const db = getDb();
-      const now = new Date();
-      await db
-        .delete(schema.weaknessInsights)
-        .where(eq(schema.weaknessInsights.userId, userId));
-      if (insights.length > 0) {
-        await db.insert(schema.weaknessInsights).values(
-          insights.map((ins) => ({
-            id: `${userId}-${ins.id}`,
-            userId,
-            category: ins.category,
-            title: ins.title,
-            summaryAr: ins.summaryAr,
-            frequencyCount: Math.max(1, ins.exampleMistakes.length),
-            priorityScore: ins.priorityScore,
-            exampleMistakes: ins.exampleMistakes,
-            recommendedAction: ins.recommendedAction,
-            createdAt: now,
-            updatedAt: now,
-          })),
-        );
-      }
-    } catch {
-      // Keep insights non-blocking if DB write is unavailable
+  try {
+    const db = getDb();
+    const now = new Date();
+    await db
+      .delete(schema.weaknessInsights)
+      .where(eq(schema.weaknessInsights.userId, userId));
+    if (insights.length > 0) {
+      await db.insert(schema.weaknessInsights).values(
+        insights.map((ins) => ({
+          id: `${userId}-${ins.id}`,
+          userId,
+          category: ins.category,
+          title: ins.title,
+          summaryAr: ins.summaryAr,
+          frequencyCount: Math.max(1, ins.exampleMistakes.length),
+          priorityScore: ins.priorityScore,
+          exampleMistakes: ins.exampleMistakes,
+          recommendedAction: ins.recommendedAction,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      );
     }
+  } catch {
+    // Keep insights non-blocking if DB write is unavailable
   }
 
   const topFocusAr =

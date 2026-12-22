@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { isDatabaseConfigured } from "@/lib/db";
+import { isDemoMode } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth/session";
 import * as React from "react";
 import { AppShell } from "@/app/(app)/_components/app-shell";
@@ -14,7 +14,7 @@ export default async function AppGroupLayout({
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   return (
-    <AppShell initialDemoMode={!isDatabaseConfigured()} userId={user.id}>
+    <AppShell initialDemoMode={isDemoMode()} userId={user.id}>
       {children}
     </AppShell>
   );

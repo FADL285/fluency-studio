@@ -1,5 +1,5 @@
 import { config } from "dotenv";
-import { getDb, isDatabaseConfigured } from "@/lib/db";
+import { getDb, isDemoMode } from "@/lib/db";
 import { findSchemaDrift, hasDrift, markBaselineApplied, migrationState, readBaseline } from "@/lib/db/migrations";
 
 config({ path: ".env.local", quiet: true });
@@ -12,7 +12,7 @@ config({ quiet: true });
  * already records migrations. Pass --dry-run to only check.
  */
 async function main() {
-  if (!isDatabaseConfigured()) {
+  if (isDemoMode()) {
     console.error("DATABASE_URL is not configured. Set it in .env.local or your environment.");
     process.exitCode = 1;
     return;

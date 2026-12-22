@@ -7,12 +7,10 @@ import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   getDb,
-  isDatabaseConfigured,
   rowToFsrsCardDto,
   rowToVocabDto,
   schema,
 } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
 import {
   mergeOrCreateVocabItem,
   type IncomingVocabPayload,
@@ -121,20 +119,13 @@ export async function GET(request: Request) {
     tag: searchParams.get("tag") ?? "",
   };
 
-  let allItems: VocabItemDto[];
-  if (!isDatabaseConfigured()) {
-    allItems = [...getDemoStore().vocab].sort(
-      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-    );
-  } else {
-    const db = getDb();
-    const rows = await db
-      .select()
-      .from(schema.vocabItems)
-      .where(eq(schema.vocabItems.userId, user.id))
-      .orderBy(desc(schema.vocabItems.updatedAt));
-    allItems = rows.map(rowToVocabDto);
-  }
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(schema.vocabItems)
+    .where(eq(schema.vocabItems.userId, user.id))
+    .orderBy(desc(schema.vocabItems.updatedAt));
+  const allItems: VocabItemDto[] = rows.map(rowToVocabDto);
 
   const items = filterVocabItems(allItems, filters);
   return NextResponse.json(
@@ -228,62 +219,6 @@ export async function POST(request: Request) {
   }
 
   const now = new Date();
-
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-    const merged = await mergeOrCreateVocabItem({
-      existingItems: store.vocab,
-      incoming,
-      userId: user.id,
-      now,
-    });
-
-    let card: FsrsCardDto;
-
-    if (merged.status === "created") {
-      store.vocab.unshift(merged.item);
-      card = await createInitialFsrsCard({
-        id: crypto.randomUUID(),
-        userId: user.id,
-        itemType: "vocab",
-        itemId: merged.item.id,
-        now,
-      });
-      store.cards.unshift(card);
-    } else {
-      const idx = store.vocab.findIndex((item) => item.id === merged.item.id);
-      if (idx >= 0) {
-        store.vocab[idx] = merged.item;
-      }
-
-      const cardIdx = store.cards.findIndex(
-        (c) => c.itemType === "vocab" && c.itemId === merged.item.id,
-      );
-      if (cardIdx >= 0) {
-        card = await applyStruggleBoost(store.cards[cardIdx], now);
-        store.cards[cardIdx] = card;
-      } else {
-        card = await createInitialFsrsCard({
-          id: crypto.randomUUID(),
-          userId: user.id,
-          itemType: "vocab",
-          itemId: merged.item.id,
-          now,
-        });
-        store.cards.unshift(card);
-      }
-    }
-
-    const response: CaptureResponse = {
-      status: merged.status,
-      item: merged.item,
-      card,
-      toastMessage: merged.toastMessage,
-    };
-    return NextResponse.json(response, {
-      status: merged.status === "created" ? 201 : 200,
-    });
-  }
 
   // Live Neon Postgres mode
   const db = getDb();

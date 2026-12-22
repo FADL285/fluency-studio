@@ -36,15 +36,8 @@ import type {
   PodcastFeedSource,
   YouTubeChannelSource,
 } from "@/lib/media/types";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
+import { getDb, schema } from "@/lib/db";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
-
-interface MediaDemoStoreState {
-  items: MediaItemDto[];
-  podcastFeeds: PodcastFeedSource[];
-  youtubeChannels: YouTubeChannelSource[];
-  subscribedFeedIds: string[];
-}
 
 interface StoredMediaMetadata {
   audioUrl?: string | null;
@@ -52,10 +45,6 @@ interface StoredMediaMetadata {
   creatorName?: string;
   comprehensionCheck?: MediaQuizQuestionDto[];
 }
-
-const globalForMediaStore = globalThis as typeof globalThis & {
-  __fluencyStudioMediaStore?: MediaDemoStoreState;
-};
 
 function cloneSeededMediaItems(): MediaItemDto[] {
   return SEEDED_MEDIA_ITEMS.map((item) => ({
@@ -70,21 +59,6 @@ function cloneSeededMediaItems(): MediaItemDto[] {
       options: [...q.options],
     })),
   }));
-}
-
-/**
- * Returns the persistent globalThis Media Demo Store so imports & subscriptions persist across requests.
- */
-function getMediaDemoStore(): MediaDemoStoreState {
-  if (!globalForMediaStore.__fluencyStudioMediaStore) {
-    globalForMediaStore.__fluencyStudioMediaStore = {
-      items: cloneSeededMediaItems(),
-      podcastFeeds: [...CURATED_PODCAST_FEEDS],
-      youtubeChannels: [...CURATED_YOUTUBE_CHANNELS],
-      subscribedFeedIds: ["feed-bbc-6-minute", "feed-syntax-fm"],
-    };
-  }
-  return globalForMediaStore.__fluencyStudioMediaStore;
 }
 
 function rowToSegmentDto(
@@ -221,17 +195,6 @@ export async function listMediaLibrary(params: {
   youtubeChannels: YouTubeChannelSource[];
   subscribedFeedIds: string[];
 }> {
-  const demo = getMediaDemoStore();
-
-  if (!isDatabaseConfigured()) {
-    return {
-      items: filterMediaItems(demo.items, params),
-      podcastFeeds: demo.podcastFeeds,
-      youtubeChannels: demo.youtubeChannels,
-      subscribedFeedIds: demo.subscribedFeedIds,
-    };
-  }
-
   const db = getDb();
   const rows = await db
     .select()
@@ -249,7 +212,7 @@ export async function listMediaLibrary(params: {
       items: filterMediaItems(cloneSeededMediaItems(), params),
       podcastFeeds: CURATED_PODCAST_FEEDS,
       youtubeChannels: CURATED_YOUTUBE_CHANNELS,
-      subscribedFeedIds: demo.subscribedFeedIds,
+      subscribedFeedIds: [],
     };
   }
 
@@ -303,7 +266,7 @@ export async function listMediaLibrary(params: {
     items: filterMediaItems(merged, params),
     podcastFeeds: CURATED_PODCAST_FEEDS,
     youtubeChannels: CURATED_YOUTUBE_CHANNELS,
-    subscribedFeedIds: demo.subscribedFeedIds,
+    subscribedFeedIds: [],
   };
 }
 
@@ -314,11 +277,6 @@ export async function getMediaItemById(params: {
   userId: string;
   id: string;
 }): Promise<MediaItemDto | null> {
-  if (!isDatabaseConfigured()) {
-    const demo = getMediaDemoStore();
-    return demo.items.find((item) => item.id === params.id) ?? null;
-  }
-
   const db = getDb();
   const [row] = await db
     .select()
@@ -375,12 +333,6 @@ async function saveMediaItem(params: {
     ...params.item,
     segments: normalizedSegments,
   };
-
-  if (!isDatabaseConfigured()) {
-    const demo = getMediaDemoStore();
-    demo.items.unshift(normalizedItem);
-    return normalizedItem;
-  }
 
   const db = getDb();
   const now = new Date();
@@ -817,13 +769,6 @@ export async function ingestAndSaveMedia(
           (f) => f.rssUrl.toLowerCase() === input.url?.trim().toLowerCase(),
         )
       : undefined;
-
-  if (matchedFeed && !isDatabaseConfigured()) {
-    const demo = getMediaDemoStore();
-    if (!demo.subscribedFeedIds.includes(matchedFeed.id)) {
-      demo.subscribedFeedIds.push(matchedFeed.id);
-    }
-  }
 
   if (sourceType === "youtube") {
     const parsedYt = input.url ? parseYouTubeUrl(input.url) : null;

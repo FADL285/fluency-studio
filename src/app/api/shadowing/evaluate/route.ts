@@ -16,8 +16,7 @@ import {
 import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, schema } from "@/lib/db";
 import type { ShadowingEvaluationResult } from "@/lib/media/types";
 
 export const runtime = "nodejs";
@@ -61,22 +60,6 @@ const geminiEvaluationResponseSchema = z.object({
     .optional()
     .nullable(),
 });
-
-interface DemoWeaknessRecord {
-  id: string;
-  userId: string;
-  phonemeOrPattern: string;
-  exampleWord: string;
-  tipAr: string;
-  errorCount: number;
-  lastPracticedAt: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-type ExtendedDemoStore = ReturnType<typeof getDemoStore> & {
-  pronunciationWeaknesses?: DemoWeaknessRecord[];
-};
 
 const FUNCTION_WORDS = new Set([
   "i",
@@ -1013,42 +996,6 @@ async function persistDetectedWeakness(
   weakSound: NonNullable<ShadowingEvaluationResult["detectedWeakSound"]>,
 ): Promise<void> {
   const now = new Date();
-  const nowIso = now.toISOString();
-
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore() as ExtendedDemoStore;
-    if (!Array.isArray(store.pronunciationWeaknesses)) {
-      store.pronunciationWeaknesses = [];
-    }
-
-    const existing = store.pronunciationWeaknesses.find(
-      (entry) =>
-        entry.userId === userId &&
-        entry.phonemeOrPattern.toLowerCase() ===
-          weakSound.phonemeOrPattern.toLowerCase(),
-    );
-
-    if (existing) {
-      existing.errorCount += 1;
-      existing.exampleWord = weakSound.exampleWord;
-      existing.tipAr = weakSound.tipAr;
-      existing.lastPracticedAt = nowIso;
-      existing.updatedAt = nowIso;
-    } else {
-      store.pronunciationWeaknesses.unshift({
-        id: crypto.randomUUID(),
-        userId,
-        phonemeOrPattern: weakSound.phonemeOrPattern,
-        exampleWord: weakSound.exampleWord,
-        tipAr: weakSound.tipAr,
-        errorCount: 1,
-        lastPracticedAt: nowIso,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      });
-    }
-    return;
-  }
 
   try {
     const db = getDb();

@@ -3,14 +3,12 @@ import { NextResponse } from "next/server";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   getDb,
-  isDatabaseConfigured,
   rowToFsrsCardDto,
   rowToGrammarDto,
   rowToVocabDto,
   schema,
 } from "@/lib/db";
 import { courseCardKey, getScopedCardKeys } from "@/lib/courses/store";
-import { getDemoStore } from "@/lib/demo/store";
 import {
   DEFAULT_REVIEW_SETTINGS,
   applyDailyNewLimit,
@@ -77,117 +75,102 @@ export async function GET(request: Request) {
   let vocabMap = new Map<string, VocabItemDto>();
   let grammarMap = new Map<string, GrammarNoteDto>();
 
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-    const sorted = store.cards.filter(inScope).sort(
-      (a, b) => new Date(a.due).getTime() - new Date(b.due).getTime(),
-    );
-    const dueOnly = limitDue(
-      sorted.filter((card) => new Date(card.due).getTime() <= nowMs),
-    );
-    totalDue = dueOnly.length;
-    totalCards = sorted.length;
-    targetCards = includeAll ? sorted : dueOnly;
-    vocabMap = new Map(store.vocab.map((item) => [item.id, item]));
-    grammarMap = new Map(store.grammar.map((note) => [note.id, note]));
-  } else {
-    const db = getDb();
-    const targetCondition = includeAll
-      ? eq(schema.fsrsCards.userId, user.id)
-      : and(eq(schema.fsrsCards.userId, user.id), lte(schema.fsrsCards.due, now));
+  const db = getDb();
+  const targetCondition = includeAll
+    ? eq(schema.fsrsCards.userId, user.id)
+    : and(eq(schema.fsrsCards.userId, user.id), lte(schema.fsrsCards.due, now));
 
-    if (scope) {
-      // Course scopes are small; load the user's cards and keep the ones in scope.
-      const scopedRows = await db
+  if (scope) {
+    // Course scopes are small; load the user's cards and keep the ones in scope.
+    const scopedRows = await db
+      .select()
+      .from(schema.fsrsCards)
+      .where(eq(schema.fsrsCards.userId, user.id))
+      .orderBy(asc(schema.fsrsCards.due));
+    const scoped = scopedRows.map(rowToFsrsCardDto).filter(inScope);
+    const dueScoped = limitDue(
+      scoped.filter((card) => new Date(card.due).getTime() <= nowMs),
+    );
+    targetCards = includeAll ? scoped : dueScoped;
+    totalCards = scoped.length;
+    totalDue = dueScoped.length;
+  } else {
+    const [targetCardRows, totalCountRows, dueCountRows] = await Promise.all([
+      db
         .select()
         .from(schema.fsrsCards)
-        .where(eq(schema.fsrsCards.userId, user.id))
-        .orderBy(asc(schema.fsrsCards.due));
-      const scoped = scopedRows.map(rowToFsrsCardDto).filter(inScope);
-      const dueScoped = limitDue(
-        scoped.filter((card) => new Date(card.due).getTime() <= nowMs),
-      );
-      targetCards = includeAll ? scoped : dueScoped;
-      totalCards = scoped.length;
-      totalDue = dueScoped.length;
-    } else {
-      const [targetCardRows, totalCountRows, dueCountRows] = await Promise.all([
-        db
-          .select()
-          .from(schema.fsrsCards)
-          .where(targetCondition)
-          .orderBy(asc(schema.fsrsCards.due)),
-        db
-          .select({ value: count() })
-          .from(schema.fsrsCards)
-          .where(eq(schema.fsrsCards.userId, user.id)),
-        includeAll
-          ? db
-              .select({ value: count() })
-              .from(schema.fsrsCards)
-              .where(
-                and(
-                  eq(schema.fsrsCards.userId, user.id),
-                  lte(schema.fsrsCards.due, now),
-                ),
-              )
-          : Promise.resolve(null),
-      ]);
-      targetCards = limitDue(targetCardRows.map(rowToFsrsCardDto));
-      totalCards = Number(totalCountRows[0]?.value ?? targetCards.length);
-      totalDue = includeAll
-        ? Number(dueCountRows?.[0]?.value ?? 0)
-        : targetCards.length;
-    }
-
-    const vocabIds = Array.from(
-      new Set(
-        targetCards
-          .filter((card) => isVocabCardType(card.itemType))
-          .map((card) => card.itemId),
-      ),
-    );
-    const grammarIds = Array.from(
-      new Set(
-        targetCards
-          .filter((card) => card.itemType === "grammar")
-          .map((card) => card.itemId),
-      ),
-    );
-
-    const [vocabRows, grammarRows] = await Promise.all([
-      vocabIds.length > 0
+        .where(targetCondition)
+        .orderBy(asc(schema.fsrsCards.due)),
+      db
+        .select({ value: count() })
+        .from(schema.fsrsCards)
+        .where(eq(schema.fsrsCards.userId, user.id)),
+      includeAll
         ? db
-            .select()
-            .from(schema.vocabItems)
+            .select({ value: count() })
+            .from(schema.fsrsCards)
             .where(
               and(
-                eq(schema.vocabItems.userId, user.id),
-                inArray(schema.vocabItems.id, vocabIds),
+                eq(schema.fsrsCards.userId, user.id),
+                lte(schema.fsrsCards.due, now),
               ),
             )
-        : Promise.resolve([]),
-      grammarIds.length > 0
-        ? db
-            .select()
-            .from(schema.grammarNotes)
-            .where(
-              and(
-                inArray(schema.grammarNotes.id, grammarIds),
-                or(
-                  eq(schema.grammarNotes.userId, user.id),
-                  isNull(schema.grammarNotes.userId),
-                ),
-              ),
-            )
-        : Promise.resolve([]),
+        : Promise.resolve(null),
     ]);
-
-    vocabMap = new Map(vocabRows.map((row) => [row.id, rowToVocabDto(row)]));
-    grammarMap = new Map(
-      grammarRows.map((row) => [row.id, rowToGrammarDto(row)]),
-    );
+    targetCards = limitDue(targetCardRows.map(rowToFsrsCardDto));
+    totalCards = Number(totalCountRows[0]?.value ?? targetCards.length);
+    totalDue = includeAll
+      ? Number(dueCountRows?.[0]?.value ?? 0)
+      : targetCards.length;
   }
+
+  const vocabIds = Array.from(
+    new Set(
+      targetCards
+        .filter((card) => isVocabCardType(card.itemType))
+        .map((card) => card.itemId),
+    ),
+  );
+  const grammarIds = Array.from(
+    new Set(
+      targetCards
+        .filter((card) => card.itemType === "grammar")
+        .map((card) => card.itemId),
+    ),
+  );
+
+  const [vocabRows, grammarRows] = await Promise.all([
+    vocabIds.length > 0
+      ? db
+          .select()
+          .from(schema.vocabItems)
+          .where(
+            and(
+              eq(schema.vocabItems.userId, user.id),
+              inArray(schema.vocabItems.id, vocabIds),
+            ),
+          )
+      : Promise.resolve([]),
+    grammarIds.length > 0
+      ? db
+          .select()
+          .from(schema.grammarNotes)
+          .where(
+            and(
+              inArray(schema.grammarNotes.id, grammarIds),
+              or(
+                eq(schema.grammarNotes.userId, user.id),
+                isNull(schema.grammarNotes.userId),
+              ),
+            ),
+          )
+      : Promise.resolve([]),
+  ]);
+
+  vocabMap = new Map(vocabRows.map((row) => [row.id, rowToVocabDto(row)]));
+  grammarMap = new Map(
+    grammarRows.map((row) => [row.id, rowToGrammarDto(row)]),
+  );
 
   const dueCards: FsrsDueCardView[] = await Promise.all(
     targetCards.map(async (card) => {

@@ -5,12 +5,10 @@ import {
   DEFAULT_REVIEW_MS,
   MAX_REVIEW_MS,
   STUDY_TIME_ZONE,
-  computeStreak,
   getStudyActivity,
   studyDayKey,
 } from "@/lib/daily-plan/activity";
-import { getDb, isDatabaseConfigured, schema, type AppDatabase } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, schema, type AppDatabase } from "@/lib/db";
 import { countReadyNow } from "@/lib/fsrs/ready-now";
 import { listCoursesForUser } from "@/lib/courses/store";
 import {
@@ -22,7 +20,6 @@ import {
   buildProgress,
   type CardAggregate,
   type DayAggregate,
-  type ProgressInputs,
 } from "./compute";
 import type { CourseProgress, ProgressResponse } from "./types";
 
@@ -32,10 +29,6 @@ const DEFAULT_GOAL_MINUTES = 30;
 /** Local calendar day of a UTC timestamp column, as YYYY-MM-DD. The zone is a constant. */
 function localDay(column: typeof schema.reviewLogs.reviewedAt | typeof schema.fsrsCards.due) {
   return sql<string>`to_char(${column} at time zone 'UTC' at time zone ${sql.raw(`'${STUDY_TIME_ZONE}'`)}, 'YYYY-MM-DD')`;
-}
-
-function cappedMs(durationMs: number | null | undefined): number {
-  return Math.min(durationMs ?? DEFAULT_REVIEW_MS, MAX_REVIEW_MS);
 }
 
 async function loadCourses(userId: string): Promise<CourseProgress[]> {
@@ -71,10 +64,6 @@ async function loadProgress(
   const historyStart = new Date(now.getTime() - (HISTORY_DAYS + 1) * DAY_MS);
   const retentionStart = new Date(now.getTime() - RETENTION_DAYS * DAY_MS);
   const forecastEnd = new Date(now.getTime() + (FORECAST_DAYS + 1) * DAY_MS);
-
-  if (!isDatabaseConfigured()) {
-    return buildProgress(await demoInputs(user, now, { historyStart, retentionStart, forecastEnd }));
-  }
 
   const db = getDb();
   const [days, due, retention, cards, goal, activity, courses] = await Promise.all([
@@ -171,61 +160,4 @@ async function loadGoalMinutes(db: AppDatabase, userId: string): Promise<number>
     .where(eq(schema.userProfile.userId, userId))
     .limit(1);
   return row?.goal ?? DEFAULT_GOAL_MINUTES;
-}
-
-async function demoInputs(
-  user: AuthenticatedUser,
-  now: Date,
-  range: { historyStart: Date; retentionStart: Date; forecastEnd: Date },
-): Promise<ProgressInputs> {
-  const store = getDemoStore();
-  const nowMs = now.getTime();
-  const days = new Map<string, DayAggregate>();
-  let remembered = 0;
-  let retentionTotal = 0;
-  const reviewDays = new Set<string>();
-
-  for (const log of store.reviewLogs) {
-    const at = new Date(log.reviewedAt).getTime();
-    if (at > nowMs) continue;
-    const day = studyDayKey(new Date(at));
-    reviewDays.add(day);
-    if (at >= range.historyStart.getTime()) {
-      const row = days.get(day) ?? { day, reviews: 0, ms: 0 };
-      row.reviews += 1;
-      row.ms += cappedMs(log.durationMs);
-      days.set(day, row);
-    }
-    if (at >= range.retentionStart.getTime() && log.state !== CARD_STATE.new) {
-      retentionTotal += 1;
-      if (log.rating >= 2) remembered += 1;
-    }
-  }
-
-  const due = new Map<string, number>();
-  const cardCounts = new Map<string, CardAggregate>();
-  for (const card of store.cards) {
-    const dueAt = new Date(card.due);
-    if (dueAt.getTime() <= range.forecastEnd.getTime()) {
-      const day = studyDayKey(dueAt);
-      due.set(day, (due.get(day) ?? 0) + 1);
-    }
-    const mature = card.stability >= MATURE_STABILITY_DAYS;
-    const key = `${card.state}:${mature}`;
-    const row = cardCounts.get(key) ?? { state: card.state, mature, count: 0 };
-    row.count += 1;
-    cardCounts.set(key, row);
-  }
-
-  return {
-    timeZone: STUDY_TIME_ZONE,
-    todayKey: studyDayKey(now),
-    goalMinutes: store.profile.dailyGoalMinutes ?? DEFAULT_GOAL_MINUTES,
-    streak: computeStreak(reviewDays, studyDayKey(now)),
-    days: [...days.values()],
-    due: [...due.entries()].map(([day, count]) => ({ day, due: count })),
-    retention: { remembered, total: retentionTotal },
-    cards: [...cardCounts.values()],
-    courses: await loadCourses(user.id),
-  };
 }

@@ -1,8 +1,7 @@
 import "server-only";
 import { and, count, eq, gte, inArray, lte, notInArray, sql } from "drizzle-orm";
 import { STUDY_TIME_ZONE, getStudyActivity, studyDayKey } from "@/lib/daily-plan/activity";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, schema } from "@/lib/db";
 import { countReadyNow } from "@/lib/fsrs/ready-now";
 import type { ReminderFacts } from "./message";
 
@@ -24,34 +23,7 @@ export interface StoredSubscription {
   auth: string;
 }
 
-interface DemoReminderState {
-  enabled: boolean;
-  hour: number;
-  subscriptions: Map<string, StoredSubscription & { userId: string }>;
-}
-
-const globalForReminders = globalThis as typeof globalThis & {
-  __fluencyStudioDemoReminders?: Map<string, DemoReminderState>;
-};
-
-/** Local Demo Mode keeps reminder settings in memory, per user. */
-function demoState(userId: string): DemoReminderState {
-  globalForReminders.__fluencyStudioDemoReminders ??= new Map();
-  const all = globalForReminders.__fluencyStudioDemoReminders;
-  let state = all.get(userId);
-  if (!state) {
-    state = { enabled: false, hour: DEFAULT_REMINDER_HOUR, subscriptions: new Map() };
-    all.set(userId, state);
-  }
-  return state;
-}
-
 export async function getReminderSettings(userId: string): Promise<ReminderSettings> {
-  if (!isDatabaseConfigured()) {
-    const state = demoState(userId);
-    const endpoints = [...state.subscriptions.keys()];
-    return { enabled: state.enabled, hour: state.hour, devices: endpoints.length, endpoints };
-  }
   const db = getDb();
   const [[row], devices] = await Promise.all([
     db
@@ -76,12 +48,6 @@ export async function saveReminderSettings(
   userId: string,
   update: { enabled?: boolean; hour?: number },
 ): Promise<void> {
-  if (!isDatabaseConfigured()) {
-    const state = demoState(userId);
-    if (update.enabled !== undefined) state.enabled = update.enabled;
-    if (update.hour !== undefined) state.hour = update.hour;
-    return;
-  }
   const now = new Date();
   const set: Partial<typeof schema.studyReminders.$inferInsert> = { updatedAt: now };
   if (update.enabled !== undefined) set.enabled = update.enabled;
@@ -101,13 +67,6 @@ export async function saveReminderSettings(
 
 /** Who owns a saved endpoint, or null when nobody has it. */
 export async function endpointOwner(endpoint: string): Promise<string | null> {
-  if (!isDatabaseConfigured()) {
-    for (const state of globalForReminders.__fluencyStudioDemoReminders?.values() ?? []) {
-      const sub = state.subscriptions.get(endpoint);
-      if (sub) return sub.userId;
-    }
-    return null;
-  }
   const [row] = await getDb()
     .select({ userId: schema.pushSubscriptions.userId })
     .from(schema.pushSubscriptions)
@@ -122,13 +81,6 @@ export async function saveSubscription(
   subscription: StoredSubscription,
   userAgent: string | null,
 ): Promise<void> {
-  if (!isDatabaseConfigured()) {
-    for (const state of globalForReminders.__fluencyStudioDemoReminders?.values() ?? []) {
-      state.subscriptions.delete(subscription.endpoint);
-    }
-    demoState(userId).subscriptions.set(subscription.endpoint, { ...subscription, userId });
-    return;
-  }
   const now = new Date();
   await getDb()
     .insert(schema.pushSubscriptions)
@@ -159,12 +111,6 @@ export async function saveSubscription(
  * too; other devices keep getting it.
  */
 export async function removeSubscription(userId: string, endpoint: string): Promise<void> {
-  if (!isDatabaseConfigured()) {
-    const state = demoState(userId);
-    state.subscriptions.delete(endpoint);
-    if (state.subscriptions.size === 0) state.enabled = false;
-    return;
-  }
   const db = getDb();
   await db
     .delete(schema.pushSubscriptions)
@@ -189,19 +135,12 @@ export async function removeSubscription(userId: string, endpoint: string): Prom
 
 /** Drops a subscription the push service says is gone (404/410), whoever owns it. */
 export async function forgetEndpoint(endpoint: string): Promise<void> {
-  if (!isDatabaseConfigured()) {
-    for (const state of globalForReminders.__fluencyStudioDemoReminders?.values() ?? []) {
-      state.subscriptions.delete(endpoint);
-    }
-    return;
-  }
   await getDb()
     .delete(schema.pushSubscriptions)
     .where(eq(schema.pushSubscriptions.endpoint, endpoint));
 }
 
 export async function markDelivered(endpoint: string, at: Date): Promise<void> {
-  if (!isDatabaseConfigured()) return;
   await getDb()
     .update(schema.pushSubscriptions)
     .set({ lastSuccessAt: at })
@@ -209,13 +148,6 @@ export async function markDelivered(endpoint: string, at: Date): Promise<void> {
 }
 
 export async function listSubscriptions(userId: string): Promise<StoredSubscription[]> {
-  if (!isDatabaseConfigured()) {
-    return [...demoState(userId).subscriptions.values()].map(({ endpoint, p256dh, auth }) => ({
-      endpoint,
-      p256dh,
-      auth,
-    }));
-  }
   return getDb()
     .select({
       endpoint: schema.pushSubscriptions.endpoint,
@@ -229,16 +161,6 @@ export async function listSubscriptions(userId: string): Promise<StoredSubscript
 /** What the reminder text needs: cards ready now, reviews done today, and the streak. */
 export async function getReminderFacts(userId: string, now = new Date()): Promise<ReminderFacts> {
   const todayKey = studyDayKey(now);
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-    return {
-      dueCards: await countReadyNow(userId, STUDY_TIME_ZONE, now, "throw"),
-      reviewedToday: store.reviewLogs.filter(
-        (log) => studyDayKey(new Date(log.reviewedAt)) === todayKey,
-      ).length,
-      streak: store.stats.streakCount,
-    };
-  }
 
   const db = getDb();
   const rl = schema.reviewLogs;
@@ -288,7 +210,6 @@ export async function claimDueReminders(
   /** Users this run already handled (and maybe gave back for a later retry). */
   exclude: string[] = [],
 ): Promise<string[]> {
-  if (!isDatabaseConfigured()) return [];
   const todayKey = studyDayKey(now);
   const pending = pendingKey(todayKey);
   const leaseStart = new Date(now.getTime() - CLAIM_LEASE_MS);
@@ -323,7 +244,6 @@ export async function claimDueReminders(
  * few times, since a lost write would let the claim expire and the reminder go out twice.
  */
 export async function finishClaim(userId: string, now: Date): Promise<void> {
-  if (!isDatabaseConfigured()) return;
   const todayKey = studyDayKey(now);
   const sr = schema.studyReminders;
   for (let attempt = 1; ; attempt++) {
@@ -346,7 +266,6 @@ export async function finishClaim(userId: string, now: Date): Promise<void> {
  * run that died before finishing is not sent again.
  */
 export async function deliveredToday(userId: string, now: Date): Promise<boolean> {
-  if (!isDatabaseConfigured()) return false;
   const ps = schema.pushSubscriptions;
   const since = new Date(now.getTime() - 30 * 3_600_000);
   const [row] = await getDb()
@@ -364,7 +283,6 @@ export async function deliveredToday(userId: string, now: Date): Promise<boolean
 
 /** Gives a claimed day back, so the next hourly run tries this user again. */
 export async function releaseClaim(userId: string, now: Date): Promise<void> {
-  if (!isDatabaseConfigured()) return;
   const sr = schema.studyReminders;
   await getDb()
     .update(sr)

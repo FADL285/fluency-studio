@@ -1,7 +1,6 @@
 import "server-only";
 import { and, eq, lte, sql } from "drizzle-orm";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, schema } from "@/lib/db";
 import { NEW_CARD_STATE, countDueWithLimit } from "./daily-limit";
 import { getDailyPacing } from "./review-settings";
 
@@ -20,24 +19,16 @@ export async function countReadyNow(
    */
   onPacingError: "reviews-only" | "throw" = "reviews-only",
 ): Promise<number> {
-  let dueReviews: number;
-  let dueNew: number;
-  if (!isDatabaseConfigured()) {
-    const due = getDemoStore().cards.filter((c) => new Date(c.due).getTime() <= now.getTime());
-    dueNew = due.filter((c) => c.state === NEW_CARD_STATE).length;
-    dueReviews = due.length - dueNew;
-  } else {
-    const fc = schema.fsrsCards;
-    const [row] = await getDb()
-      .select({
-        reviews: sql<number>`count(*) filter (where ${fc.state} <> ${NEW_CARD_STATE})`,
-        fresh: sql<number>`count(*) filter (where ${fc.state} = ${NEW_CARD_STATE})`,
-      })
-      .from(fc)
-      .where(and(eq(fc.userId, userId), lte(fc.due, now)));
-    dueReviews = Number(row?.reviews ?? 0);
-    dueNew = Number(row?.fresh ?? 0);
-  }
+  const fc = schema.fsrsCards;
+  const [row] = await getDb()
+    .select({
+      reviews: sql<number>`count(*) filter (where ${fc.state} <> ${NEW_CARD_STATE})`,
+      fresh: sql<number>`count(*) filter (where ${fc.state} = ${NEW_CARD_STATE})`,
+    })
+    .from(fc)
+    .where(and(eq(fc.userId, userId), lte(fc.due, now)));
+  const dueReviews: number = Number(row?.reviews ?? 0);
+  const dueNew: number = Number(row?.fresh ?? 0);
   if (dueNew === 0) return dueReviews;
   let pacing;
   try {

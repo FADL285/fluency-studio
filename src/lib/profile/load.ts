@@ -2,8 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import { isInviteOnlyMode, isOwnerEmail } from "@/lib/auth/invitations";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, isDemoMode, schema } from "@/lib/db";
 import type { UserProfileDto } from "@/lib/types/domain";
 
 type ProfileRow = typeof schema.userProfile.$inferSelect;
@@ -17,7 +16,6 @@ const DEFAULT_CEFR_BY_SKILL = {
 
 /** The learner's profile, created with defaults on first read; the demo profile without a database. */
 export async function getProfileForUser(user: AuthenticatedUser): Promise<UserProfileDto> {
-  if (!isDatabaseConfigured()) return getDemoStore().profile;
   return loadLiveProfile(user);
 }
 
@@ -74,6 +72,6 @@ function toProfileDto(user: AuthenticatedUser, row: ProfileRow): UserProfileDto 
     ieltsTrack: row.ieltsTrack,
     isOwner: isOwnerEmail(user.email),
     inviteOnlyMode: isInviteOnlyMode(),
-    isDemoMode: false,
+    isDemoMode: isDemoMode(),
   };
 }
