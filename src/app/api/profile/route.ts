@@ -163,9 +163,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const user = isDemoMode()
-    ? await resolveRequestUser(request)
-    : await getCurrentUser();
+  if (isDemoMode()) {
+    return NextResponse.json(
+      { error: "Local Demo Mode has one fixed API key (fs_demo_local_key_2026). Sign in to a real account to create keys." },
+      { status: 403 },
+    );
+  }
+
+  const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
