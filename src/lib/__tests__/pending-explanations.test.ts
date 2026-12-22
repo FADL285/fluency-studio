@@ -107,13 +107,13 @@ describe("words saved with the old filler text", () => {
     });
   });
 
-  it("replaces the filler but keeps the learner's own meaning", async () => {
-    await insertLegacy("legacy-1");
-    await insertLegacy("legacy-2", { primaryMeaningAr: "حنجرة" });
+  it("replaces the filler but keeps the learner's own meaning and level", async () => {
+    await insertLegacy("legacy-1", { cefrLevel: "B2" });
+    await insertLegacy("legacy-2", { primaryMeaningAr: "حنجرة", cefrLevel: "B2" });
     aiAnswers();
     expect(await fillPendingExplanations(soon())).toMatchObject({ pending: 2, filled: 2 });
-    expect((await read("legacy-1")).primaryMeaningAr).toBe("الزور");
-    expect(await read("legacy-2")).toMatchObject({ primaryMeaningAr: "حنجرة", nuanceAr: "زورها بيوجعها، فمحتاجة دوا." });
+    expect(await read("legacy-1")).toMatchObject({ primaryMeaningAr: "الزور", cefrLevel: "A2" });
+    expect(await read("legacy-2")).toMatchObject({ primaryMeaningAr: "حنجرة", cefrLevel: "B2", nuanceAr: "زورها بيوجعها، فمحتاجة دوا." });
   });
 
   it("keeps details the learner saved with a word that has no meaning yet", async () => {

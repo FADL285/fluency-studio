@@ -68,6 +68,7 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
       const primaryMeaningAr = hasSavedMeaning(row) ? row.primaryMeaningAr : data.contextMeaningAr;
       const allMeanings = Array.isArray(data.allMeanings) ? data.allMeanings : [];
       const saved = withoutPlaceholders(row);
+      const fillerMeaning = PLACEHOLDER_MEANING.test(row.primaryMeaningAr);
       const embedding = await generateEmbedding768(`${row.term} — ${primaryMeaningAr}`);
       const updated = await db
         .update(vocabItems)
@@ -85,8 +86,8 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
               contextTag: "everyday" as const,
             })),
           ),
-          // The level saved with filler was a guess.
-          cefrLevel: (saved === row ? row.cefrLevel : null) ?? data.cefrLevel ?? row.cefrLevel,
+          // The level saved with a filler meaning was a guess.
+          cefrLevel: (fillerMeaning ? null : row.cefrLevel) ?? data.cefrLevel ?? row.cefrLevel,
           ...(embedding ? { embedding } : {}),
         })
         .where(
