@@ -320,3 +320,74 @@ describe("migrations", () => {
     }
   }, 60_000);
 });
+
+describe("0003_schema_followups on existing data", () => {
+  it("merges duplicate weak sounds and coach conversations before adding the unique indexes", async () => {
+    const db = await freshDb();
+    const folder = mkdtempSync(path.join(tmpdir(), "migrations-"));
+    try {
+      // The database as production had it before 0003.
+      cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
+      const journalPath = path.join(folder, "meta/_journal.json");
+      const journal = JSON.parse(readFileSync(journalPath, "utf8"));
+      journal.entries = journal.entries.filter((entry: { tag: string }) => entry.tag < "0003");
+      writeFileSync(journalPath, JSON.stringify(journal));
+      await migrate(db, { migrationsFolder: folder });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+
+    await db.execute(sql`insert into users (id, email, name, email_verified, created_at, updated_at)
+      values ('u1', 'u1@example.com', 'Mona', true, now(), now()), ('u2', 'u2@example.com', 'Ali', true, now(), now())`);
+    // Mona's "th" sound saved three times by racing requests, plus one other sound; Ali's own "th".
+    await db.execute(sql`insert into pronunciation_weaknesses
+      (id, user_id, phoneme_or_pattern, example_word, tip_ar, error_count, last_practiced_at, created_at, updated_at) values
+      ('w1', 'u1', 'th', 'think', 'حط لسانك', 0, null, '2026-12-01', '2026-12-01'),
+      ('w2', 'u1', ' TH ', 'three', 'حط لسانك', 3, '2026-12-10', '2026-12-02', '2026-12-10'),
+      ('w3', 'u1', 'th', 'thank', 'حط لسانك', 2, '2026-12-12', '2026-12-03', '2026-12-12'),
+      ('w4', 'u1', 'v/w', 'very', 'شفايفك', 1, null, '2026-12-01', '2026-12-01'),
+      ('w5', 'u2', 'th', 'think', 'حط لسانك', 4, null, '2026-12-01', '2026-12-01')`);
+    // Two coach conversations for Mona; the newer one is kept and gets the older one's chat.
+    await db.execute(sql`insert into assistant_threads (id, user_id, title, context_type, created_at, updated_at) values
+      ('t-old', 'u1', 'Personal RAG AI Coach', 'rag_coach', '2026-12-01', '2026-12-05'),
+      ('t-new', 'u1', 'Personal RAG AI Coach', 'rag_coach', '2026-12-01', '2026-12-20'),
+      ('t-ali', 'u2', 'Personal RAG AI Coach', 'rag_coach', '2026-12-01', '2026-12-01')`);
+    await db.execute(sql`insert into assistant_messages (id, thread_id, role, content, created_at) values
+      ('welcome-t-old', 't-old', 'assistant', 'أهلاً', '2026-12-01'),
+      ('m1', 't-old', 'user', 'How do I improve Task 2?', '2026-12-02'),
+      ('welcome-t-new', 't-new', 'assistant', 'أهلاً', '2026-12-01'),
+      ('m2', 't-new', 'user', 'Check my essay', '2026-12-20')`);
+
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+
+    const sounds = await db.execute<{ id: string; user_id: string; pattern_key: string; error_count: number; last_practiced_at: string | null }>(
+      sql`select id, user_id, pattern_key, error_count, last_practiced_at::text from pronunciation_weaknesses order by id`,
+    );
+    expect(sounds.rows).toEqual([
+      { id: "w2", user_id: "u1", pattern_key: "th", error_count: 5, last_practiced_at: "2026-12-12 00:00:00" },
+      { id: "w4", user_id: "u1", pattern_key: "v/w", error_count: 1, last_practiced_at: null },
+      { id: "w5", user_id: "u2", pattern_key: "th", error_count: 4, last_practiced_at: null },
+    ]);
+
+    const threads = await db.execute<{ id: string }>(sql`select id from assistant_threads order by id`);
+    expect(threads.rows.map((row) => row.id)).toEqual(["t-ali", "t-new"]);
+    const messages = await db.execute<{ id: string; thread_id: string }>(
+      sql`select id, thread_id from assistant_messages order by created_at, id`,
+    );
+    expect(messages.rows).toEqual([
+      { id: "welcome-t-new", thread_id: "t-new" },
+      { id: "m1", thread_id: "t-new" },
+      { id: "m2", thread_id: "t-new" },
+    ]);
+
+    // From now on the database itself refuses a second copy.
+    await expect(
+      db.execute(sql`insert into pronunciation_weaknesses (id, user_id, phoneme_or_pattern, example_word, tip_ar)
+        values ('w6', 'u1', 'Th', 'this', 'حط لسانك')`),
+    ).rejects.toThrow();
+    await expect(
+      db.execute(sql`insert into assistant_threads (id, user_id, title, context_type)
+        values ('t-3', 'u1', 'Personal RAG AI Coach', 'rag_coach')`),
+    ).rejects.toThrow();
+  }, 60_000);
+});

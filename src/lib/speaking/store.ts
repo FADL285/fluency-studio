@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   buildAiCacheKey,
@@ -394,17 +394,23 @@ export async function getWeakSoundsForUser(
       }
       for (const seed of missingSeeds) {
         const newId = crypto.randomUUID();
-        await db.insert(schema.pronunciationWeaknesses).values({
-          id: newId,
-          userId,
-          phonemeOrPattern: seed.phonemeOrPattern,
-          exampleWord: seed.exampleWord,
-          tipAr: seed.tipAr,
-          errorCount: 0,
-          lastPracticedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        });
+        // Another request may add the same starter sound at the same moment: keep theirs.
+        const inserted = await db
+          .insert(schema.pronunciationWeaknesses)
+          .values({
+            id: newId,
+            userId,
+            phonemeOrPattern: seed.phonemeOrPattern,
+            exampleWord: seed.exampleWord,
+            tipAr: seed.tipAr,
+            errorCount: 0,
+            lastPracticedAt: null,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoNothing()
+          .returning({ id: schema.pronunciationWeaknesses.id });
+        if (inserted.length === 0) continue;
         await setWeakSoundMeta(userId, newId, {
           label: seed.label,
           masteryScore: 0,
@@ -473,17 +479,31 @@ async function logWeakSoundHitForUser(
         })
         .where(eq(schema.pronunciationWeaknesses.id, matched.id));
     } else {
-      await db.insert(schema.pronunciationWeaknesses).values({
-        id: matched.id,
-        userId,
-        phonemeOrPattern: matched.phonemeOrPattern,
-        exampleWord: matched.exampleWord,
-        tipAr: matched.tipAr,
-        errorCount: matched.errorCount,
-        lastPracticedAt: null,
-        createdAt: now,
-        updatedAt: now,
-      });
+      // A new sound, unless another request saved it meanwhile: then add this hit to that row.
+      const [saved] = await db
+        .insert(schema.pronunciationWeaknesses)
+        .values({
+          id: matched.id,
+          userId,
+          phonemeOrPattern: matched.phonemeOrPattern,
+          exampleWord: matched.exampleWord,
+          tipAr: matched.tipAr,
+          errorCount: matched.errorCount,
+          lastPracticedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [schema.pronunciationWeaknesses.userId, schema.pronunciationWeaknesses.patternKey],
+          set: {
+            errorCount: sql`${schema.pronunciationWeaknesses.errorCount} + ${matched.errorCount}`,
+            exampleWord: matched.exampleWord,
+            tipAr: matched.tipAr,
+            updatedAt: now,
+          },
+        })
+        .returning({ id: schema.pronunciationWeaknesses.id });
+      if (saved) matched.id = saved.id;
     }
     await setWeakSoundMeta(userId, matched.id, {
       label: matched.label,
@@ -800,6 +820,12 @@ export async function createJournalEntryForUser(
   return entry;
 }
 
+/** The saved persona, when it is one this build still knows. */
+function storedPersonaId(id: string | null): SpeakingPersonaId | null {
+  return SPEAKING_PERSONAS.some((persona) => persona.id === id) ? (id as SpeakingPersonaId) : null;
+}
+
+/** Sessions saved before the persona was stored: guess it from the topic. */
 function inferPersonaIdFromTopic(topic: string): SpeakingPersonaId {
   const lower = topic.toLowerCase();
   if (lower.includes("interview") || lower.includes("engineer")) {
@@ -860,7 +886,7 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
               ? row.mode
               : "push_to_talk",
           accent: row.accent,
-          personaId: inferPersonaIdFromTopic(row.topic),
+          personaId: storedPersonaId(row.personaId) ?? inferPersonaIdFromTopic(row.topic),
           transcript: row.transcript,
           durationSec: row.durationSec,
           estimatedBand: row.estimatedBand ?? 6.5,
@@ -957,6 +983,7 @@ export async function saveSpeakingSessionForUser(params: {
     topic: session.topic,
     mode: session.mode,
     accent: session.accent,
+    personaId: session.personaId,
     transcript: session.transcript,
     durationSec: session.durationSec,
     estimatedBand: session.estimatedBand,

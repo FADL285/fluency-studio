@@ -376,24 +376,41 @@ export async function getAssistantStateForUser(userId: string): Promise<{
   const ragContext = await buildRagContextAndRetrieve(userId, "progress summary");
 
   const db = getDb();
-  const [thread] = await db
-    .select()
-    .from(schema.assistantThreads)
-    .where(eq(schema.assistantThreads.userId, userId))
-    .orderBy(desc(schema.assistantThreads.updatedAt))
-    .limit(1);
+  const latestThread = () =>
+    db
+      .select()
+      .from(schema.assistantThreads)
+      .where(eq(schema.assistantThreads.userId, userId))
+      .orderBy(desc(schema.assistantThreads.updatedAt))
+      .limit(1);
+  let [thread] = await latestThread();
+  let createdThreadId: string | null = null;
 
   if (!thread) {
     const now = new Date();
     const threadId = crypto.randomUUID();
-    await db.insert(schema.assistantThreads).values({
-      id: threadId,
-      userId,
-      title: "Personal RAG AI Coach",
-      contextType: "rag_coach",
-      createdAt: now,
-      updatedAt: now,
-    });
+    // One coach conversation per learner: when two first visits race, the second one
+    // reads the conversation the first created.
+    const created = await db
+      .insert(schema.assistantThreads)
+      .values({
+        id: threadId,
+        userId,
+        title: "Personal RAG AI Coach",
+        contextType: "rag_coach",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing()
+      .returning({ id: schema.assistantThreads.id });
+    if (created.length > 0) createdThreadId = threadId;
+    else [thread] = await latestThread();
+  }
+
+  if (createdThreadId) {
+    // This request created the conversation: start it with the welcome message.
+    const now = new Date();
+    const threadId = createdThreadId;
     const welcome = {
       ...createSeededAssistantMessages()[0],
       id: `welcome-${threadId}`,
@@ -415,6 +432,8 @@ export async function getAssistantStateForUser(userId: string): Promise<{
       snapshotSummary: ragContext.snapshot,
     };
   }
+
+  if (!thread) throw new Error("Could not open the coach conversation.");
 
   const msgRows = await db
     .select()
