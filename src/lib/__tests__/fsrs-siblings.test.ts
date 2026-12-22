@@ -12,7 +12,7 @@ import {
   letterHint,
   maskTermInSentence,
 } from "@/features/flashcards/recall-card-front";
-import { computeProgress } from "@/features/courses/store";
+import { computeProgress } from "@/lib/courses/store";
 import type { FsrsCardDto } from "@/lib/types/domain";
 
 const now = new Date("2026-12-19T10:00:00.000Z");

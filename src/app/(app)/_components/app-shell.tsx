@@ -17,36 +17,12 @@ import {
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { confirmedAccount } from "@/lib/query/account";
 import { useMeQuery } from "@/lib/query/study-queries";
-import type { DailyPlanSummary, UserProfileDto } from "@/lib/types/domain";
+import type { DailyPlanSummary } from "@/lib/types/domain";
+import {
+  StudioSessionContext,
+  type StudioSessionState,
+} from "@/components/layout/studio-session";
 import { cn } from "@/lib/utils";
-
-interface StudioSessionState {
-  profile: UserProfileDto | null;
-  dailySummary: DailyPlanSummary | null;
-  isDemoMode: boolean;
-  isLoadingSession: boolean;
-  openQuickCapture: () => void;
-  openAiTutor: () => void;
-  refreshSession: () => Promise<void>;
-}
-
-const StudioSessionContext = React.createContext<StudioSessionState | null>(null);
-
-export function useStudioSession(): StudioSessionState {
-  const ctx = React.useContext(StudioSessionContext);
-  if (!ctx) {
-    return {
-      profile: null,
-      dailySummary: null,
-      isDemoMode: false,
-      isLoadingSession: false,
-      openQuickCapture: () => undefined,
-      openAiTutor: () => undefined,
-      refreshSession: async () => undefined,
-    };
-  }
-  return ctx;
-}
 
 export interface AppShellProps {
   children: React.ReactNode;

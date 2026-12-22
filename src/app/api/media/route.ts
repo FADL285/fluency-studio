@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { cefrLevelSchema } from "@/features/capture/schemas";
+import { cefrLevelSchema } from "@/lib/capture/schemas";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   ingestAndSaveMedia,

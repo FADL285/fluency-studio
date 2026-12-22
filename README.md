@@ -80,7 +80,7 @@ Open `http://localhost:3000`. Without `DATABASE_URL` or `GEMINI_API_KEY`, the ap
 
    ```bash
    pnpm db:migrate
-   pnpm tsx src/lib/db/seed.ts
+   pnpm db:seed
    ```
 
 4. Start the development server:
@@ -259,7 +259,7 @@ Removing `OWNER_EMAIL` reopens signup. Only an active account can administer the
 1. Push this repository to GitHub.
 2. Import the repository in Vercel (set the Root Directory if deploying from a monorepo, otherwise leave at `/`).
 3. Configure `DATABASE_URL`, `GEMINI_API_KEY`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` (matching your production `https://...` domain) in Vercel Environment Variables.
-4. Run `pnpm db:migrate` and `pnpm tsx src/lib/db/seed.ts` against your production Neon database. A database first set up with `db:push` needs `pnpm db:baseline` once before that (see [docs/database.md](docs/database.md)).
+4. Run `pnpm db:migrate` and `pnpm db:seed` against your production Neon database. A database first set up with `db:push` needs `pnpm db:baseline` once before that (see [docs/database.md](docs/database.md)).
 5. Optional daily review reminder: run `scripts/setup-daily-reminders.sh` from the repo root with the `vercel` and `gh` CLIs signed in. It generates the VAPID keys and a `CRON_SECRET`, sets them in Vercel Production, adds the same `CRON_SECRET` as a GitHub Actions secret and redeploys Production. Set `APP_URL` (env for the script, repository variable for the workflow) if the app is not on `https://fluency-studio.fadl.info`. `.github/workflows/daily-reminders.yml` calls the app every hour; each learner gets one reminder a day at the hour they pick on `/progress` (Cairo time), only when cards are due. On iPhone, notifications work only after Add to Home Screen.
 
 ---

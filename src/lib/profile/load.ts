@@ -1,3 +1,4 @@
+import "server-only";
 import { eq } from "drizzle-orm";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import { isInviteOnlyMode, isOwnerEmail } from "@/lib/auth/invitations";

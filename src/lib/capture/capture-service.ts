@@ -1,3 +1,4 @@
+import "server-only";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { classifyCapturedContent } from "@/lib/ai/client";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";

@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: vi.fn() }));
-vi.mock("@/components/layout/app-shell", () => ({ AppShell: vi.fn() }));
+vi.mock("@/app/(app)/_components/app-shell", () => ({ AppShell: vi.fn() }));
 
 it("redirects stale or suspended sessions before rendering the app", async () => {
   vi.mocked(getCurrentUser).mockResolvedValue(null);

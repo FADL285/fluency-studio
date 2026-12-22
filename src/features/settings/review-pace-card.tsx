@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { useStudioSession } from "@/components/layout/app-shell";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { ArText } from "@/components/layout/bidi-text";
 import {
   Card,

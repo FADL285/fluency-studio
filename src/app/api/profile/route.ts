@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { cefrLevelSchema } from "@/features/capture/schemas";
+import { cefrLevelSchema } from "@/lib/capture/schemas";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
 import {
   activeUser,

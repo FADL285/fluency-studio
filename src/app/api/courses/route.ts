@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { courseErrorResponse } from "@/features/courses/http";
-import { createCourseForUser, listCoursesForUser } from "@/features/courses/store";
+import { courseErrorResponse } from "@/lib/courses/http";
+import { createCourseForUser, listCoursesForUser } from "@/lib/courses/store";
 
 const createCourseSchema = z.object({
   title: z.string().trim().min(1).max(120),

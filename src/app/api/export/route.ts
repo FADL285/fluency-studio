@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { loadUserVaultSnapshot } from "@/features/capture/capture-service";
+import { loadUserVaultSnapshot } from "@/lib/capture/capture-service";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   exportVaultToJson,
