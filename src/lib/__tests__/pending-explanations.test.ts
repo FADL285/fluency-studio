@@ -124,18 +124,20 @@ describe("words saved with the old filler text", () => {
 });
 
 describe("the hourly job", () => {
-  it("doesn't overwrite a word the learner edits while the AI is thinking", async () => {
-    await insertLegacy("legacy-1");
-    generateForTask.mockImplementation(async () => {
-      await getDb().update(vocabItems).set({ primaryMeaningAr: "كتبتها بنفسي" }).where(eq(vocabItems.id, "legacy-1"));
-      return { text: JSON.stringify({ ...answer, contextMeaningAr: "معنى تاني" }) };
+  it.each([
+    ["meaning", { primaryMeaningAr: "كتبتها بنفسي" }],
+    ["examples", { examples: [{ sentenceEn: "My own throat.", meaningAr: "مثالي أنا", contextTag: "everyday" as const }] }],
+  ])("doesn't overwrite a word whose %s the learner edits while the AI is thinking", async (field, edit) => {
+    // Its own sentence, so the answer doesn't come from ai_cache.
+    await insertLegacy("legacy-1", {
+      sourceContexts: [{ sentence: `An edited throat, ${field}.`, sourceType: "manual", capturedAt: "" }],
     });
-    // Another sentence, so the answer doesn't come from ai_cache.
-    await getDb().update(vocabItems)
-      .set({ sourceContexts: [{ sentence: "An edited throat.", sourceType: "manual", capturedAt: "" }] })
-      .where(eq(vocabItems.id, "legacy-1"));
-    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 0 });
-    expect((await read("legacy-1")).primaryMeaningAr).toBe("كتبتها بنفسي");
+    generateForTask.mockImplementation(async () => {
+      await getDb().update(vocabItems).set({ ...edit, updatedAt: new Date(Date.now() + 1000) }).where(eq(vocabItems.id, "legacy-1"));
+      return { text: JSON.stringify(answer) };
+    });
+    expect(await fillPendingExplanations(soon())).toMatchObject({ pending: 1, filled: 0, failed: 0 });
+    expect(await read("legacy-1")).toMatchObject(edit);
   });
 
   it("stops after two failures in a row instead of spending the day's requests", async () => {

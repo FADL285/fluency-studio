@@ -35,7 +35,8 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
   const db = getDb();
   const { vocabItems } = schema;
   const rows = await db
-    .select()
+    // As text: a Date would drop the microseconds the comparison below needs.
+    .select({ row: vocabItems, readVersion: sql<string>`${vocabItems.updatedAt}::text` })
     .from(vocabItems)
     .where(
       and(
@@ -54,7 +55,7 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
   result.pending = rows.length;
 
   let failuresInARow = 0;
-  for (const row of rows) {
+  for (const { row, readVersion } of rows) {
     if (Date.now() >= deadline || failuresInARow >= MAX_FAILURES_IN_A_ROW) break;
     try {
       const { data } = await analyzeWordWithAi({
@@ -70,6 +71,7 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
       const embedding = await generateEmbedding768(`${row.term} — ${primaryMeaningAr}`);
       const updated = await db
         .update(vocabItems)
+        // Leaves updated_at alone: the vault sorts by it, and the learner did not touch the word.
         .set({
           primaryMeaningAr,
           nuanceAr: data.contextExplanationAr || null,
@@ -89,8 +91,8 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
         .where(
           and(
             eq(vocabItems.id, row.id),
-            eq(vocabItems.primaryMeaningAr, row.primaryMeaningAr),
-            sql`${vocabItems.nuanceAr} is not distinct from ${row.nuanceAr}`,
+            // Every edit and re-save changes updated_at.
+            sql`${vocabItems.updatedAt}::text = ${readVersion}`,
           ),
         )
         .returning({ id: vocabItems.id });
