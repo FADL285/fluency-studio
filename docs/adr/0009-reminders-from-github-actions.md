@@ -16,8 +16,9 @@ free plan only runs cron jobs once a day, which cannot hit each learner's hour.
   shared `CRON_SECRET`, compared in constant time.
 - The sweep finds learners whose hour has come and who have cards due, and
   claims today's send with a conditional update that acts as a 10-minute lease.
-  The next run retries a claim that never finished. Each learner gets at most
-  one reminder a day.
+  A later run the same Cairo day retries a claim that never finished; a claim
+  left unfinished by the last run of the day (23:07) is not retried the next
+  day. Each learner gets at most one reminder a day.
 
 ## Alternatives considered
 

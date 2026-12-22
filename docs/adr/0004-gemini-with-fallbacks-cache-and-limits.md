@@ -15,7 +15,8 @@ unavailable.
 
 - Every text call goes through `generateForTask` (`lib/ai/generate.ts`), which
   sets each task's thinking level (thinking tokens are billed) and logs one
-  `[ai-usage]` line per call, without content.
+  `[ai-usage]` line, without content, for each successful response. Calls that
+  Gemini rejects are not logged, so these lines are not a full request count.
 - Answers that do not depend on the learner are cached in `ai_cache` by a hash
   of the task and input.
 - On a 429 the call is retried once on a cheaper fallback model (Flash-Lite).

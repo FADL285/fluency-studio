@@ -62,8 +62,8 @@ flowchart TD
   fallback --> done
 ```
 
-- `generateForTask` sets each task's thinking level and logs its token use as
-  one `[ai-usage]` line, without content.
+- `generateForTask` sets each task's thinking level and logs the token use of
+  each successful response as one `[ai-usage]` line, without content.
 - Chat, speaking turns and certificate import are personal, so they skip the
   cache.
 - Two features do not take the fallback branch. Lesson import
@@ -185,5 +185,6 @@ sequenceDiagram
   C-->>GH: counts
 ```
 
-A claim that never finishes expires after 10 minutes, so the next run sends it.
-A learner gets at most one reminder a day.
+A claim that never finishes expires after 10 minutes, so a later run the same
+Cairo day sends it. One left by the day's last run is dropped, because claims
+are per day. A learner gets at most one reminder a day.
