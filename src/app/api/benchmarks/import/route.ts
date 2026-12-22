@@ -9,6 +9,7 @@ import {
 } from "@/lib/ai/client";
 import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { AiQuotaExceededError, aiQuotaMessage } from "@/lib/ai/quota";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { mapEfSetScore, roundIeltsBand, toStandardCefr } from "@/lib/ielts/scoring";
 import { safeFetchText } from "@/lib/security/safe-fetch";
@@ -339,7 +340,11 @@ export async function POST(request: Request) {
         manualNotes,
       });
       ocrUsed = normalizedFile ? "gemini_vision" : "url_parser";
-    } catch {
+    } catch (error) {
+      // Over the daily limit the certificate was never read: save nothing rather than guesses.
+      if (error instanceof AiQuotaExceededError) {
+        return NextResponse.json({ error: aiQuotaMessage(error) }, { status: 429 });
+      }
       extracted = parseCertificateFromTextHints({
         text: `${fetchedPageText} ${manualNotes ?? ""}`,
         certificateUrl,

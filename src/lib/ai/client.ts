@@ -19,6 +19,7 @@ import {
 import { normalizeSessionPreview } from "@/lib/courses/extract";
 import type { SessionImportPreview } from "@/lib/courses/types";
 import type { IncomingVocabPayload } from "@/lib/fsrs/dedup";
+import { AiQuotaExceededError } from "@/lib/ai/quota";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type {
   CefrLevel,
@@ -249,11 +250,14 @@ function findDictionaryEntry(word: string): BuiltInLookupEntry | null {
   return null;
 }
 
-function buildFallbackWordLookup(params: {
-  word: string;
-  sentence: string;
-  existingItem?: VocabItemDto | null;
-}): WordLookupResponse {
+function buildFallbackWordLookup(
+  params: {
+    word: string;
+    sentence: string;
+    existingItem?: VocabItemDto | null;
+  },
+  overDailyLimit = false,
+): WordLookupResponse {
   const cleanedWord = params.word.trim();
   const normalized = normalizeLemma(cleanedWord);
   const dict = findDictionaryEntry(cleanedWord);
@@ -318,7 +322,9 @@ function buildFallbackWordLookup(params: {
     normalizedLemma: normalized,
     ipa: `/${normalized}/`,
     contextMeaningAr: `تعبير إنجليزي مهم في السياق ده ("${cleanedWord}")`,
-    contextExplanationAr: `في الجملة "${params.sentence}"، التعبير "${cleanedWord}" مستخدم كـ ${posLabel} عشان يوصّل المعنى بشكل طبيعي زي أهل اللغة. ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة، أو احفظه في خزنتك لمراجعته بالـ FSRS.`,
+    contextExplanationAr: overDailyLimit
+      ? `في الجملة "${params.sentence}"، التعبير "${cleanedWord}" مستخدم كـ ${posLabel}. خلصت طلبات الـ AI بتاعة النهارده، فده شرح مبدئي. جرّب تاني بعد نص الليل بتوقيت القاهرة، ولو حفظته دلوقتي هيتحدّث بالشرح الكامل لما تحفظه تاني.`
+      : `في الجملة "${params.sentence}"، التعبير "${cleanedWord}" مستخدم كـ ${posLabel} عشان يوصّل المعنى بشكل طبيعي زي أهل اللغة. ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة، أو احفظه في خزنتك لمراجعته بالـ FSRS.`,
     allMeanings: [
       {
         partOfSpeech: posLabel,
@@ -625,8 +631,8 @@ export async function lookupWordInContext(params: {
       lookupStruggleCount: params.existingItem?.lookupStruggleCount,
       cached,
     };
-  } catch {
-    return buildFallbackWordLookup(params);
+  } catch (error) {
+    return buildFallbackWordLookup(params, error instanceof AiQuotaExceededError);
   }
 }
 

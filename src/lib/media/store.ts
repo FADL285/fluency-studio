@@ -37,6 +37,7 @@ import type {
   YouTubeChannelSource,
 } from "@/lib/media/types";
 import { getDb, schema } from "@/lib/db";
+import { AiQuotaExceededError } from "@/lib/ai/quota";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
 
 interface StoredMediaMetadata {
@@ -620,6 +621,11 @@ export async function generateOrGetMediaQuiz(params: {
   });
   const cacheStore = createRuntimeAiCacheStore("media_auto_quiz");
 
+  const fallbackQuestions = () =>
+    mediaItem.comprehensionCheck && mediaItem.comprehensionCheck.length > 0
+      ? mediaItem.comprehensionCheck
+      : buildDeterministicQuizQuestions(mediaItem);
+
   const result = await executeWithCacheAndFallback<MediaQuizQuestionDto[]>({
     cacheKey,
     cacheStore,
@@ -688,6 +694,8 @@ export async function generateOrGetMediaQuiz(params: {
           }));
         }
       } catch (err) {
+        // The learner's daily limit is not a model failure: never cache a fallback for it.
+        if (err instanceof AiQuotaExceededError) throw err;
         // Re-throw 429 rate limits so executeWithCacheAndFallback switches to fallbackModel.
         if (
           err &&
@@ -701,12 +709,18 @@ export async function generateOrGetMediaQuiz(params: {
         }
       }
 
-      return mediaItem.comprehensionCheck &&
-        mediaItem.comprehensionCheck.length > 0
-        ? mediaItem.comprehensionCheck
-        : buildDeterministicQuizQuestions(mediaItem);
+      return fallbackQuestions();
     },
+  }).catch((error: unknown) => {
+    // Over the daily limit: answer from the saved or built-in questions without caching
+    // them, so the quiz is generated once the limit resets.
+    if (error instanceof AiQuotaExceededError) return null;
+    throw error;
   });
+
+  if (!result) {
+    return { questions: fallbackQuestions(), cached: false, model: "fallback" };
+  }
 
   return {
     questions: result.data,

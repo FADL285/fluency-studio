@@ -123,6 +123,10 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
       db
         .update(schema.vocabItems)
         .set({
+          primaryMeaningAr: item.primaryMeaningAr,
+          nuanceAr: item.nuanceAr,
+          allMeanings: item.allMeanings,
+          examples: item.examples,
           sourceContexts: item.sourceContexts,
           tags: item.tags,
           lookupStruggleCount: sql`${schema.vocabItems.lookupStruggleCount} + 1`,

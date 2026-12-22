@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AiUnavailableError, extractSessionContent } from "@/lib/ai/client";
-import { AiQuotaExceededError } from "@/lib/ai/quota";
+import { AiQuotaExceededError, aiQuotaMessage } from "@/lib/ai/quota";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { BodyTooLargeError, readLimitedBody, readLimitedJson } from "@/lib/http/limited-body";
 import { MAX_SLIDE_TEXT_CHARS, isImportFileType } from "@/lib/courses/extract";
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
     }
     if (error instanceof AiQuotaExceededError) {
       return NextResponse.json(
-        { error: `You've used today's ${error.limit} AI requests. Try again after midnight Cairo time.` },
+        { error: aiQuotaMessage(error) },
         { status: 429 },
       );
     }

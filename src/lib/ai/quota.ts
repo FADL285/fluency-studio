@@ -19,6 +19,11 @@ export class AiQuotaExceededError extends Error {
   }
 }
 
+/** What to tell a learner whose request was refused because of the daily limit. */
+export function aiQuotaMessage(error: AiQuotaExceededError): string {
+  return `You've used today's ${error.limit} AI requests. Try again after midnight Cairo time.`;
+}
+
 /**
  * The per-learner daily limit, or `null` for no limit. `AI_DAILY_REQUEST_LIMIT=0` turns the
  * limit off; anything that is not a whole number keeps the default.
