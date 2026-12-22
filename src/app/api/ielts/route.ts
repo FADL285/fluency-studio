@@ -3,14 +3,13 @@ import { NextResponse } from "next/server";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
+import { getIeltsAttemptsForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
 import {
-  getIeltsAttemptsForUser,
-  getWeaknessInsightsForUser,
   IELTS_LISTENING_DRILLS,
   IELTS_READING_DRILLS,
   IELTS_SPEAKING_PROMPTS,
   IELTS_WRITING_PROMPTS,
-} from "@/lib/ielts/store";
+} from "@/lib/ielts/content";
 import type { IeltsTrack } from "@/lib/types/domain";
 
 /**

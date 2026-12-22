@@ -8,7 +8,7 @@ import {
   IELTS_LISTENING_DRILLS,
   IELTS_READING_DRILLS,
   IELTS_WRITING_PROMPTS,
-} from "@/lib/ielts/store";
+} from "@/lib/ielts/content";
 import {
   CURATED_PODCAST_FEEDS,
   CURATED_YOUTUBE_CHANNELS,

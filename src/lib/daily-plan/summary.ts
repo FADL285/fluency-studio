@@ -12,10 +12,7 @@ import {
 import { getCourseHomeForUser } from "@/lib/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
 import { getStudyActivity } from "@/lib/daily-plan/activity";
-import {
-  getBenchmarksForUser,
-  getWeaknessInsightsForUser,
-} from "@/lib/ielts/store";
+import { getBenchmarksForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
 import type { WeaknessInsightDto } from "@/lib/ielts/types";
 import type { DailyPlanSummary } from "@/lib/types/domain";
 

@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { scoreObjectiveBenchmark } from "@/lib/ielts/scoring";
+import { BENCHMARK_QUESTION_SETS } from "@/lib/ielts/content";
 import {
-  BENCHMARK_QUESTION_SETS,
   getBenchmarksForUser,
   getWeaknessInsightsForUser,
   saveBenchmarkForUser,

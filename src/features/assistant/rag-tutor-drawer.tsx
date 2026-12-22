@@ -24,7 +24,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
-import type { AssistantSnapshotSummary } from "@/lib/ielts/store";
+import type { AssistantSnapshotSummary } from "@/lib/ielts/types";
 import type { AssistantMessageDto } from "@/lib/ielts/types";
 import type { CaptureResponse } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
