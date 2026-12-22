@@ -1,5 +1,6 @@
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import { openDB, type IDBPDatabase } from "idb";
+import { clearOfflinePages } from "@/lib/offline/page-cache";
 
 const DB_NAME = "fluency-studio-query-cache";
 const STORE = "kv";
@@ -78,8 +79,14 @@ export function stopQueryPersisting(): void {
  */
 export async function removePersistedQueryCache(options?: { buster?: string }): Promise<boolean> {
   stopQueryPersisting();
-  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") return true;
   const buster = options?.buster;
+  // The pages saved for offline use hold the same data, saved under the same label.
+  const [pages, snapshot] = await Promise.all([clearOfflinePages(buster), removeSnapshot(buster)]);
+  return pages && snapshot;
+}
+
+async function removeSnapshot(buster: string | undefined): Promise<boolean> {
+  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") return true;
   try {
     const db = await getDb();
     if (!db) return true;

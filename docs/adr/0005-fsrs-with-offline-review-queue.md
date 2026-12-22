@@ -20,10 +20,20 @@ connection must never lose a review.
 - The sync route sorts reviews by time and skips any whose exact timestamp
   `review_logs` already has, so replaying the same queued review twice is safe.
   The client clears only the reviews the server acknowledged.
-- Known gap: an online review that the server saved but whose response was lost
-  is queued again with a new client timestamp, so sync can apply that rating a
-  second time. Closing it (a client review id sent online and offline) is part
-  of the offline work in the portfolio plan.
+- The player picks one rating time per review and sends it online too. If the
+  server saved an online review but its answer was lost, the queued copy has the
+  same time, so sync skips it, and a retried online request gets the saved card
+  back instead of a second rating. The device's time is kept as the review's
+  time, as sync does, but a time ahead of the server is not used for scheduling.
+  The card update only applies when the card's `reps` is still what the server
+  read, and the log row is written from that update in the same statement, so two
+  racing requests for one rating save it once.
+- The service worker (`public/sw.js`) saves each app page the learner opens,
+  network first, so the app still opens offline and the review player can work
+  from its IndexedDB copy. A page never opened gets a short offline notice. The
+  saved pages are kept per account and served only for the account the app has
+  confirmed as signed in. They are deleted with the rest of the device's study
+  data on sign-out or a 401, and when the sign-in page is opened.
 - New cards per day and session length are capped per learner
   (`review_settings`).
 

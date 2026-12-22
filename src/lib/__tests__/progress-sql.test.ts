@@ -139,42 +139,83 @@ describe("daily reminder on Postgres", () => {
     await store.saveReminderSettings(USER, { enabled: true, hour: 21 });
 
     // 20:30 Cairo: before the chosen hour.
-    expect(await store.claimDueReminders(NOW, 20, 50)).toEqual([]);
+    expect(await store.claimDueReminders(NOW, 50)).toEqual([]);
     const at21 = new Date("2026-12-19T19:05:00Z");
-    expect(await store.claimDueReminders(at21, 21, 50)).toEqual([USER]);
+    expect(await store.claimDueReminders(at21, 50)).toEqual([USER]);
     await store.finishClaim(USER, at21);
     // A second run in the same hour (or a retry) sends nothing.
-    expect(await store.claimDueReminders(at21, 21, 50)).toEqual([]);
-    expect(await store.claimDueReminders(new Date("2026-12-19T21:05:00Z"), 23, 50)).toEqual([]);
+    expect(await store.claimDueReminders(at21, 50)).toEqual([]);
+    expect(await store.claimDueReminders(new Date("2026-12-19T21:05:00Z"), 50)).toEqual([]);
     // Next Cairo day.
     const nextDay = new Date("2026-12-20T19:05:00Z");
-    expect(await store.claimDueReminders(nextDay, 21, 50)).toEqual([USER]);
+    expect(await store.claimDueReminders(nextDay, 50)).toEqual([USER]);
     await store.finishClaim(USER, nextDay);
   });
 
   it("lets the next run retry a claim whose run died before finishing", async () => {
     const store = await import("@/lib/reminders/store");
     const claimedAt = new Date("2026-12-21T19:05:00Z");
-    expect(await store.claimDueReminders(claimedAt, 21, 50)).toEqual([USER]);
+    expect(await store.claimDueReminders(claimedAt, 50)).toEqual([USER]);
     // The run is cut off here (route timeout): no finishClaim, no releaseClaim.
     const soon = new Date(claimedAt.getTime() + 5 * 60_000);
-    expect(await store.claimDueReminders(soon, 21, 50)).toEqual([]);
+    expect(await store.claimDueReminders(soon, 50)).toEqual([]);
     const nextRun = new Date(claimedAt.getTime() + 60 * 60_000);
-    expect(await store.claimDueReminders(nextRun, 22, 50)).toEqual([USER]);
+    expect(await store.claimDueReminders(nextRun, 50)).toEqual([USER]);
     await store.finishClaim(USER, nextRun);
-    expect(await store.claimDueReminders(new Date(nextRun.getTime() + 60 * 60_000), 23, 50)).toEqual([]);
+    expect(await store.claimDueReminders(new Date(nextRun.getTime() + 60 * 60_000), 50)).toEqual([]);
   });
 
   it("retries an interrupted 11 PM reminder at the half-hour run, before midnight", async () => {
     const store = await import("@/lib/reminders/store");
     await store.saveReminderSettings(USER, { enabled: true, hour: 23 });
     const at2307 = new Date("2026-12-27T21:07:00Z"); // 23:07 Cairo
-    expect(await store.claimDueReminders(at2307, 23, 50)).toEqual([USER]);
+    expect(await store.claimDueReminders(at2307, 50)).toEqual([USER]);
     // Cut off before finishing; the :37 run of the same hour picks it up.
     const at2337 = new Date("2026-12-27T21:37:00Z");
-    expect(await store.claimDueReminders(at2337, 23, 50)).toEqual([USER]);
+    expect(await store.claimDueReminders(at2337, 50)).toEqual([USER]);
     await store.finishClaim(USER, at2337);
     await store.saveReminderSettings(USER, { hour: 21 });
+  });
+
+  it("follows the learner's own time zone for the hour and the day", async () => {
+    const store = await import("@/lib/reminders/store");
+    const { acceptedTimeZone } = await import("@/lib/reminders/time-zone");
+    const timeZone = await acceptedTimeZone("America/New_York");
+    expect(timeZone).toBe("America/New_York");
+    await store.saveReminderSettings(USER, { enabled: true, hour: 8, timeZone: timeZone! });
+    expect(await store.getReminderSettings(USER)).toMatchObject({
+      hour: 8,
+      timeZone: "America/New_York",
+    });
+
+    // 07:05 in New York (14:05 in Cairo): not yet.
+    expect(await store.claimDueReminders(new Date("2026-12-28T12:05:00Z"), 50)).toEqual([]);
+    const at8 = new Date("2026-12-28T13:05:00Z"); // 08:05 in New York
+    expect(await store.claimDueReminders(at8, 50)).toEqual([USER]);
+    await store.finishClaim(USER, at8);
+    const [row] = await (holder.db as ReturnType<typeof drizzle>)
+      .select({ lastSentDay: schema.studyReminders.lastSentDay })
+      .from(schema.studyReminders)
+      .where(eq(schema.studyReminders.userId, USER));
+    expect(row.lastSentDay).toBe("2026-12-28");
+    // 23:30 on the 28th in New York is already the 29th in Cairo: still the same day here.
+    expect(await store.claimDueReminders(new Date("2026-12-29T04:30:00Z"), 50)).toEqual([]);
+    // The next New York morning.
+    const nextMorning = new Date("2026-12-29T13:05:00Z");
+    expect(await store.claimDueReminders(nextMorning, 50)).toEqual([USER]);
+    await store.finishClaim(USER, nextMorning);
+
+    await (holder.db as ReturnType<typeof drizzle>)
+      .update(schema.studyReminders)
+      .set({ timeZone: null, reminderHour: 21 })
+      .where(eq(schema.studyReminders.userId, USER));
+  });
+
+  it("accepts only time zones that both the browser and Postgres know", async () => {
+    const { acceptedTimeZone } = await import("@/lib/reminders/time-zone");
+    expect(await acceptedTimeZone("europe/berlin")).toBe("Europe/Berlin");
+    expect(await acceptedTimeZone("Mars/Olympus_Mons")).toBeNull();
+    expect(await acceptedTimeZone(undefined)).toBeNull();
   });
 
   it("reads the facts for the reminder text", async () => {
@@ -202,7 +243,7 @@ describe("daily reminder on Postgres", () => {
   it("skips suspended accounts", async () => {
     const store = await import("@/lib/reminders/store");
     await db.update(schema.users).set({ accessStatus: "revoked" });
-    expect(await store.claimDueReminders(new Date("2026-12-26T19:05:00Z"), 21, 50)).toEqual([]);
+    expect(await store.claimDueReminders(new Date("2026-12-26T19:05:00Z"), 50)).toEqual([]);
     await db.update(schema.users).set({ accessStatus: "active" });
   });
 });
@@ -212,10 +253,68 @@ describe("changing the reminder hour", () => {
     const store = await import("@/lib/reminders/store");
     await store.saveReminderSettings(USER, { enabled: true, hour: 8 });
     const morning = new Date("2026-12-22T07:05:00Z"); // 09:05 Cairo
-    expect(await store.claimDueReminders(morning, 9, 50)).toEqual([USER]);
+    expect(await store.claimDueReminders(morning, 50)).toEqual([USER]);
     await store.finishClaim(USER, morning);
     await store.saveReminderSettings(USER, { hour: 10 });
-    expect(await store.claimDueReminders(new Date("2026-12-22T08:05:00Z"), 10, 50)).toEqual([]);
+    expect(await store.claimDueReminders(new Date("2026-12-22T08:05:00Z"), 50)).toEqual([]);
+  });
+});
+
+describe("changing the reminder time zone", () => {
+  const lastSentDay = async () => {
+    const [row] = await (holder.db as ReturnType<typeof drizzle>)
+      .select({ lastSentDay: schema.studyReminders.lastSentDay })
+      .from(schema.studyReminders)
+      .where(eq(schema.studyReminders.userId, USER));
+    return row.lastSentDay;
+  };
+
+  it("keeps a live claim exclusive and finishes it for the day it was taken", async () => {
+    const store = await import("@/lib/reminders/store");
+    await store.saveReminderSettings(USER, { enabled: true, hour: 0, timeZone: "Africa/Cairo" });
+    // 00:30 on the 29th in Cairo, still the 28th in New York.
+    const claimedAt = new Date("2026-12-28T22:30:00Z");
+    expect(await store.claimDueReminders(claimedAt, 50)).toEqual([USER]);
+    // The learner saves a new zone a minute later, while the run is still sending.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(claimedAt.getTime() + 60_000));
+    try {
+      await store.saveReminderSettings(USER, { timeZone: "America/New_York" });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await lastSentDay()).toBe("2026-12-29~pending");
+    // Another run inside the lease can't take it.
+    const soon = new Date(claimedAt.getTime() + 2 * 60_000);
+    expect(await store.claimDueReminders(soon, 50)).toEqual([]);
+    await store.finishClaim(USER, soon);
+    expect(await lastSentDay()).toBe("2026-12-29");
+  });
+
+  it("drops a day finished in the old zone's calendar", async () => {
+    const store = await import("@/lib/reminders/store");
+    await store.saveReminderSettings(USER, { enabled: true, hour: 0, timeZone: "Africa/Cairo" });
+    const sentAt = new Date("2026-12-30T22:30:00Z"); // 00:30 on the 31st in Cairo
+    expect(await store.claimDueReminders(sentAt, 50)).toEqual([USER]);
+    await store.finishClaim(USER, sentAt);
+    expect(await lastSentDay()).toBe("2026-12-31");
+
+    // Same zone saved again: nothing changes.
+    await store.saveReminderSettings(USER, { timeZone: "Africa/Cairo" });
+    expect(await lastSentDay()).toBe("2026-12-31");
+
+    // In New York that reminder came on the 30th, so the 31st there still gets one.
+    await store.saveReminderSettings(USER, { timeZone: "America/New_York" });
+    expect(await lastSentDay()).toBeNull();
+    const nyMidnight = new Date("2026-12-31T05:30:00Z"); // 00:30 on the 31st in New York
+    expect(await store.claimDueReminders(nyMidnight, 50)).toEqual([USER]);
+    await store.finishClaim(USER, nyMidnight);
+
+    await store.saveReminderSettings(USER, { hour: 21, timeZone: "Africa/Cairo" });
+    await (holder.db as ReturnType<typeof drizzle>)
+      .update(schema.studyReminders)
+      .set({ timeZone: null, lastSentDay: null })
+      .where(eq(schema.studyReminders.userId, USER));
   });
 });
 
@@ -319,14 +418,14 @@ describe("hourly sweep", () => {
   it("claims in batches and claims nobody twice", async () => {
     const store = await import("@/lib/reminders/store");
     const at = new Date("2026-12-23T18:05:00Z"); // 20:05 Cairo
-    const first = await store.claimDueReminders(at, 20, 2);
+    const first = await store.claimDueReminders(at, 2);
     expect(first).toHaveLength(2);
-    const rest = await store.claimDueReminders(at, 20, 2, first);
+    const rest = await store.claimDueReminders(at, 2, first);
     expect(rest).toHaveLength(1);
-    expect(await store.claimDueReminders(at, 20, 2, [...first, ...rest])).toEqual([]);
+    expect(await store.claimDueReminders(at, 2, [...first, ...rest])).toEqual([]);
     // A released claim is eligible again the same day.
     await store.releaseClaim(rest[0], at);
-    expect(await store.claimDueReminders(at, 20, 2)).toEqual(rest);
+    expect(await store.claimDueReminders(at, 2)).toEqual(rest);
   });
 
   it("sends in batches and gives failed users back to the next run", async () => {
@@ -384,6 +483,6 @@ describe("hourly sweep", () => {
     });
     expect(result).toMatchObject({ users: 0, more: true });
     const store = await import("@/lib/reminders/store");
-    expect(await store.claimDueReminders(new Date("2026-12-25T18:05:00Z"), 20, 50)).toHaveLength(3);
+    expect(await store.claimDueReminders(new Date("2026-12-25T18:05:00Z"), 50)).toHaveLength(3);
   });
 });

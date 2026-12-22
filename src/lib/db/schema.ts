@@ -886,8 +886,10 @@ export const studyReminders = pgTable(
       .primaryKey()
       .references(() => users.id, { onDelete: "cascade" }),
     enabled: boolean("enabled").notNull().default(false),
-    /** Local hour (0-23) in the study time zone. */
+    /** Local hour (0-23) in the learner's time zone. */
     reminderHour: integer("reminder_hour").notNull().default(20),
+    /** IANA time zone of the learner's device, e.g. "Europe/Berlin"; null means Cairo. */
+    timeZone: text("time_zone"),
     /** YYYY-MM-DD of the last day a reminder was handled, so each day sends at most once. */
     lastSentDay: text("last_sent_day"),
     createdAt: timestamp("created_at").notNull().defaultNow(),

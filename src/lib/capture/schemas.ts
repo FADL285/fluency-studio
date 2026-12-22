@@ -77,6 +77,12 @@ export const fsrsReviewRequestSchema = z.object({
   cardId: z.string().trim().min(1),
   rating: z.enum(["again", "hard", "good", "easy"]),
   durationMs: reviewDurationMs,
+  /**
+   * When the learner rated the card. The player sends the same time again if it has to
+   * queue the review offline, so a review the server saved but never confirmed is
+   * recognised on sync instead of being applied twice.
+   */
+  reviewedAt: z.string().datetime().optional(),
 });
 
 export const fsrsSyncRequestSchema = z.object({

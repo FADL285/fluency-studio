@@ -90,7 +90,7 @@ sequenceDiagram
   participant DB as Postgres
 
   U->>F: rate card (Again / Hard / Good / Easy)
-  F->>R: cardId, rating, durationMs
+  F->>R: cardId, rating, durationMs, reviewedAt
   alt online
     R->>R: ts-fsrs computes the next due date (lib/fsrs/scheduler.ts)
     R->>DB: update fsrs_cards, insert review_logs
@@ -108,9 +108,17 @@ sequenceDiagram
 ```
 
 The sync route matches each queued review against `review_logs` by card and
-exact time, so replaying the same queue twice never counts a review twice. One
-gap remains: if an online review is saved but its response is lost, the player
-queues it again with a new time, and sync can apply that rating once more.
+exact time, so replaying the same queue twice never counts a review twice. The
+player sends the same rating time online and in the queue, so an online review
+that was saved but never confirmed is skipped on sync too.
+
+The app itself opens offline: the service worker keeps a copy of every app page
+the learner has opened (network first) and serves it when the network is gone.
+A page never opened on the device gets a short offline notice with a link to
+Review. Pages are saved per account, and only for the account the app shell has
+confirmed as signed in: signing out, a 401, or opening the sign-in page removes
+that mark and the saved pages, so a later offline visit never shows another
+session's copy.
 
 ## Capturing a word
 
@@ -175,7 +183,7 @@ sequenceDiagram
   participant D as Learner's device
 
   GH->>C: Authorization: Bearer CRON_SECRET
-  C->>DB: learners whose hour (Cairo) has come and who have cards due
+  C->>DB: learners whose hour has come in their own time zone
   loop each learner
     C->>DB: claim today's send (10-minute lease)
     C->>WP: push to each saved subscription
@@ -186,5 +194,5 @@ sequenceDiagram
 ```
 
 A claim that never finishes expires after 10 minutes, so a later run the same
-Cairo day sends it. One left by the day's last run is dropped, because claims
+local day sends it. One left by the day's last run is dropped, because claims
 are per day. A learner gets at most one reminder a day.

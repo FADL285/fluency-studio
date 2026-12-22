@@ -418,6 +418,8 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
         Math.min(300_000, Date.now() - cardShownAtRef.current),
       );
       const cardId = current.card.id;
+      // One time for this rating, online or queued, so the server can tell a retry apart.
+      const reviewedAt = new Date().toISOString();
       let queuedOffline = false;
 
       try {
@@ -428,7 +430,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
         const response = await fetch("/api/fsrs/review", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cardId, rating, durationMs }),
+          body: JSON.stringify({ cardId, rating, durationMs, reviewedAt }),
         });
 
         if (!response.ok) {
@@ -448,7 +450,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             userId: userScopeId,
             cardId,
             rating,
-            reviewedAt: new Date().toISOString(),
+            reviewedAt,
             durationMs,
           });
         } catch {

@@ -16,9 +16,18 @@ free plan only runs cron jobs once a day, which cannot hit each learner's hour.
   shared `CRON_SECRET`, compared in constant time.
 - The sweep finds learners whose hour has come and who have cards due, and
   claims today's send with a conditional update that acts as a 10-minute lease.
-  A later run the same Cairo day retries a claim that never finished; a claim
-  left unfinished by the last run of the day (23:07) is not retried the next
+  A later run the same local day retries a claim that never finished; a claim
+  left unfinished by the last run of the learner's day is not retried the next
   day. Each learner gets at most one reminder a day.
+- The hour and the day are read in the learner's own time zone. The browser
+  sends its IANA zone when the reminder is turned on or its hour changes; the
+  server keeps it in `study_reminders.time_zone` only if both the runtime and
+  Postgres know it, so one bad value can't fail the sweep. Without one, Cairo
+  is used. The sweep works out each learner's local hour and date in SQL.
+  A claim keeps the day it was taken for until it is finished or released, even
+  if the learner changes zone meanwhile. A day finished in the old zone is
+  dropped on a zone change, and the real delivery time (checked in the new zone)
+  stops a second reminder on the same local day.
 
 ## Alternatives considered
 
@@ -29,7 +38,8 @@ free plan only runs cron jobs once a day, which cannot hit each learner's hour.
 ## Consequences
 
 - Reminders can arrive up to an hour after the chosen time.
-- Reminder hours are in Cairo time for everyone. Per-learner time zones are
-  planned.
+- A learner who travels gets reminders in the zone of the device that last
+  turned the reminder on or changed its hour. The streak and the progress page
+  still count days in Cairo time.
 - Push delivery depends on the browser's push service and can only be tested
   on a real device.

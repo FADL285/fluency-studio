@@ -178,6 +178,7 @@ All supported variables are listed in `.env.example`:
 - every main page loads with no Content-Security-Policy violation, the bottom navigation works, and unknown pages answer 404
 - a captured phrase is saved and can be found in the vault
 - rating a flashcard moves the session forward, and a review made offline is queued and synced when the connection returns
+- pages opened before still open offline through the service worker, the navigation still works, and a page never opened shows an offline notice
 
 ```bash
 pnpm build
@@ -309,7 +310,7 @@ Removing `OWNER_EMAIL` reopens signup. Only an active account can administer the
 2. Import the repository in Vercel (set the Root Directory if deploying from a monorepo, otherwise leave at `/`).
 3. Configure `DATABASE_URL`, `GEMINI_API_KEY`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` (matching your production `https://...` domain) in Vercel Environment Variables.
 4. Run `pnpm db:migrate` and `pnpm db:seed` against your production Neon database. A database first set up with `db:push` needs `pnpm db:baseline` once before that (see [docs/database.md](docs/database.md)).
-5. Optional daily review reminder: run `scripts/setup-daily-reminders.sh` from the repo root with the `vercel` and `gh` CLIs signed in. It generates the VAPID keys and a `CRON_SECRET`, sets them in Vercel Production, adds the same `CRON_SECRET` as a GitHub Actions secret and redeploys Production. Set `APP_URL` (env for the script, repository variable for the workflow) if the app is not on `https://fluency-studio.fadl.info`. Vercel Schedules (`vercel.json`) calls the app within 15 minutes of every hour, using `CRON_SECRET` from Vercel Production. `.github/workflows/daily-reminders.yml` stays as a backup, because GitHub often skips or delays scheduled runs; each learner gets one reminder a day at the hour they pick on `/progress` (Cairo time), only when cards are due. On iPhone, notifications work only after Add to Home Screen.
+5. Optional daily review reminder: run `scripts/setup-daily-reminders.sh` from the repo root with the `vercel` and `gh` CLIs signed in. It generates the VAPID keys and a `CRON_SECRET`, sets them in Vercel Production, adds the same `CRON_SECRET` as a GitHub Actions secret and redeploys Production. Set `APP_URL` (env for the script, repository variable for the workflow) if the app is not on `https://fluency-studio.fadl.info`. Vercel Schedules (`vercel.json`) calls the app within 15 minutes of every hour, using `CRON_SECRET` from Vercel Production. `.github/workflows/daily-reminders.yml` stays as a backup, because GitHub often skips or delays scheduled runs; each learner gets one reminder a day at the hour they pick on `/progress`, in their device's time zone, only when cards are due. On iPhone, notifications work only after Add to Home Screen.
 
 ---
 

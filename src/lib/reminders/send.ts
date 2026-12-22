@@ -1,5 +1,4 @@
 import { WebPushError, sendNotification } from "web-push";
-import { STUDY_TIME_ZONE } from "@/lib/daily-plan/activity";
 import { getPushConfig, isAllowedPushEndpoint, type PushConfig } from "./config";
 import { buildReminderMessage, type ReminderMessage } from "./message";
 import {
@@ -7,6 +6,7 @@ import {
   deliveredToday,
   forgetEndpoint,
   getReminderFacts,
+  getReminderTimeZone,
   listSubscriptions,
   finishClaim,
   markDelivered,
@@ -89,16 +89,6 @@ export async function sendToUser(
   return result;
 }
 
-/** Current hour (0-23) in the study time zone. */
-export function studyHour(now: Date): number {
-  const hour = new Intl.DateTimeFormat("en-GB", {
-    timeZone: STUDY_TIME_ZONE,
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).format(now);
-  return Number(hour);
-}
-
 export function reminderPayload(message: ReminderMessage): PushPayload {
   return { ...message, tag: "daily-review" };
 }
@@ -130,12 +120,13 @@ async function remindUser(
   totals: SweepResult,
 ): Promise<UserOutcome> {
   try {
+    const timeZone = await getReminderTimeZone(userId);
     // A claim taken over from a run that died may already have been delivered.
-    if (await deliveredToday(userId, now)) {
+    if (await deliveredToday(userId, now, timeZone)) {
       await finishClaim(userId, now);
       return "skipped";
     }
-    const message = buildReminderMessage(await getReminderFacts(userId, now));
+    const message = buildReminderMessage(await getReminderFacts(userId, now, timeZone));
     if (!message) {
       await finishClaim(userId, now);
       return "skipped";
@@ -184,7 +175,6 @@ export async function runReminderSweep(
   const batchSize = options.batchSize ?? SWEEP_BATCH_SIZE;
   const budgetMs = options.budgetMs ?? SWEEP_BUDGET_MS;
   const started = Date.now();
-  const hour = studyHour(now);
   const totals: SweepResult = {
     users: 0,
     notified: 0,
@@ -202,7 +192,7 @@ export async function runReminderSweep(
       totals.more = true;
       break;
     }
-    const userIds = await claimDueReminders(now, hour, batchSize, [...seen]);
+    const userIds = await claimDueReminders(now, batchSize, [...seen]);
     if (userIds.length === 0) break;
     userIds.forEach((id) => seen.add(id));
     totals.users += userIds.length;

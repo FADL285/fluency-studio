@@ -15,6 +15,13 @@
       "when": 1797934515565,
       "tag": "0001_ai_usage_daily",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797952117072,
+      "tag": "0002_reminder_time_zone",
+      "breakpoints": true
     }
   ]
 }
