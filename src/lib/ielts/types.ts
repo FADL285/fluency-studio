@@ -75,3 +75,38 @@ export interface WeaknessInsightDto {
   recommendedAction: string;
   route: string;
 }
+
+export interface BandEstimatorDto {
+  overallBand: number;
+  targetBand: number;
+  gapToTarget: number;
+  bySkill: {
+    reading: number;
+    listening: number;
+    writing: number;
+    speaking: number;
+  };
+  criteriaAverages: {
+    taskResponse: number;
+    coherenceCohesion: number;
+    lexicalResource: number;
+    grammaticalRangeAccuracy: number;
+  };
+}
+
+export interface AssistantSnapshotSummary {
+  overallCefr: CefrLevel;
+  estimatedIeltsBand: number;
+  targetIeltsBand: number;
+  ieltsTrack: IeltsTrack;
+  dueCardsCount: number;
+  lapsedCardsCount: number;
+  struggleVocabCount: number;
+  topWeakSoundsCount: number;
+  correctionsCount: number;
+  vocabCount: number;
+  curriculumCompletedCount: number;
+  curriculumTotalCount: number;
+  latestBenchmarkScore: number | null;
+  benchmarkDue: boolean;
+}

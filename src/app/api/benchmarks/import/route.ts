@@ -12,10 +12,7 @@ import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { mapEfSetScore, roundIeltsBand, toStandardCefr } from "@/lib/ielts/scoring";
 import { safeFetchText } from "@/lib/security/safe-fetch";
-import {
-  getWeaknessInsightsForUser,
-  saveBenchmarkForUser,
-} from "@/lib/ielts/store";
+import { getWeaknessInsightsForUser, saveBenchmarkForUser } from "@/lib/ielts/store";
 import type { BenchmarkTestDto } from "@/lib/ielts/types";
 import type { CefrLevel } from "@/lib/types/domain";
 

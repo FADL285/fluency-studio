@@ -16,7 +16,7 @@ import {
   clearAssistantThreadForUser,
   getAssistantStateForUser,
   type LearnerRagContext,
-} from "@/lib/ielts/store";
+} from "@/lib/ielts/assistant";
 import type { AssistantMessageDto } from "@/lib/ielts/types";
 
 export const runtime = "nodejs";

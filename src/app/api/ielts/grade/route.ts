@@ -20,12 +20,8 @@ import {
   gradeIeltsWritingDeterministic,
   roundIeltsBand,
 } from "@/lib/ielts/scoring";
-import {
-  getWeaknessInsightsForUser,
-  IELTS_LISTENING_DRILLS,
-  IELTS_READING_DRILLS,
-  saveIeltsAttemptForUser,
-} from "@/lib/ielts/store";
+import { getWeaknessInsightsForUser, saveIeltsAttemptForUser } from "@/lib/ielts/store";
+import { IELTS_LISTENING_DRILLS, IELTS_READING_DRILLS } from "@/lib/ielts/content";
 import type { IeltsWritingGradingResult } from "@/lib/ielts/types";
 
 export const runtime = "nodejs";
