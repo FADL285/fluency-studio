@@ -304,9 +304,21 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
         stopSpeaking();
         return;
       }
-      speak(cleanText, { accent: preferredAccent, rate: speed });
+      const handleFailure = () => {
+        toast.error("Audio playback failed on this device.", { id: "segment-audio" });
+        // Without its own audio or video, the timeline would move on in silence.
+        if (!item.audioUrl && !iframeRef.current) stopAllPlayback();
+      };
+      const started = speak(cleanText, {
+        accent: preferredAccent,
+        rate: speed,
+        onDone: (outcome) => {
+          if (outcome === "failed") handleFailure();
+        },
+      });
+      if (!started) handleFailure();
     },
-    [preferredAccent],
+    [item.audioUrl, preferredAccent, stopAllPlayback],
   );
 
   const seekToTime = React.useCallback(
@@ -743,7 +755,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
       <Tabs
         value={activeTab}
         onValueChange={(next) => {
-          stopSpeaking();
+          stopAllPlayback();
           setActiveTab(next as StudioModeTab);
         }}
       >
