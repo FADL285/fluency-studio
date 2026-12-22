@@ -73,8 +73,8 @@ export default function RootLayout({
             }}
           />
           <SwRegister />
-          {/* Real-user Core Web Vitals; only reports on Vercel once Speed Insights is enabled. */}
-          <SpeedInsights />
+          {/* Real-user Core Web Vitals. Vercel serves the script only on its own deployments, so skip it elsewhere (self-hosted, local). */}
+          {process.env.VERCEL ? <SpeedInsights /> : null}
         </ThemeProvider>
       </body>
     </html>
