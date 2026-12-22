@@ -13,6 +13,7 @@ import {
   PRIMARY_GEMINI_MODEL,
 } from "@/lib/ai/client";
 import { generateForTask } from "@/lib/ai/generate";
+import { AiQuotaExceededError, aiQuotaMessage } from "@/lib/ai/quota";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { journalSubmitSchema } from "@/lib/speaking/analysis";
 import {
@@ -54,6 +55,7 @@ function normalizeAudioPayload(
 }
 
 async function transcribeJournalVoiceNote(params: {
+  userId: string;
   audioBase64: string;
   mimeType: string;
   promptEn?: string;
@@ -77,7 +79,7 @@ async function transcribeJournalVoiceNote(params: {
           primaryModel: PRIMARY_GEMINI_MODEL,
           fallbackModel: FALLBACK_GEMINI_MODEL,
           runModel: async (model) => {
-            const response = await generateForTask(ai, "journal_transcribe", {
+            const response = await generateForTask(ai, params.userId, "journal_transcribe", {
               model,
               contents: [
                 {
@@ -128,7 +130,9 @@ async function transcribeJournalVoiceNote(params: {
         if (result.data.transcript.trim().length >= 5) {
           return result.data.transcript.trim();
         }
-      } catch {
+      } catch (error) {
+        // Over the daily limit the recording must not be replaced by a canned passage.
+        if (error instanceof AiQuotaExceededError) throw error;
         // Fall through to deterministic demo transcript if audio transcription fails transiently.
       }
     }
@@ -192,11 +196,18 @@ export async function POST(request: Request) {
       envelope.data.mimeType,
     );
     if (normalizedAudio) {
-      resolvedEntryText = await transcribeJournalVoiceNote({
-        audioBase64: normalizedAudio.base64,
-        mimeType: normalizedAudio.mimeType,
-        promptEn: envelope.data.promptEn,
-      });
+      try {
+        resolvedEntryText = await transcribeJournalVoiceNote({
+          userId: user.id,
+          audioBase64: normalizedAudio.base64,
+          mimeType: normalizedAudio.mimeType,
+          promptEn: envelope.data.promptEn,
+        });
+      } catch (error) {
+        // The browser keeps the recording when the request fails, so it can be sent again.
+        if (!(error instanceof AiQuotaExceededError)) throw error;
+        return NextResponse.json({ error: aiQuotaMessage(error) }, { status: 429 });
+      }
     }
   }
 

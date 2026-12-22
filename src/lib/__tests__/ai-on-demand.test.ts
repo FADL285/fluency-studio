@@ -76,7 +76,7 @@ describe("word lookup", () => {
   it("labels the fallback as a saved meaning only when the word has a real one", async () => {
     generateForTask.mockRejectedValue(new Error("down"));
     const ask = (existingItem: typeof saved) =>
-      lookupWordInContext({ word: "zephyr", sentence: "A zephyr, while the AI is down.", existingItem });
+      lookupWordInContext({ userId: "learner-1", word: "zephyr", sentence: "A zephyr, while the AI is down.", existingItem });
     expect((await ask(saved)).source).toBe("vault");
     expect((await ask({ ...saved, primaryMeaningAr: 'تعبير محفوظ للمراجعة: "x"' })).source).toBeUndefined();
   });

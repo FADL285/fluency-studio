@@ -4,6 +4,7 @@ import {
   type GenerateContentResponse,
   type GoogleGenAI,
 } from "@google/genai";
+import { claimAiRequest } from "@/lib/ai/quota";
 
 /**
  * How much each task may think. Thinking tokens bill at the output rate and
@@ -56,12 +57,19 @@ function logUsage(task: AiTask, model: string, response: GenerateContentResponse
   );
 }
 
-/** The one way to call a Gemini text model: applies the task's thinking level and logs its tokens. */
+/**
+ * The one way to call a Gemini text model: counts the call against the learner's daily
+ * limit (throws `AiQuotaExceededError` past it), applies the task's thinking level and
+ * logs its tokens.
+ */
 export async function generateForTask(
   ai: GoogleGenAI,
+  /** The learner the call is for; it counts against their daily limit. */
+  userId: string,
   task: AiTask,
   request: GenerateContentParameters,
 ): Promise<GenerateContentResponse> {
+  await claimAiRequest(userId);
   const thinkingLevel = thinkingLevelFor(task, request.model);
   const response = await ai.models.generateContent({
     ...request,

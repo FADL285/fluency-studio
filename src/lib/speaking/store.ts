@@ -618,6 +618,7 @@ function buildDeterministicJournalAnalysis(entryText: string): z.infer<
 }
 
 async function analyzeJournalWithGeminiOrFallback(params: {
+  userId: string;
   entryText: string;
   promptEn: string;
   mood?: string;
@@ -641,7 +642,7 @@ async function analyzeJournalWithGeminiOrFallback(params: {
       primaryModel: PRIMARY_GEMINI_MODEL,
       fallbackModel: FALLBACK_GEMINI_MODEL,
       runModel: async (model) => {
-        const response = await generateForTask(ai, "speaking_journal", {
+        const response = await generateForTask(ai, params.userId, "speaking_journal", {
           model,
           contents: [
             `Prompt: "${params.promptEn}"`,
@@ -759,6 +760,7 @@ export async function createJournalEntryForUser(
   const mood = validated.mood?.trim() || null;
 
   const analysis = await analyzeJournalWithGeminiOrFallback({
+    userId,
     entryText: validated.entryText,
     promptEn,
     mood: mood ?? undefined,

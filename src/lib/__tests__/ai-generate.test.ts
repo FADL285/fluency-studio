@@ -3,6 +3,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateForTask, thinkingLevelFor } from "@/lib/ai/generate";
+
+const claimAiRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ai/quota", () => ({ claimAiRequest }));
 import { buildHighlightActionPrompt } from "@/lib/ai/prompts";
 
 function fakeClient(usageMetadata?: Record<string, number>) {
@@ -16,7 +19,7 @@ describe("generateForTask", () => {
   it("caps thinking on the primary model and keeps the rest of the config", async () => {
     vi.spyOn(console, "info").mockImplementation(() => {});
     const { ai, generateContent } = fakeClient();
-    await generateForTask(ai, "word_lookup", {
+    await generateForTask(ai, "learner-1", "word_lookup", {
       model: "gemini-helium",
       contents: "swamped",
       config: { responseMimeType: "application/json" },
@@ -29,6 +32,25 @@ describe("generateForTask", () => {
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       },
     });
+  });
+
+  it("counts every call against the learner's daily limit before calling Gemini", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const { ai, generateContent } = fakeClient();
+    await generateForTask(ai, "learner-1", "word_lookup", { model: "gemini-helium", contents: "x" });
+    expect(claimAiRequest).toHaveBeenCalledWith("learner-1");
+    expect(claimAiRequest.mock.invocationCallOrder[0]).toBeLessThan(
+      generateContent.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("does not call Gemini once the learner is over the limit", async () => {
+    claimAiRequest.mockRejectedValueOnce(new Error("over the limit"));
+    const { ai, generateContent } = fakeClient();
+    await expect(
+      generateForTask(ai, "learner-1", "word_lookup", { model: "gemini-helium", contents: "x" }),
+    ).rejects.toThrow("over the limit");
+    expect(generateContent).not.toHaveBeenCalled();
   });
 
   it("gives grading more room than lookups", () => {
@@ -44,7 +66,7 @@ describe("generateForTask", () => {
   it("logs the task and token counts but none of the learner's text", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const { ai } = fakeClient({ promptTokenCount: 700, candidatesTokenCount: 500, thoughtsTokenCount: 90 });
-    await generateForTask(ai, "speaking_journal", { model: "gemini-helium", contents: "my private day" });
+    await generateForTask(ai, "learner-1", "speaking_journal", { model: "gemini-helium", contents: "my private day" });
     const line = info.mock.calls[0].join(" ");
     expect(line).toContain('"task":"speaking_journal"');
     expect(line).toContain('"input":700,"output":500,"thinking":90');

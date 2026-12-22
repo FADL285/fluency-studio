@@ -101,6 +101,7 @@ All supported variables are listed in `.env.example`:
 | :--- | :--- | :--- |
 | `DATABASE_URL` | Optional (Live DB) | Neon Postgres connection string. Leave unset for Local Demo Mode. |
 | `GEMINI_API_KEY` | Optional (Live AI) | Google AI Studio API key for Gemini text, Vision OCR, 768d embeddings, and Live Voice ephemeral tokens. |
+| `AI_DAILY_REQUEST_LIMIT` | Optional | Gemini requests each learner may make per day, counted in Cairo time (default `50`, `0` for no limit). The `OWNER_EMAIL` account is never limited. Cached answers don't count. |
 | `BETTER_AUTH_SECRET` | Required in Live Mode | Random 32+ character secret used by Better Auth to sign sessions. |
 | `BETTER_AUTH_URL` | Required in Live Mode | Base app URL (e.g. `http://localhost:3000` locally or your Vercel URL in production). |
 | `OWNER_EMAIL` | Optional | Restrict new registrations to this address and invited members. |

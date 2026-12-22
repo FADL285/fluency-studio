@@ -37,6 +37,7 @@ import type {
   YouTubeChannelSource,
 } from "@/lib/media/types";
 import { getDb, schema } from "@/lib/db";
+import { AiQuotaExceededError } from "@/lib/ai/quota";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
 
 interface StoredMediaMetadata {
@@ -442,6 +443,7 @@ function parseJsonFromGemini<T>(raw: string): T {
 }
 
 async function enrichSegmentsWithGemini(params: {
+  userId: string;
   title: string;
   segments: MediaTranscriptSegmentDto[];
 }): Promise<MediaTranscriptSegmentDto[]> {
@@ -478,7 +480,7 @@ async function enrichSegmentsWithGemini(params: {
           ),
         ].join("\n");
 
-        const response = await generateForTask(ai, "media_translate_segments", {
+        const response = await generateForTask(ai, params.userId, "media_translate_segments", {
           model,
           contents: prompt,
           config: {
@@ -599,6 +601,7 @@ function buildDeterministicQuizQuestions(
  * via `executeWithCacheAndFallback` backed by `ai_cache`.
  */
 export async function generateOrGetMediaQuiz(params: {
+  userId: string;
   mediaItem: MediaItemDto;
 }): Promise<{
   questions: MediaQuizQuestionDto[];
@@ -617,6 +620,11 @@ export async function generateOrGetMediaQuiz(params: {
     transcriptHashSeed: transcriptSummary.slice(0, 120),
   });
   const cacheStore = createRuntimeAiCacheStore("media_auto_quiz");
+
+  const fallbackQuestions = () =>
+    mediaItem.comprehensionCheck && mediaItem.comprehensionCheck.length > 0
+      ? mediaItem.comprehensionCheck
+      : buildDeterministicQuizQuestions(mediaItem);
 
   const result = await executeWithCacheAndFallback<MediaQuizQuestionDto[]>({
     cacheKey,
@@ -659,7 +667,7 @@ export async function generateOrGetMediaQuiz(params: {
       ].join("\n\n");
 
       try {
-        const response = await generateForTask(ai, "media_auto_quiz", {
+        const response = await generateForTask(ai, params.userId, "media_auto_quiz", {
           model,
           contents: prompt,
           config: {
@@ -686,6 +694,8 @@ export async function generateOrGetMediaQuiz(params: {
           }));
         }
       } catch (err) {
+        // The learner's daily limit is not a model failure: never cache a fallback for it.
+        if (err instanceof AiQuotaExceededError) throw err;
         // Re-throw 429 rate limits so executeWithCacheAndFallback switches to fallbackModel.
         if (
           err &&
@@ -699,12 +709,18 @@ export async function generateOrGetMediaQuiz(params: {
         }
       }
 
-      return mediaItem.comprehensionCheck &&
-        mediaItem.comprehensionCheck.length > 0
-        ? mediaItem.comprehensionCheck
-        : buildDeterministicQuizQuestions(mediaItem);
+      return fallbackQuestions();
     },
+  }).catch((error: unknown) => {
+    // Over the daily limit: answer from the saved or built-in questions without caching
+    // them, so the quiz is generated once the limit resets.
+    if (error instanceof AiQuotaExceededError) return null;
+    throw error;
   });
+
+  if (!result) {
+    return { questions: fallbackQuestions(), cached: false, model: "fallback" };
+  }
 
   return {
     questions: result.data,
@@ -874,6 +890,7 @@ export async function ingestAndSaveMedia(
     }
 
     segments = await enrichSegmentsWithGemini({
+      userId: input.userId,
       title: resolvedTitle,
       segments,
     });
@@ -964,6 +981,7 @@ export async function ingestAndSaveMedia(
         });
 
     segments = await enrichSegmentsWithGemini({
+      userId: input.userId,
       title: resolvedTitle,
       segments,
     });
@@ -1043,6 +1061,7 @@ export async function ingestAndSaveMedia(
   let segments = annotateSegmentHighlights(buildSegmentsFromText(articleBody));
 
   segments = await enrichSegmentsWithGemini({
+      userId: input.userId,
     title: articleTitle,
     segments,
   });

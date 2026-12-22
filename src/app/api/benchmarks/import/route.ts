@@ -9,6 +9,7 @@ import {
 } from "@/lib/ai/client";
 import { generateForTask } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { AiQuotaExceededError, aiQuotaMessage } from "@/lib/ai/quota";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { mapEfSetScore, roundIeltsBand, toStandardCefr } from "@/lib/ielts/scoring";
 import { safeFetchText } from "@/lib/security/safe-fetch";
@@ -160,6 +161,7 @@ function parseCertificateFromTextHints(params: {
 }
 
 async function extractCertificateWithGemini(params: {
+  userId: string;
   file?: { base64: string; mimeType: string } | null;
   fetchedPageText?: string;
   certificateUrl?: string;
@@ -206,7 +208,7 @@ async function extractCertificateWithGemini(params: {
   parts.push({ text: promptText });
 
   const callModel = async (model: string) => {
-    const response = await generateForTask(ai, "certificate_extract", {
+    const response = await generateForTask(ai, params.userId, "certificate_extract", {
       model,
       contents: [{ role: "user", parts }],
       config: {
@@ -331,13 +333,18 @@ export async function POST(request: Request) {
   if (isGeminiConfigured() && (normalizedFile || fetchedPageText)) {
     try {
       extracted = await extractCertificateWithGemini({
+        userId: user.id,
         file: normalizedFile,
         fetchedPageText,
         certificateUrl,
         manualNotes,
       });
       ocrUsed = normalizedFile ? "gemini_vision" : "url_parser";
-    } catch {
+    } catch (error) {
+      // Over the daily limit the certificate was never read: save nothing rather than guesses.
+      if (error instanceof AiQuotaExceededError) {
+        return NextResponse.json({ error: aiQuotaMessage(error) }, { status: 429 });
+      }
       extracted = parseCertificateFromTextHints({
         text: `${fetchedPageText} ${manualNotes ?? ""}`,
         certificateUrl,

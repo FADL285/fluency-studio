@@ -867,6 +867,7 @@ function buildGeminiShadowingPrompt(params: {
 }
 
 async function evaluateWithGemini(params: {
+  userId: string;
   targetText: string;
   accent: "US" | "UK";
   audioBase64: string;
@@ -903,7 +904,7 @@ async function evaluateWithGemini(params: {
     primaryModel: PRIMARY_GEMINI_MODEL,
     fallbackModel: FALLBACK_GEMINI_MODEL,
     runModel: async (model) => {
-      const response = await generateForTask(ai, "shadowing_evaluate", {
+      const response = await generateForTask(ai, params.userId, "shadowing_evaluate", {
         model,
         contents: [
           {
@@ -1074,6 +1075,7 @@ export async function POST(request: Request) {
   if (isGeminiConfigured() && normalizedAudio) {
     try {
       evaluation = await evaluateWithGemini({
+        userId: user.id,
         targetText,
         accent,
         audioBase64: normalizedAudio.base64,

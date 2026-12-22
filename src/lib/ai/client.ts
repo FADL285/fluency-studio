@@ -19,6 +19,7 @@ import {
 import { normalizeSessionPreview } from "@/lib/courses/extract";
 import type { SessionImportPreview } from "@/lib/courses/types";
 import type { IncomingVocabPayload } from "@/lib/fsrs/dedup";
+import { AiQuotaExceededError } from "@/lib/ai/quota";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type {
   CefrLevel,
@@ -249,11 +250,14 @@ function findDictionaryEntry(word: string): BuiltInLookupEntry | null {
   return null;
 }
 
-function buildFallbackWordLookup(params: {
-  word: string;
-  sentence: string;
-  existingItem?: VocabItemDto | null;
-}): WordLookupResponse {
+function buildFallbackWordLookup(
+  params: {
+    word: string;
+    sentence: string;
+    existingItem?: VocabItemDto | null;
+  },
+  overDailyLimit = false,
+): WordLookupResponse {
   const cleanedWord = params.word.trim();
   const normalized = normalizeLemma(cleanedWord);
   const dict = findDictionaryEntry(cleanedWord);
@@ -318,7 +322,9 @@ function buildFallbackWordLookup(params: {
     normalizedLemma: normalized,
     ipa: `/${normalized}/`,
     contextMeaningAr: `تعبير إنجليزي مهم في السياق ده ("${cleanedWord}")`,
-    contextExplanationAr: `في الجملة "${params.sentence}"، التعبير "${cleanedWord}" مستخدم كـ ${posLabel} عشان يوصّل المعنى بشكل طبيعي زي أهل اللغة. ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة، أو احفظه في خزنتك لمراجعته بالـ FSRS.`,
+    contextExplanationAr: overDailyLimit
+      ? `في الجملة "${params.sentence}"، التعبير "${cleanedWord}" مستخدم كـ ${posLabel}. خلصت طلبات الـ AI بتاعة النهارده، فده شرح مبدئي. جرّب تاني بعد نص الليل بتوقيت القاهرة، ولو حفظته دلوقتي هيتحدّث بالشرح الكامل لما تحفظه تاني.`
+      : `في الجملة "${params.sentence}"، التعبير "${cleanedWord}" مستخدم كـ ${posLabel} عشان يوصّل المعنى بشكل طبيعي زي أهل اللغة. ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة، أو احفظه في خزنتك لمراجعته بالـ FSRS.`,
     allMeanings: [
       {
         partOfSpeech: posLabel,
@@ -449,6 +455,8 @@ function parseJsonFromGemini<T>(rawText: string): T {
 
 async function runGeminiJson<T>(params: {
   task: AiTask;
+  /** The learner the call is for; it counts against their daily AI limit. */
+  userId: string;
   cacheInput: string;
   cacheParams?: Record<string, unknown>;
   context: PromptTaskContext;
@@ -478,7 +486,7 @@ async function runGeminiJson<T>(params: {
     primaryModel: PRIMARY_GEMINI_MODEL,
     fallbackModel: FALLBACK_GEMINI_MODEL,
     runModel: async (model) => {
-      const response = await generateForTask(ai, params.task, {
+      const response = await generateForTask(ai, params.userId, params.task, {
         model,
         contents: params.attachment
           ? [
@@ -526,6 +534,7 @@ export class AiUnavailableError extends Error {
  */
 export async function extractSessionContent(
   source: { slideText: string } | { file: { mimeType: string; base64: string } },
+  userId: string,
 ): Promise<SessionImportPreview> {
   if (!isGeminiConfigured()) throw new AiUnavailableError();
   const isFile = "file" in source;
@@ -535,6 +544,7 @@ export async function extractSessionContent(
     .digest("hex");
   const { data } = await runGeminiJson<unknown>({
     task: "session_extract",
+    userId,
     cacheInput: digest,
     // Raise when the prompt's fields change, so older cached answers aren't reused.
     cacheParams: { version: 2 },
@@ -558,12 +568,14 @@ type WordAnalysis = Omit<
  * unavailable or fails; `lookupWordInContext` adds the built-in fallback.
  */
 export async function analyzeWordWithAi(params: {
+  userId: string;
   word: string;
   sentence: string;
   targetCefr?: string;
 }): Promise<{ data: WordAnalysis; cached: boolean }> {
   return runGeminiJson<WordAnalysis>({
     task: "word_lookup",
+    userId: params.userId,
     cacheInput: `${params.word}::${params.sentence}`,
     cacheParams: { targetCefr: params.targetCefr ?? "B2" },
     context: "vocab",
@@ -577,6 +589,7 @@ export async function analyzeWordWithAi(params: {
  * or rich Egyptian Arabic demo dictionary when GEMINI_API_KEY is absent.
  */
 export async function lookupWordInContext(params: {
+  userId: string;
   word: string;
   sentence: string;
   targetCefr?: string;
@@ -618,8 +631,8 @@ export async function lookupWordInContext(params: {
       lookupStruggleCount: params.existingItem?.lookupStruggleCount,
       cached,
     };
-  } catch {
-    return buildFallbackWordLookup(params);
+  } catch (error) {
+    return buildFallbackWordLookup(params, error instanceof AiQuotaExceededError);
   }
 }
 
@@ -628,6 +641,7 @@ export async function lookupWordInContext(params: {
  * in conversational Egyptian Arabic, cached & 429-resilient.
  */
 export async function runHighlightAction(params: {
+  userId: string;
   selection: string;
   sentence: string;
   action: "ask_ai" | "more_examples" | "practice_now";
@@ -661,6 +675,7 @@ export async function runHighlightAction(params: {
       microDrill?: HighlightActionResponse["microDrill"];
     }>({
       task: "highlight_action",
+      userId: params.userId,
       cacheInput: `${params.selection}::${params.sentence}`,
       cacheParams: {
         action: params.action,
@@ -688,6 +703,7 @@ export async function runHighlightAction(params: {
  * ready for deduplication and FSRS scheduling.
  */
 export async function classifyCapturedContent(params: {
+  userId: string;
   text?: string;
   url?: string;
   contextSentence?: string;
@@ -701,6 +717,7 @@ export async function classifyCapturedContent(params: {
   if (isGeminiConfigured() && params.text?.trim()) {
     try {
       const lookup = await lookupWordInContext({
+        userId: params.userId,
         word: rawTerm,
         sentence: params.contextSentence?.trim() || rawTerm,
       });

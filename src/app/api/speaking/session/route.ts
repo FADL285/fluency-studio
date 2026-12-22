@@ -65,6 +65,7 @@ const sessionFinalizeSchema = z
   );
 
 async function analyzeSessionWithGemini(params: {
+  userId: string;
   userOnlyText: string;
   fullTranscript: string;
   personaId: SpeakingPersonaId;
@@ -106,7 +107,7 @@ async function analyzeSessionWithGemini(params: {
     primaryModel: PRIMARY_GEMINI_MODEL,
     fallbackModel: FALLBACK_GEMINI_MODEL,
     runModel: async (model) => {
-      const response = await generateForTask(ai, "speaking_session_report", {
+      const response = await generateForTask(ai, params.userId, "speaking_session_report", {
         model,
         contents: prompt,
         config: {
@@ -266,6 +267,7 @@ export async function POST(request: Request) {
   if (isGeminiConfigured() && userOnlyText.trim().length > 0) {
     try {
       report = await analyzeSessionWithGemini({
+        userId: user.id,
         userOnlyText,
         fullTranscript,
         personaId: data.personaId,

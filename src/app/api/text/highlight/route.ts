@@ -28,6 +28,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = await runHighlightAction(parsed.data);
+  const result = await runHighlightAction({ ...parsed.data, userId: user.id });
   return NextResponse.json(result, { status: 200 });
 }
