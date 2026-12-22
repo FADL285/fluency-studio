@@ -42,7 +42,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 
 ## Prerequisites
 
-- **Node.js:** `>= 20`
+- **Node.js:** `^22 || ^24 || >= 26` (dependency-cruiser 18, run by `pnpm lint`, needs one of these)
 - **Package Manager:** `pnpm@12.21.0` (enable via `corepack enable` if not already installed)
 
 ---
