@@ -551,7 +551,7 @@ export async function practiceWeakSoundForUser(
 
   if (target) {
     const now = new Date();
-    await db
+    const saved = await db
       .update(schema.pronunciationWeaknesses)
       .set({
         lastPracticedAt: target.lastPracticedAt
@@ -559,7 +559,15 @@ export async function practiceWeakSoundForUser(
           : now,
         updatedAt: now,
       })
-      .where(eq(schema.pronunciationWeaknesses.id, target.id));
+      .where(
+        and(
+          eq(schema.pronunciationWeaknesses.id, target.id),
+          eq(schema.pronunciationWeaknesses.userId, userId),
+        ),
+      )
+      .returning({ id: schema.pronunciationWeaknesses.id });
+    // The row went away after the read above (for example merged by migration 0003).
+    if (saved.length === 0) return null;
 
     await setWeakSoundMeta(userId, target.id, {
       label: target.label,

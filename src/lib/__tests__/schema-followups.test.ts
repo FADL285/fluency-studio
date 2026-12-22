@@ -80,5 +80,7 @@ it("reports a drill on a sound that no longer exists instead of a silent success
   // The page still holds the id of a copy that migration 0003 merged away.
   await expect(practiceWeakSoundForUser(USER, "merged-away-copy", 80)).resolves.toBeNull();
   const saved = await practiceWeakSoundForUser(USER, sounds[0].id, 80);
-  expect(saved?.find((item) => item.id === sounds[0].id)?.lastPracticedAt).not.toBeNull();
+  const practised = saved?.find((item) => item.id === sounds[0].id);
+  expect(practised).toBeDefined();
+  expect(typeof practised?.lastPracticedAt).toBe("string");
 });
