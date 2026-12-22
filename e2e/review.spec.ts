@@ -1,0 +1,48 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** Reads "N / M in this session" from the review player. */
+async function reviewedCount(page: Page): Promise<number> {
+  const text = await page.getByText(/^\d+ \/ \d+ in this session$/).textContent();
+  return Number(text?.split("/")[0]?.trim());
+}
+
+/** Opens the review page once its card requests have settled. */
+async function openReview(page: Page) {
+  await page.goto("/vault");
+  // The player may load its cards twice while the learner's id resolves; going offline
+  // before both finish would test the empty-cache path instead of the queue.
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText(/in this session$/)).toBeVisible();
+}
+
+async function flipAndRate(page: Page, rating: "Again" | "Hard" | "Good" | "Easy") {
+  await page.getByRole("button", { name: /^Flip/ }).first().click();
+  await page.getByRole("button", { name: new RegExp(`^${rating}`) }).click();
+}
+
+test.describe("flashcard review", () => {
+  test("rating a card moves the session forward", async ({ page }) => {
+    await openReview(page);
+    const before = await reviewedCount(page);
+
+    await flipAndRate(page, "Good");
+
+    await expect.poll(() => reviewedCount(page)).toBe(before + 1);
+  });
+
+  test("a review made offline is queued, then synced when the connection returns", async ({
+    page,
+    context,
+  }) => {
+    await openReview(page);
+
+    await context.setOffline(true);
+    await flipAndRate(page, "Good");
+    await expect(page.getByText(/Offline · 1 Queued/)).toBeVisible();
+    await expect(page.getByText(/Saved to offline queue/)).toBeVisible();
+
+    await context.setOffline(false);
+    await expect(page.getByText("Synced 1 offline review.")).toBeVisible();
+    await expect(page.getByText(/Queued/)).toHaveCount(0);
+  });
+});
