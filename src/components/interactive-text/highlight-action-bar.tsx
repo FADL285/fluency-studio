@@ -268,7 +268,7 @@ export function HighlightResultSheet({
           term: selection.trim(),
           type: inferVocabType(selection),
           // Only a real answer about the phrase is a meaning; otherwise the server asks the AI for one.
-          primaryMeaningAr: isMeaning ? data?.answerAr.trim() || undefined : undefined,
+          primaryMeaningAr: isMeaning ? data?.answerAr?.trim() || undefined : undefined,
           sourceType: sourceType ?? "interactive_reader",
           sourceUrl: sourceUrl?.trim() || undefined,
           contextSentence: (sentence || selection).trim(),

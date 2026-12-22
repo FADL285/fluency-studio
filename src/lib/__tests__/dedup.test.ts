@@ -50,7 +50,7 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
     it("replaces text saved while the AI was unavailable with a later real explanation", async () => {
       const existing = makeExistingItem({
         primaryMeaningAr: 'تعبير إنجليزي مهم في السياق ده ("figure out")',
-        nuanceAr: "خلصت طلبات الـ AI بتاعة النهارده، فده شرح مبدئي.",
+        nuanceAr: "خلصت طلبات الـ AI بتاعة النهارده، فده شرح مبدئي. جرّب تاني بعد نص الليل بتوقيت القاهرة، ولو حفظته دلوقتي هيتحدّث بالشرح الكامل لما تحفظه تاني.",
         allMeanings: [{ partOfSpeech: "phrasal verb", meaningAr: "حشو", nuanceAr: "", exampleEn: "x" }],
         examples: [{ sentenceEn: "I can't figure out this bug.", meaningAr: "مش عارف أحل البج ده.", contextTag: "tech" }],
       });
@@ -85,7 +85,7 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
     it("never replaces a real saved meaning, by a placeholder or by another meaning", async () => {
       const existing = makeExistingItem({ nuanceAr: "الفرق بينها وبين understand." });
       for (const incoming of [
-        { primaryMeaningAr: 'تعبير إنجليزي مهم في السياق ده ("figure out")', nuanceAr: "ضيف GEMINI_API_KEY لو حابب" },
+        { primaryMeaningAr: 'تعبير إنجليزي مهم في السياق ده ("figure out")', nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة، أو احفظه في خزنتك لمراجعته بالـ FSRS." },
         { primaryMeaningAr: "معنى تاني", nuanceAr: "شرح تاني" },
       ]) {
         const result = await mergeOrCreateVocabItem({
@@ -96,6 +96,8 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
         });
         expect(result.item.primaryMeaningAr).toBe("يفهم أو يلاقي حل");
         expect(result.item.nuanceAr).toBe("الفرق بينها وبين understand.");
+        // Nothing to write back over a newer explanation.
+        expect(result.filled).toEqual({});
       }
     });
 

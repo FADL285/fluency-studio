@@ -574,6 +574,8 @@ export async function lookupWordInContext(params: {
 }): Promise<WordLookupResponse> {
   if (!isGeminiConfigured()) {
     const cacheKey = buildAiCacheKey("word_lookup_demo", params.word, {
+      // Raise when the answer changes, so older cached ones are not reused.
+      version: 2,
       sentence: params.sentence,
     });
     const cacheStore = createRuntimeAiCacheStore("word_lookup_demo");
@@ -630,6 +632,8 @@ export async function runHighlightAction(params: {
 }): Promise<HighlightActionResponse> {
   if (!isGeminiConfigured()) {
     const cacheKey = buildAiCacheKey("highlight_demo", params.selection, {
+      // Raise when the answer changes, so older cached ones are not reused.
+      version: 2,
       sentence: params.sentence,
       action: params.action,
       question: params.question ?? "",

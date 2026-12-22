@@ -67,16 +67,16 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
 
       const primaryMeaningAr = hasSavedMeaning(row) ? row.primaryMeaningAr : data.contextMeaningAr;
       const allMeanings = Array.isArray(data.allMeanings) ? data.allMeanings : [];
-      const saved = withoutPlaceholders({ ...row, examples: row.examples ?? [] });
+      const saved = withoutPlaceholders(row);
       const embedding = await generateEmbedding768(`${row.term} — ${primaryMeaningAr}`);
       const updated = await db
         .update(vocabItems)
         // Leaves updated_at alone: the vault sorts by it, and the learner did not touch the word.
         .set({
           primaryMeaningAr,
-          nuanceAr: data.contextExplanationAr || null,
-          ipa: data.ipa || saved.ipa,
-          allMeanings,
+          nuanceAr: saved.nuanceAr || data.contextExplanationAr || null,
+          ipa: saved.ipa || data.ipa || null,
+          allMeanings: saved.allMeanings.length > 0 ? saved.allMeanings : allMeanings,
           examples: mergeExamples(
             saved.examples,
             allMeanings.slice(0, 2).map((meaning) => ({
@@ -85,7 +85,8 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
               contextTag: "everyday" as const,
             })),
           ),
-          cefrLevel: data.cefrLevel ?? row.cefrLevel,
+          // The level saved with filler was a guess.
+          cefrLevel: (saved === row ? row.cefrLevel : null) ?? data.cefrLevel ?? row.cefrLevel,
           ...(embedding ? { embedding } : {}),
         })
         .where(

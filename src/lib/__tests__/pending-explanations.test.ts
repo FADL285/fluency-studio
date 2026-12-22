@@ -35,7 +35,7 @@ const legacy = {
   userId: DEMO_USER_ID,
   ipa: "/throat/",
   primaryMeaningAr: 'تعبير إنجليزي مهم في السياق ده ("throat")',
-  nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة.",
+  nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة، أو احفظه في خزنتك لمراجعته بالـ FSRS.",
   allMeanings: [{ partOfSpeech: "word", meaningAr: 'الاستخدام الأساسي لـ "throat" حسب سياق الجملة', exampleEn: "Her throat hurts." }],
   examples: [{ sentenceEn: "Her throat hurts.", meaningAr: "مثال مباشر من السياق اللي ظهرت فيه الكلمة.", contextTag: "everyday" as const }],
   sourceType: "manual",
@@ -114,6 +114,19 @@ describe("words saved with the old filler text", () => {
     expect(await fillPendingExplanations(soon())).toMatchObject({ pending: 2, filled: 2 });
     expect((await read("legacy-1")).primaryMeaningAr).toBe("الزور");
     expect(await read("legacy-2")).toMatchObject({ primaryMeaningAr: "حنجرة", nuanceAr: "زورها بيوجعها، فمحتاجة دوا." });
+  });
+
+  it("keeps details the learner saved with a word that has no meaning yet", async () => {
+    const mine = {
+      nuanceAr: "بتاعتي: خلصت طلبات الـ AI دي رسالة، مش شرح.",
+      ipa: "/mine/",
+      cefrLevel: "C1" as const,
+      allMeanings: [{ partOfSpeech: "noun", meaningAr: "معنايا", exampleEn: "Mine." }],
+    };
+    await insertLegacy("partial", { ...mine, primaryMeaningAr: "", examples: [] });
+    aiAnswers();
+    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 1 });
+    expect(await read("partial")).toMatchObject({ ...mine, primaryMeaningAr: "الزور" });
   });
 
   it("leaves saved links alone: they have no word to explain", async () => {

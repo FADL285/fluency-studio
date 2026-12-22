@@ -4,7 +4,7 @@ import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
 import { generateEmbedding768, generateEmbeddings768 } from "@/lib/ai/embeddings";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { getDb, rowToFsrsCardDto, rowToVocabDto, schema } from "@/lib/db";
-import { mergeOrCreateVocabItem } from "@/lib/fsrs/dedup";
+import { mergeOrCreateVocabItem, type MergeOrCreateVocabResult } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
 import type { CefrLevel, FsrsCardDto, VocabItemDto } from "@/lib/types/domain";
 
@@ -74,12 +74,12 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
   const cardByItem = new Map(cardRows.map((row) => [row.itemId, rowToFsrsCardDto(row)]));
 
   const created: VocabItemDto[] = [];
-  const updated: VocabItemDto[] = [];
+  const updated: Pick<MergeOrCreateVocabResult, "item" | "filled">[] = [];
   const newCards: FsrsCardDto[] = [];
   const boostedCards: FsrsCardDto[] = [];
 
   for (const word of input.words) {
-    const { status, item } = await mergeOrCreateVocabItem({
+    const { status, item, filled } = await mergeOrCreateVocabItem({
       existingItems,
       userId,
       now,
@@ -94,7 +94,8 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
         tags: input.tags,
       },
     });
-    (status === "created" ? created : updated).push(item);
+    if (status === "created") created.push(item);
+    else updated.push({ item, filled });
     const card = status === "created" ? undefined : cardByItem.get(item.id);
     if (card) boostedCards.push(await applyStruggleBoost(card, now));
     else {
@@ -118,17 +119,12 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
       ),
     );
   }
-  for (const item of updated) {
+  for (const { item, filled } of updated) {
     queries.push(
       db
         .update(schema.vocabItems)
         .set({
-          ipa: item.ipa,
-          cefrLevel: item.cefrLevel,
-          primaryMeaningAr: item.primaryMeaningAr,
-          nuanceAr: item.nuanceAr,
-          allMeanings: item.allMeanings,
-          examples: item.examples,
+          ...filled,
           sourceContexts: item.sourceContexts,
           tags: item.tags,
           lookupStruggleCount: sql`${schema.vocabItems.lookupStruggleCount} + 1`,
@@ -154,7 +150,7 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
       db
         .insert(schema.lessonItems)
         .values(
-          [...created, ...updated].map((item) => ({
+          [...created, ...updated.map(({ item }) => item)].map((item) => ({
             id: crypto.randomUUID(),
             lessonId,
             userId,

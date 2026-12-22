@@ -144,7 +144,7 @@ All supported variables are listed in `.env.example`:
 | `R2_PUBLIC_URL` | Optional | Public base URL for the Cloudflare R2 bucket. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Optional (daily reminder) | Web Push keys. Generate once with `npx web-push generate-vapid-keys`. |
 | `VAPID_SUBJECT` | Optional | Push contact (`mailto:` or `https://` URL). Defaults to the `BETTER_AUTH_URL` origin. |
-| `CRON_SECRET` | Optional (daily reminder) | Bearer secret for `GET /api/cron/reminders`, called hourly by Vercel Schedules (`vercel.json`). `GET /api/cron/pending-words`, which explains words saved while the AI did not answer, uses it too. |
+| `CRON_SECRET` | Optional (daily reminder, explanation retries) | Bearer secret for `GET /api/cron/reminders`, called hourly by Vercel Schedules (`vercel.json`). `GET /api/cron/pending-words`, which explains words saved while the AI did not answer, uses it too. |
 
 ---
 
@@ -311,6 +311,7 @@ Removing `OWNER_EMAIL` reopens signup. Only an active account can administer the
 3. Configure `DATABASE_URL`, `GEMINI_API_KEY`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` (matching your production `https://...` domain) in Vercel Environment Variables.
 4. Run `pnpm db:migrate` and `pnpm db:seed` against your production Neon database. A database first set up with `db:push` needs `pnpm db:baseline` once before that (see [docs/database.md](docs/database.md)).
 5. Optional daily review reminder: run `scripts/setup-daily-reminders.sh` from the repo root with the `vercel` and `gh` CLIs signed in. It generates the VAPID keys and a `CRON_SECRET`, sets them in Vercel Production, adds the same `CRON_SECRET` as a GitHub Actions secret and redeploys Production. Set `APP_URL` (env for the script, repository variable for the workflow) if the app is not on `https://fluency-studio.fadl.info`. Vercel Schedules (`vercel.json`) calls the app within 15 minutes of every hour, using `CRON_SECRET` from Vercel Production. `.github/workflows/daily-reminders.yml` stays as a backup, because GitHub often skips or delays scheduled runs; each learner gets one reminder a day at the hour they pick on `/progress`, in their device's time zone, only when cards are due. On iPhone, notifications work only after Add to Home Screen.
+6. Without reminders, still set `CRON_SECRET` (for example `openssl rand -hex 32`) in Vercel Production and redeploy: the hourly job that explains words saved while the AI did not answer needs it.
 
 ---
 

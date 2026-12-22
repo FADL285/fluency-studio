@@ -54,8 +54,18 @@ export interface MergeOrCreateVocabParams {
 export interface MergeOrCreateVocabResult {
   status: "created" | "deduplicated";
   item: VocabItemDto;
+  /**
+   * For an existing word, the explanation fields this capture filled in. Write only these:
+   * writing the others back could undo an explanation saved since the word was read.
+   */
+  filled: Partial<ExplanationFields>;
   toastMessage: string;
 }
+
+type ExplanationFields = Pick<
+  VocabItemDto,
+  "ipa" | "cefrLevel" | "primaryMeaningAr" | "nuanceAr" | "allMeanings" | "examples"
+>;
 
 function buildSourceContext(
   incoming: IncomingVocabPayload,
@@ -141,9 +151,8 @@ export async function mergeOrCreateVocabItem({
     const fillMeaning = !hasSavedMeaning(existing) && hasSavedMeaning(incoming);
     const fillAnalysis =
       !existing.nuanceAr && existing.allMeanings.length === 0 && Boolean(incoming.nuanceAr);
-    const updatedItem: VocabItemDto = {
-      ...existing,
-      ipa: existing.ipa || (incoming.ipa ?? null),
+    const filled: Partial<ExplanationFields> = {
+      ...(!existing.ipa && incoming.ipa ? { ipa: incoming.ipa } : {}),
       ...(fillMeaning
         ? {
             primaryMeaningAr: incoming.primaryMeaningAr,
@@ -157,6 +166,10 @@ export async function mergeOrCreateVocabItem({
             examples: mergeExamples(existing.examples, incoming.examples ?? []),
           }
         : {}),
+    };
+    const updatedItem: VocabItemDto = {
+      ...existing,
+      ...filled,
       sourceContexts: updatedContexts,
       tags: mergeUniqueStrings(existing.tags, incoming.tags),
       lookupStruggleCount: nextStruggleCount,
@@ -166,6 +179,7 @@ export async function mergeOrCreateVocabItem({
     return {
       status: "deduplicated",
       item: updatedItem,
+      filled,
       toastMessage: `Already in your vault — boosted FSRS priority (looked up ${nextStruggleCount}x)`,
     };
   }
@@ -198,6 +212,7 @@ export async function mergeOrCreateVocabItem({
   return {
     status: "created",
     item: createdItem,
+    filled: {},
     toastMessage: `Saved "${createdItem.term}" to your vault and scheduled FSRS review`,
   };
 }
