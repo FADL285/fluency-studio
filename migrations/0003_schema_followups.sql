@@ -7,7 +7,8 @@ LOCK TABLE "pronunciation_weaknesses", "assistant_threads", "assistant_messages"
 -- Older builds saved the starter sounds with made-up error counts. The app resets such a row when
 -- it is untouched and still holds the starter count; do the same here first, so adding up two
 -- copies can't turn made-up counts into a number the app would then keep.
-UPDATE "pronunciation_weaknesses" SET "error_count" = 0, "last_practiced_at" = NULL, "updated_at" = now()
+UPDATE "pronunciation_weaknesses" SET "error_count" = 0, "last_practiced_at" = NULL,
+  "updated_at" = greatest(now(), "created_at" + interval '1 millisecond')
 WHERE "updated_at" = "created_at" AND ("pattern_key", "error_count") IN (VALUES
   ('/θ/ vs /s/', 4), ('/p/ vs /b/', 5), ('schwa /ə/', 3), ('word stress & linking', 3), ('/v/ vs /f/', 3), ('/æ/ vs /e/', 2));--> statement-breakpoint
 -- Weak sounds saved twice for the same learner: keep the most recently practised row (its saved
@@ -25,7 +26,9 @@ WITH "ranked" AS (
     ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
 )
 UPDATE "pronunciation_weaknesses" AS "pw"
-SET "error_count" = "ranked"."total_errors", "last_practiced_at" = "ranked"."last_practiced", "updated_at" = now()
+SET "error_count" = "ranked"."total_errors", "last_practiced_at" = "ranked"."last_practiced",
+  -- At least 1 ms after created_at: the app compares the two in milliseconds.
+  "updated_at" = greatest(now(), "pw"."created_at" + interval '1 millisecond')
 FROM "ranked"
 WHERE "pw"."id" = "ranked"."id" AND "ranked"."rn" = 1 AND "ranked"."copies" > 1;--> statement-breakpoint
 DELETE FROM "pronunciation_weaknesses" AS "pw"

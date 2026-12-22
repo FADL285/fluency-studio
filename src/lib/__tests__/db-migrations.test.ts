@@ -349,7 +349,10 @@ describe("0003_schema_followups on existing data", () => {
       ('w5', 'u2', 'th', 'think', 'حط لسانك', 4, null, '2026-12-01', '2026-12-01'),
       -- Ali's starter sound saved twice by an older build with its made-up count, never touched.
       ('s1', 'u2', '/v/ vs /f/', 'verify', 'سنانك', 3, null, '2026-12-01', '2026-12-01'),
-      ('s2', 'u2', '/v/ vs /f/', 'verify', 'سنانك', 3, null, '2026-12-01', '2026-12-01')`);
+      ('s2', 'u2', '/v/ vs /f/', 'verify', 'سنانك', 3, null, '2026-12-01', '2026-12-01'),
+      -- Created "now" as far as the clock goes: the merged row must still read as written to.
+      ('f1', 'u2', 'r', 'river', 'لسانك', 1, null, '2999-01-01', '2999-01-01'),
+      ('f2', 'u2', 'r', 'right', 'لسانك', 1, null, '2999-01-01', '2999-01-01')`);
     // Two coach conversations for Mona; the newer one is kept and gets the older one's chat.
     await db.execute(sql`insert into assistant_threads (id, user_id, title, context_type, created_at, updated_at) values
       ('t-old', 'u1', 'Personal RAG AI Coach', 'rag_coach', '2026-12-01', '2026-12-05'),
@@ -367,13 +370,14 @@ describe("0003_schema_followups on existing data", () => {
     await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
 
     const sounds = await db.execute<{ id: string; user_id: string; pattern_key: string; error_count: number; last_practiced_at: string | null; touched: boolean }>(
-      sql`select id, user_id, pattern_key, error_count, last_practiced_at::text, updated_at <> created_at as touched
+      sql`select id, user_id, pattern_key, error_count, last_practiced_at::text, updated_at >= created_at + interval '1 millisecond' as touched
         from pronunciation_weaknesses order by id`,
     );
     // The most recently practised copy is kept (its saved mastery goes with that practice), with
     // the summed count, and is marked as written to so the app's starter reset never matches it.
     // The made-up starter counts are reset before adding up, not doubled.
     expect(sounds.rows).toEqual([
+      { id: "f1", user_id: "u2", pattern_key: "r", error_count: 2, last_practiced_at: null, touched: true },
       { id: "s1", user_id: "u2", pattern_key: "/v/ vs /f/", error_count: 0, last_practiced_at: null, touched: true },
       { id: "w3", user_id: "u1", pattern_key: "th", error_count: 5, last_practiced_at: "2026-12-12 00:00:00", touched: true },
       { id: "w4", user_id: "u1", pattern_key: "v/w", error_count: 1, last_practiced_at: null, touched: false },
