@@ -17,7 +17,7 @@ module.exports = {
       severity: "error",
       comment: "A cycle makes load order fragile and hides which module owns what.",
       from: { path: "^src/" },
-      to: { circular: true, dependencyTypesNot: ["type-only"] },
+      to: { circular: true, viaOnly: { dependencyTypesNot: ["type-only"] } },
     },
     {
       name: "lib-stays-at-the-bottom",
