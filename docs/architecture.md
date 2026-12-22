@@ -71,6 +71,20 @@ PGlite loads lazily through Drizzle's pg-proxy driver on the first query
 (about 2 seconds, including the seed), and the data resets when the server
 restarts.
 
+## Content-Security-Policy
+
+`src/proxy.ts` gives every page request its own nonce and a
+Content-Security-Policy built by `lib/security/csp.ts`. Next.js reads the nonce
+from the request header and stamps it on its own scripts, and the root layout
+passes it to the theme script. Scripts without the nonce, inline event handlers
+and plugins do not run, and the app cannot be framed. Images, audio and lesson
+embeds may come from any https host, because learners import them from many
+sites. Live Voice may connect to Gemini's API host. API routes and `sw.js` get
+no page policy (`sw.js` has its own in `next.config.ts`).
+
+Because the nonce changes per request, every page renders dynamically. The
+pages were already dynamic because they read the session.
+
 ## Enforced rules
 
 `pnpm lint` runs ESLint and then [dependency-cruiser](https://github.com/sverweij/dependency-cruiser)
