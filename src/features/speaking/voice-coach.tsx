@@ -1,12 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  GoogleGenAI,
-  Modality,
-  type LiveServerMessage,
-  type Session,
-} from "@google/genai";
+import type { LiveServerMessage, Session } from "@google/genai";
 import { motion, useReducedMotion } from "motion/react";
 import {
   BookOpenCheck,
@@ -904,6 +899,10 @@ export function VoiceCoach({
       livePlaybackCtxRef.current = playbackCtx;
       nextPlaybackTimeRef.current = playbackCtx.currentTime;
 
+      // The Gemini SDK is large and only needed once a live session starts, so it is
+      // fetched here instead of with the page.
+      const { GoogleGenAI, Modality } = await import("@google/genai");
+      if (liveEpochRef.current !== epoch) return;
       const ai = new GoogleGenAI({
         apiKey: tokenBody.token,
         httpOptions: { apiVersion: "v1alpha" },
@@ -994,6 +993,8 @@ export function VoiceCoach({
             }
           },
           onerror: () => {
+            // A cancelled or replaced attempt must not tear down the current one.
+            if (liveEpochRef.current !== epoch) return;
             setLiveFallbackReasonAr(
               "اتصال Gemini Live اتقطع — تقدر تكمل فوراً بوضع اضغط واتكلم.",
             );
@@ -1001,6 +1002,7 @@ export function VoiceCoach({
             setCoachMode("push_to_talk");
           },
           onclose: () => {
+            if (liveEpochRef.current !== epoch) return;
             disconnectLiveVoice();
           },
         },
