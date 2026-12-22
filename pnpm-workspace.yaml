@@ -6,3 +6,8 @@ allowBuilds:
 
 overrides:
   esbuild: ">=0.25.0"
+
+# Don't resolve versions published less than 3 days ago (pnpm's default is 1 day).
+# Matches Renovate's security:minimumReleaseAgeNpm, and also covers the weekly
+# lock file refresh, which Renovate itself doesn't hold back.
+minimumReleaseAge: 4320
