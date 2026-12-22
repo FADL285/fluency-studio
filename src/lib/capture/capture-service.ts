@@ -206,6 +206,7 @@ export async function captureAndSchedule(params: {
 }): Promise<CaptureResponse> {
   const sourceType = params.sourceType?.trim() || "manual";
   const enriched = await classifyCapturedContent({
+    userId: params.userId,
     text: params.text,
     url: params.url,
     contextSentence: params.contextSentence,

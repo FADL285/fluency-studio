@@ -93,6 +93,7 @@ const geminiSpeakingSchema = z.object({
 });
 
 async function gradeWritingWithGemini(params: {
+  userId: string;
   track: "general" | "academic";
   section: "writing_t1" | "writing_t2";
   prompt: string;
@@ -118,7 +119,7 @@ async function gradeWritingWithGemini(params: {
     primaryModel: PRIMARY_GEMINI_MODEL,
     fallbackModel: FALLBACK_GEMINI_MODEL,
     runModel: async (model) => {
-      const response = await generateForTask(ai, "ielts_writing_grade", {
+      const response = await generateForTask(ai, params.userId, "ielts_writing_grade", {
         model,
         contents: [
           `Grade this IELTS ${params.track.toUpperCase()} ${params.section === "writing_t1" ? "Task 1" : "Task 2"} submission strictly against the 4 official IELTS criteria.`,
@@ -207,6 +208,7 @@ async function gradeWritingWithGemini(params: {
 }
 
 async function gradeSpeakingWithGemini(params: {
+  userId: string;
   part: "part1" | "part2" | "part3";
   prompt: string;
   response: string;
@@ -230,7 +232,7 @@ async function gradeSpeakingWithGemini(params: {
     primaryModel: PRIMARY_GEMINI_MODEL,
     fallbackModel: FALLBACK_GEMINI_MODEL,
     runModel: async (model) => {
-      const response = await generateForTask(ai, "ielts_speaking_grade", {
+      const response = await generateForTask(ai, params.userId, "ielts_speaking_grade", {
         model,
         contents: [
           `Evaluate this IELTS Speaking ${params.part.toUpperCase()} response against official IELTS Speaking criteria.`,
@@ -346,7 +348,7 @@ export async function POST(request: Request) {
     let grading: IeltsWritingGradingResult;
     if (isGeminiConfigured()) {
       try {
-        grading = await gradeWritingWithGemini(data);
+        grading = await gradeWritingWithGemini({ ...data, userId: user.id });
       } catch {
         grading = gradeIeltsWritingDeterministic(data);
       }
@@ -386,6 +388,7 @@ export async function POST(request: Request) {
     if (isGeminiConfigured()) {
       try {
         grading = await gradeSpeakingWithGemini({
+          userId: user.id,
           part: data.part,
           prompt: data.prompt,
           response: data.response,

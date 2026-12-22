@@ -442,6 +442,7 @@ function parseJsonFromGemini<T>(raw: string): T {
 }
 
 async function enrichSegmentsWithGemini(params: {
+  userId: string;
   title: string;
   segments: MediaTranscriptSegmentDto[];
 }): Promise<MediaTranscriptSegmentDto[]> {
@@ -478,7 +479,7 @@ async function enrichSegmentsWithGemini(params: {
           ),
         ].join("\n");
 
-        const response = await generateForTask(ai, "media_translate_segments", {
+        const response = await generateForTask(ai, params.userId, "media_translate_segments", {
           model,
           contents: prompt,
           config: {
@@ -599,6 +600,7 @@ function buildDeterministicQuizQuestions(
  * via `executeWithCacheAndFallback` backed by `ai_cache`.
  */
 export async function generateOrGetMediaQuiz(params: {
+  userId: string;
   mediaItem: MediaItemDto;
 }): Promise<{
   questions: MediaQuizQuestionDto[];
@@ -659,7 +661,7 @@ export async function generateOrGetMediaQuiz(params: {
       ].join("\n\n");
 
       try {
-        const response = await generateForTask(ai, "media_auto_quiz", {
+        const response = await generateForTask(ai, params.userId, "media_auto_quiz", {
           model,
           contents: prompt,
           config: {
@@ -874,6 +876,7 @@ export async function ingestAndSaveMedia(
     }
 
     segments = await enrichSegmentsWithGemini({
+      userId: input.userId,
       title: resolvedTitle,
       segments,
     });
@@ -964,6 +967,7 @@ export async function ingestAndSaveMedia(
         });
 
     segments = await enrichSegmentsWithGemini({
+      userId: input.userId,
       title: resolvedTitle,
       segments,
     });
@@ -1043,6 +1047,7 @@ export async function ingestAndSaveMedia(
   let segments = annotateSegmentHighlights(buildSegmentsFromText(articleBody));
 
   segments = await enrichSegmentsWithGemini({
+      userId: input.userId,
     title: articleTitle,
     segments,
   });

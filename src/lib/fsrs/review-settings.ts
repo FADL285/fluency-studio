@@ -1,6 +1,7 @@
 import "server-only";
 import { and, count, eq, gte } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { isMissingTableError } from "@/lib/db/errors";
 import {
   DEFAULT_REVIEW_SETTINGS,
   NEW_CARD_STATE,
@@ -9,18 +10,6 @@ import {
   startOfDayInTimeZone,
   type ReviewSettings,
 } from "@/lib/fsrs/daily-limit";
-
-/** Postgres `undefined_table` (42P01), on the error or on a wrapped cause. */
-function isMissingTableError(err: unknown): boolean {
-  let current: unknown = err;
-  for (let depth = 0; current && depth < 4; depth++) {
-    if (typeof current === "object" && (current as { code?: unknown }).code === "42P01") {
-      return true;
-    }
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
-}
 
 /** The learner's pacing settings; defaults when none are saved or the table is missing. */
 export async function getReviewSettings(userId: string): Promise<ReviewSettings> {

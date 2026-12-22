@@ -160,6 +160,7 @@ function parseCertificateFromTextHints(params: {
 }
 
 async function extractCertificateWithGemini(params: {
+  userId: string;
   file?: { base64: string; mimeType: string } | null;
   fetchedPageText?: string;
   certificateUrl?: string;
@@ -206,7 +207,7 @@ async function extractCertificateWithGemini(params: {
   parts.push({ text: promptText });
 
   const callModel = async (model: string) => {
-    const response = await generateForTask(ai, "certificate_extract", {
+    const response = await generateForTask(ai, params.userId, "certificate_extract", {
       model,
       contents: [{ role: "user", parts }],
       config: {
@@ -331,6 +332,7 @@ export async function POST(request: Request) {
   if (isGeminiConfigured() && (normalizedFile || fetchedPageText)) {
     try {
       extracted = await extractCertificateWithGemini({
+        userId: user.id,
         file: normalizedFile,
         fetchedPageText,
         certificateUrl,

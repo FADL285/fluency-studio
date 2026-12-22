@@ -287,6 +287,7 @@ export async function enrichSavedWords(
     try {
       const [{ data }, embedding] = await Promise.all([
         analyzeWordWithAi({
+          userId,
           word: row.term,
           sentence: row.sourceContexts[0]?.sentence || row.term,
         }),

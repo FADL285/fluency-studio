@@ -449,6 +449,8 @@ function parseJsonFromGemini<T>(rawText: string): T {
 
 async function runGeminiJson<T>(params: {
   task: AiTask;
+  /** The learner the call is for; it counts against their daily AI limit. */
+  userId: string;
   cacheInput: string;
   cacheParams?: Record<string, unknown>;
   context: PromptTaskContext;
@@ -478,7 +480,7 @@ async function runGeminiJson<T>(params: {
     primaryModel: PRIMARY_GEMINI_MODEL,
     fallbackModel: FALLBACK_GEMINI_MODEL,
     runModel: async (model) => {
-      const response = await generateForTask(ai, params.task, {
+      const response = await generateForTask(ai, params.userId, params.task, {
         model,
         contents: params.attachment
           ? [
@@ -526,6 +528,7 @@ export class AiUnavailableError extends Error {
  */
 export async function extractSessionContent(
   source: { slideText: string } | { file: { mimeType: string; base64: string } },
+  userId: string,
 ): Promise<SessionImportPreview> {
   if (!isGeminiConfigured()) throw new AiUnavailableError();
   const isFile = "file" in source;
@@ -535,6 +538,7 @@ export async function extractSessionContent(
     .digest("hex");
   const { data } = await runGeminiJson<unknown>({
     task: "session_extract",
+    userId,
     cacheInput: digest,
     // Raise when the prompt's fields change, so older cached answers aren't reused.
     cacheParams: { version: 2 },
@@ -558,12 +562,14 @@ type WordAnalysis = Omit<
  * unavailable or fails; `lookupWordInContext` adds the built-in fallback.
  */
 export async function analyzeWordWithAi(params: {
+  userId: string;
   word: string;
   sentence: string;
   targetCefr?: string;
 }): Promise<{ data: WordAnalysis; cached: boolean }> {
   return runGeminiJson<WordAnalysis>({
     task: "word_lookup",
+    userId: params.userId,
     cacheInput: `${params.word}::${params.sentence}`,
     cacheParams: { targetCefr: params.targetCefr ?? "B2" },
     context: "vocab",
@@ -577,6 +583,7 @@ export async function analyzeWordWithAi(params: {
  * or rich Egyptian Arabic demo dictionary when GEMINI_API_KEY is absent.
  */
 export async function lookupWordInContext(params: {
+  userId: string;
   word: string;
   sentence: string;
   targetCefr?: string;
@@ -628,6 +635,7 @@ export async function lookupWordInContext(params: {
  * in conversational Egyptian Arabic, cached & 429-resilient.
  */
 export async function runHighlightAction(params: {
+  userId: string;
   selection: string;
   sentence: string;
   action: "ask_ai" | "more_examples" | "practice_now";
@@ -661,6 +669,7 @@ export async function runHighlightAction(params: {
       microDrill?: HighlightActionResponse["microDrill"];
     }>({
       task: "highlight_action",
+      userId: params.userId,
       cacheInput: `${params.selection}::${params.sentence}`,
       cacheParams: {
         action: params.action,
@@ -688,6 +697,7 @@ export async function runHighlightAction(params: {
  * ready for deduplication and FSRS scheduling.
  */
 export async function classifyCapturedContent(params: {
+  userId: string;
   text?: string;
   url?: string;
   contextSentence?: string;
@@ -701,6 +711,7 @@ export async function classifyCapturedContent(params: {
   if (isGeminiConfigured() && params.text?.trim()) {
     try {
       const lookup = await lookupWordInContext({
+        userId: params.userId,
         word: rawTerm,
         sentence: params.contextSentence?.trim() || rawTerm,
       });

@@ -168,6 +168,7 @@ function buildPersonaFallbackReply(params: {
 }
 
 async function generateTurnWithGemini(params: {
+  userId: string;
   personaId: SpeakingPersonaId;
   accent: AccentPreference;
   history: SpeakingTurnMessage[];
@@ -221,7 +222,7 @@ async function generateTurnWithGemini(params: {
   parts.push({ text: promptText });
 
   const callModel = async (model: string) => {
-    const response = await generateForTask(ai, "speaking_turn", {
+    const response = await generateForTask(ai, params.userId, "speaking_turn", {
       model,
       contents: [{ role: "user", parts }],
       config: {
@@ -299,6 +300,7 @@ export async function POST(request: Request) {
   if (isGeminiConfigured()) {
     try {
       const aiResult = await generateTurnWithGemini({
+        userId: user.id,
         personaId,
         accent,
         history: normalizedHistory,

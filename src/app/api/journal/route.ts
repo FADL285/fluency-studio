@@ -54,6 +54,7 @@ function normalizeAudioPayload(
 }
 
 async function transcribeJournalVoiceNote(params: {
+  userId: string;
   audioBase64: string;
   mimeType: string;
   promptEn?: string;
@@ -77,7 +78,7 @@ async function transcribeJournalVoiceNote(params: {
           primaryModel: PRIMARY_GEMINI_MODEL,
           fallbackModel: FALLBACK_GEMINI_MODEL,
           runModel: async (model) => {
-            const response = await generateForTask(ai, "journal_transcribe", {
+            const response = await generateForTask(ai, params.userId, "journal_transcribe", {
               model,
               contents: [
                 {
@@ -193,6 +194,7 @@ export async function POST(request: Request) {
     );
     if (normalizedAudio) {
       resolvedEntryText = await transcribeJournalVoiceNote({
+        userId: user.id,
         audioBase64: normalizedAudio.base64,
         mimeType: normalizedAudio.mimeType,
         promptEn: envelope.data.promptEn,

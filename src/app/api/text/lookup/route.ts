@@ -67,6 +67,7 @@ export async function POST(request: Request) {
   targetCefr = profileRow?.cefrBySkill?.reading ?? "B2";
 
   const response = await lookupWordInContext({
+    userId: user.id,
     word,
     sentence,
     targetCefr,

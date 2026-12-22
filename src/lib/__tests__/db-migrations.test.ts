@@ -28,12 +28,20 @@ async function freshDb() {
   return drizzle({ client: pg, schema });
 }
 
-/** A database set up the old way, by pushing the current schema without migrations. */
-async function pushedDb() {
+/**
+ * A database set up the old way, by pushing a schema without migrations: by default the
+ * schema as it was at the baseline (production was pushed then baselined), or `"current"`
+ * for schema.ts as it is now.
+ */
+async function pushedDb(target: "baseline" | "current" = "baseline") {
   const db = await freshDb();
   await db.execute(sql`create extension if not exists vector`);
   const { generateDrizzleJson, generateMigration } = await import("drizzle-kit/api");
-  const statements = await generateMigration(generateDrizzleJson({}), generateDrizzleJson(schema));
+  const wanted =
+    target === "current"
+      ? generateDrizzleJson(schema)
+      : JSON.parse(readFileSync(path.join(MIGRATIONS_FOLDER, "meta/0000_snapshot.json"), "utf8"));
+  const statements = await generateMigration(generateDrizzleJson({}), wanted);
   for (const statement of statements) await db.execute(sql.raw(statement));
   return db;
 }
@@ -76,7 +84,7 @@ describe("migrations", () => {
     // Catches a migration SQL file edited by hand so it no longer matches schema.ts.
     const migrated = await freshDb();
     await migrate(migrated, { migrationsFolder: MIGRATIONS_FOLDER });
-    const pushed = await pushedDb();
+    const pushed = await pushedDb("current");
 
     const [fromMigrations, fromSchema] = await Promise.all([readCatalog(migrated), readCatalog(pushed)]);
 

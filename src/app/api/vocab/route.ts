@@ -169,6 +169,7 @@ export async function POST(request: Request) {
   let incoming: IncomingVocabPayload;
   if (!rawTerm || !data.primaryMeaningAr) {
     const enriched = await classifyCapturedContent({
+      userId: user.id,
       text: rawTerm,
       url: effectiveSourceUrl ?? undefined,
       contextSentence: data.contextSentence,
