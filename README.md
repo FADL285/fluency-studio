@@ -40,6 +40,35 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 
 ---
 
+## How It's Built
+
+```mermaid
+flowchart LR
+  browser["Browser / installed PWA<br/>TanStack Query cache + offline review queue (IndexedDB)"]
+  proxy["proxy.ts<br/>session check + per-request CSP nonce"]
+  app["Next.js app on Vercel<br/>pages + API routes"]
+  lib["lib/<br/>FSRS, capture, courses, AI, auth"]
+  db[("Neon Postgres + pgvector<br/>(PGlite in demo mode)")]
+  gemini(["Gemini<br/>cache, fallbacks, daily limit"])
+  ext["REST capture API<br/>MCP server for AI apps"]
+  cron["GitHub Actions<br/>hourly reminder sweep"]
+
+  browser --> proxy --> app --> lib
+  ext --> app
+  cron --> app
+  lib --> db
+  lib --> gemini
+```
+
+| Read | For |
+| :--- | :--- |
+| [docs/architecture.md](docs/architecture.md) | Code layers and the lint rules that enforce them, demo mode, CSP, AI limit |
+| [docs/flows.md](docs/flows.md) | Step-by-step diagrams of page loads, AI calls, offline review sync, capture, lesson import and reminders |
+| [docs/database.md](docs/database.md) | Schema changes and migrations |
+| [docs/adr/](docs/adr/README.md) | Why each main technical choice was made |
+
+---
+
 ## Prerequisites
 
 - **Node.js:** `^22 || ^24 || >= 26` (dependency-cruiser 18, run by `pnpm lint`, needs one of these)
