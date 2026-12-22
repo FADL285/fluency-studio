@@ -114,11 +114,13 @@ export interface WordLookupResponse {
   contextExplanationAr: string;
   allMeanings: VocabMeaning[];
   collocations: string[];
-  cefrLevel: CefrLevel;
+  cefrLevel?: CefrLevel;
   alreadySaved: boolean;
   existingItemId?: string;
   lookupStruggleCount?: number;
   cached: boolean;
+  /** "vault": the learner's saved meaning, not an explanation of this sentence. */
+  source?: "vault" | "ai";
 }
 
 export interface HighlightActionResponse {

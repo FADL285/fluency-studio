@@ -24,12 +24,14 @@ const dictationRequestSchema = z.object({
   attemptText: z.string().max(2000),
   mediaId: z.string().trim().optional(),
   segmentId: z.string().trim().optional(),
+  /** The learner asked for an AI tip; checking alone never calls the AI. */
+  withAiTip: z.boolean().optional(),
 });
 
 /**
  * POST /api/media/dictation
  * Computes word-aligned dictation diff, flags missed weak forms & connected speech,
- * and optionally enriches coaching notes with Gemini when configured.
+ * and adds an AI ear-training tip only when the learner asks for one.
  */
 export async function POST(request: Request) {
   const user = await resolveRequestUser(request);
@@ -52,14 +54,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const { targetText, attemptText } = parsed.data;
+  const { targetText, attemptText, withAiTip } = parsed.data;
   const diff = diffDictationAttempt(targetText, attemptText);
   const connectedSpeech = detectConnectedSpeech(targetText);
 
   let coachTipAr = diff.feedbackAr;
   let cached = false;
+  const canAskAi = isGeminiConfigured() && diff.accuracyPercent < 100;
+  let aiTip = false;
 
-  if (isGeminiConfigured() && diff.accuracyPercent < 100) {
+  if (withAiTip && canAskAi) {
     const ai = getGeminiClient();
     if (ai) {
       const cacheKey = buildAiCacheKey("media_dictation_coach", targetText, {
@@ -106,6 +110,7 @@ export async function POST(request: Request) {
         if (result.data?.coachTipAr) {
           coachTipAr = result.data.coachTipAr;
           cached = result.cached;
+          aiTip = true;
         }
       } catch {
         // Keep deterministic Egyptian Arabic feedback on transient errors.
@@ -119,6 +124,8 @@ export async function POST(request: Request) {
       connectedSpeech,
       coachTipAr,
       cached,
+      aiTip,
+      canAskAi,
     },
     { status: 200 },
   );

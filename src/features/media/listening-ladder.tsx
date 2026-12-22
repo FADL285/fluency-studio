@@ -232,12 +232,16 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
   const [dictationSegIdx, setDictationSegIdx] = React.useState(0);
   const [dictationInput, setDictationInput] = React.useState("");
   const [dictationLoading, setDictationLoading] = React.useState(false);
+  const dictationRequestRef = React.useRef<AbortController | null>(null);
   const [dictationRevealTarget, setDictationRevealTarget] =
     React.useState(false);
   const [dictationResult, setDictationResult] = React.useState<{
     diff: DictationDiffResult;
     connectedSpeech: ConnectedSpeechPattern[];
     coachTipAr: string;
+    attemptText: string;
+    aiTip: boolean;
+    canAskAi: boolean;
   } | null>(null);
 
   // Auto-Quiz tab state
@@ -566,23 +570,41 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     void playSegmentViaTts(seg.textEn, playbackSpeed);
   };
 
-  const handleSubmitDictation = async (event: React.FormEvent) => {
+  const handleSubmitDictation = (event: React.FormEvent) => {
     event.preventDefault();
-    const currentSeg = segments[dictationSegIdx];
-    if (!currentSeg || dictationLoading) return;
     if (!dictationInput.trim()) {
       toast.error("Type what you heard first before checking.");
       return;
     }
+    void checkDictation(dictationInput, false);
+  };
 
+  /** Moves to another line and drops the check still running for the old one. */
+  const goToDictationSegment = (idx: number) => {
+    dictationRequestRef.current?.abort();
+    setDictationLoading(false);
+    setDictationSegIdx(idx);
+    setDictationInput("");
+    setDictationResult(null);
+    setDictationRevealTarget(false);
+  };
+
+  const checkDictation = async (attemptText: string, withAiTip: boolean) => {
+    const currentSeg = segments[dictationSegIdx];
+    if (!currentSeg || dictationLoading) return;
+
+    const request = new AbortController();
+    dictationRequestRef.current = request;
     setDictationLoading(true);
     try {
       const response = await fetch("/api/media/dictation", {
         method: "POST",
+        signal: request.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           targetText: currentSeg.textEn,
-          attemptText: dictationInput,
+          attemptText,
+          withAiTip,
           mediaId: item.id,
           segmentId: currentSeg.id,
         }),
@@ -591,8 +613,11 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
         diff?: DictationDiffResult;
         connectedSpeech?: ConnectedSpeechPattern[];
         coachTipAr?: string;
+        aiTip?: boolean;
+        canAskAi?: boolean;
         error?: string;
       } | null;
+      if (request.signal.aborted) return;
 
       if (!response.ok || !body?.diff) {
         toast.error(body?.error || "Could not evaluate dictation.");
@@ -603,11 +628,17 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
         diff: body.diff,
         connectedSpeech: body.connectedSpeech ?? [],
         coachTipAr: body.coachTipAr ?? body.diff.feedbackAr,
+        attemptText,
+        aiTip: body.aiTip ?? false,
+        canAskAi: body.canAskAi ?? false,
       });
+      if (withAiTip && !body.aiTip) {
+        toast.error("The AI tip isn't available right now. Try again in a moment.");
+      }
     } catch {
-      toast.error("Network error while checking dictation.");
+      if (!request.signal.aborted) toast.error("Network error while checking dictation.");
     } finally {
-      setDictationLoading(false);
+      if (!request.signal.aborted) setDictationLoading(false);
     }
   };
 
@@ -1244,10 +1275,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                       type="button"
                       aria-pressed={dictationSegIdx === idx}
                       onClick={() => {
-                        setDictationSegIdx(idx);
-                        setDictationInput("");
-                        setDictationResult(null);
-                        setDictationRevealTarget(false);
+                        goToDictationSegment(idx);
                       }}
                       className={cn(
                         "min-h-9 min-w-9 cursor-pointer rounded-xl border px-2.5 font-mono text-xs font-medium",
@@ -1268,10 +1296,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                     size="sm"
                     disabled={dictationSegIdx === 0}
                     onClick={() => {
-                      setDictationSegIdx((i) => Math.max(0, i - 1));
-                      setDictationInput("");
-                      setDictationResult(null);
-                      setDictationRevealTarget(false);
+                      goToDictationSegment(Math.max(0, dictationSegIdx - 1));
                     }}
                   >
                     <ChevronLeft className="size-4" aria-hidden="true" />
@@ -1283,12 +1308,9 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                     size="sm"
                     disabled={dictationSegIdx >= segments.length - 1}
                     onClick={() => {
-                      setDictationSegIdx((i) =>
-                        Math.min(segments.length - 1, i + 1),
+                      goToDictationSegment(
+                        Math.min(segments.length - 1, dictationSegIdx + 1),
                       );
-                      setDictationInput("");
-                      setDictationResult(null);
-                      setDictationRevealTarget(false);
                     }}
                   >
                     Next
@@ -1335,7 +1357,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                   ) : null}
 
                   <form
-                    onSubmit={(e) => void handleSubmitDictation(e)}
+                    onSubmit={handleSubmitDictation}
                     className="space-y-3"
                   >
                     <label
@@ -1437,6 +1459,20 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                         <ArText as="p" className="text-sm font-medium text-ink">
                           {dictationResult.coachTipAr}
                         </ArText>
+                        {dictationResult.canAskAi && !dictationResult.aiTip ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="mt-3 min-h-11"
+                            disabled={dictationLoading}
+                            onClick={() =>
+                              void checkDictation(dictationResult.attemptText, true)
+                            }
+                          >
+                            <Sparkles className="size-4" aria-hidden="true" />
+                            Explain my mistakes
+                          </Button>
+                        ) : null}
                       </div>
 
                       {/* Detailed Weak-Form Explanations */}

@@ -7,6 +7,7 @@ import {
   executeWithCacheAndFallback,
 } from "@/lib/ai/cache";
 import { generateForTask, type AiTask } from "@/lib/ai/generate";
+import { hasSavedMeaning, savedAnalysis } from "@/lib/ai/placeholder";
 import {
   buildEgyptianArabicSystemPrompt,
   buildHighlightActionPrompt,
@@ -274,17 +275,18 @@ function buildFallbackWordLookup(params: {
   }
 
   if (params.existingItem) {
+    const saved = savedAnalysis(params.existingItem);
     return {
       term: params.existingItem.term,
       normalizedLemma: params.existingItem.normalizedLemma,
       ipa: params.existingItem.ipa ?? `/${normalized}/`,
       contextMeaningAr: params.existingItem.primaryMeaningAr,
       contextExplanationAr:
-        params.existingItem.nuanceAr ??
+        saved.nuanceAr ??
         `الكلمة "${params.existingItem.term}" موجودة أصلاً في خزنتك! في الجملة دي جاية بمعناها العملي: ${params.existingItem.primaryMeaningAr}.`,
       allMeanings:
-        params.existingItem.allMeanings.length > 0
-          ? params.existingItem.allMeanings
+        saved.allMeanings.length > 0
+          ? saved.allMeanings
           : [
               {
                 partOfSpeech: params.existingItem.type.replace("_", " "),
@@ -298,6 +300,7 @@ function buildFallbackWordLookup(params: {
       existingItemId: params.existingItem.id,
       lookupStruggleCount: params.existingItem.lookupStruggleCount,
       cached: false,
+      source: hasSavedMeaning(params.existingItem) ? "vault" : undefined,
     };
   }
 
