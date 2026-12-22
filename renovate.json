@@ -1,0 +1,37 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "schedule:weekly",
+    ":maintainLockFilesWeekly",
+    "security:minimumReleaseAgeNpm"
+  ],
+  "timezone": "Africa/Cairo",
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 3,
+  "packageRules": [
+    {
+      "description": "Batch minor and patch updates of dev tooling into one PR",
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dev tooling (non-major)"
+    },
+    {
+      "description": "Next.js and React must move together",
+      "matchPackageNames": ["next", "eslint-config-next", "react", "react-dom", "@types/react", "@types/react-dom"],
+      "groupName": "Next.js and React"
+    },
+    {
+      "matchPackageNames": ["drizzle-orm", "drizzle-kit"],
+      "groupName": "Drizzle"
+    },
+    {
+      "matchPackageNames": ["better-auth", "@better-auth/**"],
+      "groupName": "Better Auth"
+    },
+    {
+      "matchPackageNames": ["@electric-sql/**"],
+      "groupName": "PGlite"
+    }
+  ]
+}
