@@ -105,11 +105,33 @@ it("skips on sync a queued review whose online request was saved but not confirm
   expect(await logsForCard()).toHaveLength(1);
 });
 
-it("uses the server's time when the device's time is implausible", async () => {
-  const future = new Date(Date.now() + 60 * 60_000).toISOString();
+it("rates a card once when a retry races the original request", async () => {
+  const reviewedAt = new Date(Date.now() - 5_000).toISOString();
+  const body = { cardId: CARD_ID, rating: "good", durationMs: 4000, reviewedAt };
+  const responses = await Promise.all([post(body), post(body)]);
+  const results = await Promise.all(
+    responses.map((r) => r.json() as Promise<{ duplicate?: boolean; card: { reps: number } }>),
+  );
+
+  expect(responses.map((r) => r.status)).toEqual([200, 200]);
+  expect(results.filter((r) => r.duplicate)).toHaveLength(1);
+  expect(results.map((r) => r.card.reps)).toEqual([1, 1]);
+  expect(await logsForCard()).toHaveLength(1);
+});
+
+it("recognises a retry from a device whose clock runs ahead, and schedules from server time", async () => {
+  const ahead = new Date(Date.now() + 60 * 60_000).toISOString();
   const before = Date.now();
-  await post({ cardId: CARD_ID, rating: "good", durationMs: 4000, reviewedAt: future });
-  const [log] = await logsForCard();
-  expect(log.reviewedAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
-  expect(log.reviewedAt.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+  await post({ cardId: CARD_ID, rating: "good", durationMs: 4000, reviewedAt: ahead });
+  const retry = await post({ cardId: CARD_ID, rating: "good", durationMs: 4000, reviewedAt: ahead });
+
+  expect(((await retry.json()) as { duplicate?: boolean }).duplicate).toBe(true);
+  const logs = await logsForCard();
+  expect(logs.map((log) => log.reviewedAt.toISOString())).toEqual([ahead]);
+  const [card] = await getDb()
+    .select({ lastReview: schema.fsrsCards.lastReview })
+    .from(schema.fsrsCards)
+    .where(eq(schema.fsrsCards.id, CARD_ID));
+  expect(card.lastReview!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+  expect(card.lastReview!.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
 });

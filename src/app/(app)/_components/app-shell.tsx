@@ -14,6 +14,7 @@ import {
   cacheBuster,
   invalidateStudyData,
 } from "@/lib/query/query-provider";
+import { setOfflineAccount } from "@/lib/offline/page-cache";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { confirmedAccount } from "@/lib/query/account";
 import { useMeQuery } from "@/lib/query/study-queries";
@@ -99,6 +100,8 @@ function StudioShell({
     } catch {
       // Storage blocked: the shell's profile check still catches an account change.
     }
+    // Only now may the service worker save and serve this account's pages for offline use.
+    void setOfflineAccount(cacheBuster(confirmedUserId));
   }, [confirmedUserId]);
 
   const loadSession = React.useCallback(async () => {

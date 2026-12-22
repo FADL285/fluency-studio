@@ -79,11 +79,14 @@ export function stopQueryPersisting(): void {
  */
 export async function removePersistedQueryCache(options?: { buster?: string }): Promise<boolean> {
   stopQueryPersisting();
-  // The pages saved for offline use hold the same data. They are not labelled by account,
-  // so any ended session clears them; the next visit saves them again.
-  await clearOfflinePages();
-  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") return true;
   const buster = options?.buster;
+  // The pages saved for offline use hold the same data, saved under the same label.
+  const [pages, snapshot] = await Promise.all([clearOfflinePages(buster), removeSnapshot(buster)]);
+  return pages && snapshot;
+}
+
+async function removeSnapshot(buster: string | undefined): Promise<boolean> {
+  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") return true;
   try {
     const db = await getDb();
     if (!db) return true;

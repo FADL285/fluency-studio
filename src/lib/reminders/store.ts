@@ -1,5 +1,6 @@
 import "server-only";
 import { and, count, eq, gte, inArray, lte, notInArray, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { STUDY_TIME_ZONE, getStudyActivity, studyDayKey } from "@/lib/daily-plan/activity";
 import { getDb, schema } from "@/lib/db";
 import { countReadyNow } from "@/lib/fsrs/ready-now";
@@ -57,13 +58,19 @@ export async function saveReminderSettings(
   update: { enabled?: boolean; hour?: number; timeZone?: string },
 ): Promise<void> {
   const now = new Date();
-  const set: Partial<typeof schema.studyReminders.$inferInsert> = { updatedAt: now };
+  const set: PgUpdateSetSource<typeof schema.studyReminders> = { updatedAt: now };
   if (update.enabled !== undefined) set.enabled = update.enabled;
   // lastSentDay is kept: moving the hour never sends a second reminder on the same day.
   if (update.hour !== undefined) set.reminderHour = update.hour;
-  // Moving to another zone can make today's reminder due again in the new local day;
-  // deliveredToday() still stops a second reminder for a device that already got one.
-  if (update.timeZone !== undefined) set.timeZone = update.timeZone;
+  if (update.timeZone !== undefined) {
+    const sr = schema.studyReminders;
+    set.timeZone = update.timeZone;
+    // A finished day was counted in the old zone's calendar, where the same date can be
+    // another day. On a real zone change it is dropped, and deliveredToday() (which reads
+    // the actual delivery time in the new zone) stops a second reminder on the same local
+    // day. A live claim is kept as it is.
+    set.lastSentDay = sql`case when ${sr.timeZone} is distinct from ${update.timeZone} and ${sr.lastSentDay} not like '%~pending' then null else ${sr.lastSentDay} end`;
+  }
   await getDb()
     .insert(schema.studyReminders)
     .values({
@@ -244,8 +251,9 @@ export async function claimDueReminders(
     eq(sr.enabled, true),
     sql`${sr.reminderHour} <= ${localHour(now)}`,
     sql`${sr.lastSentDay} is distinct from ${localDay(now)}`,
-    // Someone else's live claim is left alone; an expired one is taken over.
-    sql`(${sr.lastSentDay} is distinct from ${pendingDay(now)} or ${sr.updatedAt} < ${leaseStart})`,
+    // Someone else's live claim is left alone, whatever day it was taken on (the learner may
+    // have changed zone since); an expired one is taken over.
+    sql`(${sr.lastSentDay} is null or ${sr.lastSentDay} not like '%~pending' or ${sr.updatedAt} < ${leaseStart})`,
     // Suspended accounts get nothing.
     sql`exists (select 1 from ${schema.users} where ${schema.users.id} = ${sr.userId} and ${schema.users.accessStatus} = 'active')`,
     exclude.length > 0 ? notInArray(sr.userId, exclude) : undefined,
@@ -284,8 +292,9 @@ export async function finishClaim(userId: string, now: Date): Promise<void> {
     try {
       await getDb()
         .update(sr)
-        .set({ lastSentDay: localDay(now), updatedAt: now })
-        .where(and(eq(sr.userId, userId), sql`${sr.lastSentDay} = ${pendingDay(now)}`));
+        // The day the claim was taken for, even if the learner changed zone since.
+        .set({ lastSentDay: sql`split_part(${sr.lastSentDay}, '~', 1)`, updatedAt: now })
+        .where(and(eq(sr.userId, userId), sql`${sr.lastSentDay} like '%~pending'`));
       return;
     } catch (err) {
       if (attempt >= 3) throw err;
@@ -325,5 +334,5 @@ export async function releaseClaim(userId: string, now: Date): Promise<void> {
   await getDb()
     .update(sr)
     .set({ lastSentDay: null, updatedAt: now })
-    .where(and(eq(sr.userId, userId), sql`${sr.lastSentDay} = ${pendingDay(now)}`));
+    .where(and(eq(sr.userId, userId), sql`${sr.lastSentDay} like '%~pending'`));
 }

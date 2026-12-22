@@ -60,4 +60,25 @@ test.describe("offline", () => {
     await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Review" })).toHaveAttribute("href", "/vault");
   });
+
+  test("opening the sign-in page removes the saved pages", async ({ page }) => {
+    await page.goto("/");
+    await waitForServiceWorker(page);
+    await page.goto("/vault");
+    await page.waitForLoadState("networkidle");
+
+    const savedVault = () =>
+      page.evaluate(async () => {
+        for (const name of await caches.keys()) {
+          if (!name.startsWith("fluency-studio-pages:")) continue;
+          const cache = await caches.open(name);
+          if (await cache.match(`${location.origin}/vault`)) return true;
+        }
+        return false;
+      });
+    await expect.poll(savedVault).toBe(true);
+
+    await page.goto("/login");
+    await expect.poll(savedVault).toBe(false);
+  });
 });

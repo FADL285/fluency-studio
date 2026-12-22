@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { fsrsReviewRequestSchema } from "@/lib/capture/schemas";
 import { resolveRequestUser } from "@/lib/auth/session";
@@ -38,7 +38,9 @@ export async function POST(request: Request) {
 
   const { cardId, rating, durationMs } = parsed.data;
   const now = new Date();
-  const reviewDate = reviewTime(parsed.data.reviewedAt, now);
+  // The device's rating time identifies this review, so a retry, or the same rating queued
+  // offline after a lost response, is recognised whatever the device clock says.
+  const reviewDate = parsed.data.reviewedAt ? new Date(parsed.data.reviewedAt) : now;
 
   const db = getDb();
   const [cardRow] = await db
@@ -77,10 +79,12 @@ export async function POST(request: Request) {
   const { nextCard, revlog } = await reviewFsrsCard(
     rowToFsrsCardDto(cardRow),
     rating,
-    reviewDate,
+    schedulingTime(reviewDate, now),
   );
 
-  await db.batch([
+  // One statement: the card update applies only to the card as it was read, and the log is
+  // written from that update's result, so two requests for one rating can't both get through.
+  const updatedCard = db.$with("updated_card").as(
     db
       .update(schema.fsrsCards)
       .set({
@@ -99,27 +103,56 @@ export async function POST(request: Request) {
         and(
           eq(schema.fsrsCards.id, nextCard.id),
           eq(schema.fsrsCards.userId, user.id),
+          // Every rating adds one to reps, so this matches only the card as it was read.
+          eq(schema.fsrsCards.reps, cardRow.reps),
         ),
-      ),
-    db.insert(schema.reviewLogs).values({
-      id: crypto.randomUUID(),
-      cardId: nextCard.id,
-      userId: user.id,
-      rating: revlog.rating,
-      state: revlog.state,
-      due: new Date(revlog.due),
-      stability: revlog.stability,
-      difficulty: revlog.difficulty,
-      elapsedDays: revlog.elapsedDays,
-      scheduledDays: revlog.scheduledDays,
-      durationMs: durationMs ?? null,
-      reviewedAt: new Date(revlog.reviewedAt),
-      createdAt: now,
-    }),
+      )
+      .returning({ id: schema.fsrsCards.id, userId: schema.fsrsCards.userId }),
+  );
+
+  const [updated] = await db.batch([
+    db
+      .with(updatedCard)
+      .insert(schema.reviewLogs)
+      .select((qb) =>
+        qb
+          .select({
+            id: sql`${crypto.randomUUID()}`.as("id"),
+            cardId: updatedCard.id,
+            userId: updatedCard.userId,
+            rating: sql`${revlog.rating}::integer`.as("rating"),
+            state: sql`${revlog.state}::integer`.as("state"),
+            due: sql`${new Date(revlog.due).toISOString()}::timestamp`.as("due"),
+            stability: sql`${revlog.stability}::double precision`.as("stability"),
+            difficulty: sql`${revlog.difficulty}::double precision`.as("difficulty"),
+            elapsedDays: sql`${revlog.elapsedDays}::integer`.as("elapsed_days"),
+            scheduledDays: sql`${revlog.scheduledDays}::integer`.as("scheduled_days"),
+            durationMs: sql`${durationMs ?? null}::integer`.as("duration_ms"),
+            reviewedAt: sql`${reviewDate.toISOString()}::timestamp`.as("reviewed_at"),
+            createdAt: sql`${now.toISOString()}::timestamp`.as("created_at"),
+          })
+          .from(updatedCard),
+      )
+      .returning({ id: schema.reviewLogs.id }),
     ...(shouldEnsureSiblings(nextCard)
       ? siblingInsertStatements(db, nextCard, now)
       : []),
   ]);
+
+  if (updated.length === 0) {
+    // Another request rated this card first (a retry racing the original): report the card
+    // as it is now instead of rating it again.
+    const [latest] = await db
+      .select()
+      .from(schema.fsrsCards)
+      .where(and(eq(schema.fsrsCards.id, cardId), eq(schema.fsrsCards.userId, user.id)))
+      .limit(1);
+    const card = rowToFsrsCardDto(latest ?? cardRow);
+    return NextResponse.json(
+      { card, duplicate: true, previewIntervals: await previewReviewIntervals(card, now) },
+      { status: 200 },
+    );
+  }
 
   const previewIntervals = await previewReviewIntervals(nextCard, now);
   return NextResponse.json(
@@ -132,15 +165,10 @@ export async function POST(request: Request) {
   );
 }
 
-/** Clock skew allowed between the learner's device and the server. */
-const MAX_FUTURE_SKEW_MS = 2 * 60_000;
-/** An online review older than this is a stale retry; it is recorded at the server's time. */
-const MAX_REVIEW_AGE_MS = 24 * 60 * 60_000;
-
-/** The device's rating time when it is plausible, otherwise the server's time. */
-function reviewTime(reviewedAt: string | undefined, now: Date): Date {
-  if (!reviewedAt) return now;
-  const at = new Date(reviewedAt);
-  const age = now.getTime() - at.getTime();
-  return age < -MAX_FUTURE_SKEW_MS || age > MAX_REVIEW_AGE_MS ? now : at;
+/**
+ * FSRS schedules from the rating time, but never from a time ahead of the server: a device
+ * clock that runs fast must not push the next review further out.
+ */
+function schedulingTime(reviewedAt: Date, now: Date): Date {
+  return reviewedAt.getTime() > now.getTime() ? now : reviewedAt;
 }

@@ -24,6 +24,10 @@ free plan only runs cron jobs once a day, which cannot hit each learner's hour.
   server keeps it in `study_reminders.time_zone` only if both the runtime and
   Postgres know it, so one bad value can't fail the sweep. Without one, Cairo
   is used. The sweep works out each learner's local hour and date in SQL.
+  A claim keeps the day it was taken for until it is finished or released, even
+  if the learner changes zone meanwhile. A day finished in the old zone is
+  dropped on a zone change, and the real delivery time (checked in the new zone)
+  stops a second reminder on the same local day.
 
 ## Alternatives considered
 

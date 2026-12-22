@@ -1,12 +1,15 @@
 const CACHE_NAME = "fluency-studio-static-v2";
-// The learner's own pages, saved as they are opened so the app still opens offline.
-// Kept in step with PAGE_CACHE_NAME in src/lib/offline/page-cache.ts, which clears it on
-// sign-out.
-const PAGE_CACHE_NAME = "fluency-studio-pages-v1";
+// The learner's own pages, saved per account as they are opened so the app still opens
+// offline. Only the account in the marker (set by the app shell, removed when the session
+// ends) has its pages saved or served. Kept in step with src/lib/offline/page-cache.ts.
+const PAGE_CACHE_PREFIX = "fluency-studio-pages:";
+const ACCOUNT_CACHE_NAME = "fluency-studio-offline-account";
+const ACCOUNT_KEY = "/__offline-account";
 const STATIC_PREFIXES = ["/_next/static/", "/icons/"];
 const STATIC_EXACT = ["/manifest.webmanifest", "/favicon.ico"];
 // Pages that are never saved: signing in, and anything that is not an app page.
 const UNCACHED_PAGE_PREFIXES = ["/login", "/signup", "/consent", "/api/"];
+const SIGN_IN_PREFIXES = ["/login", "/signup"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -23,7 +26,12 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME && key !== PAGE_CACHE_NAME)
+          .filter(
+            (key) =>
+              key !== CACHE_NAME &&
+              key !== ACCOUNT_CACHE_NAME &&
+              !key.startsWith(PAGE_CACHE_PREFIX),
+          )
           .map((key) => caches.delete(key)),
       ),
     ),
@@ -45,8 +53,12 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.mode === "navigate") {
-    if (!UNCACHED_PAGE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
-      event.respondWith(pageNetworkFirst(request, url));
+    if (SIGN_IN_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
+      // Opening the sign-in page means no session to keep pages for, even when it was
+      // opened directly and no app page was redirected there.
+      event.waitUntil(clearSavedPages());
+    } else if (!UNCACHED_PAGE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
+      event.respondWith(pageNetworkFirst(event, request, url));
     }
     return;
   }
@@ -71,45 +83,76 @@ function pageKey(url) {
   return url.origin + url.pathname + url.search;
 }
 
+/** The account whose pages may be saved and served, or null when nobody is marked. */
+async function markedAccount() {
+  try {
+    const cache = await caches.open(ACCOUNT_CACHE_NAME);
+    const marker = await cache.match(ACCOUNT_KEY);
+    return marker ? await marker.text() : null;
+  } catch {
+    return null;
+  }
+}
+
+function pageCacheName(account) {
+  return PAGE_CACHE_PREFIX + encodeURIComponent(account);
+}
+
+/** Removes the account marker and every account's saved pages. */
+async function clearSavedPages() {
+  try {
+    await caches.delete(ACCOUNT_CACHE_NAME);
+    const names = await caches.keys();
+    await Promise.all(
+      names.filter((name) => name.startsWith(PAGE_CACHE_PREFIX)).map((name) => caches.delete(name)),
+    );
+  } catch {
+    // Nothing more to do: unmarked pages are never served.
+  }
+}
+
 /**
  * App pages come from the network whenever it answers, and each good answer replaces the
- * saved copy. Offline, the saved copy of that page is shown; a page never opened before
- * gets a short offline notice instead.
+ * saved copy of the marked account. Offline, that account's saved copy is shown; a page it
+ * never opened gets a short offline notice instead.
  */
-async function pageNetworkFirst(request, url) {
+async function pageNetworkFirst(event, request, url) {
+  const account = await markedAccount();
   try {
     const response = await fetch(request);
     const landed = new URL(response.url || request.url);
     if (landed.pathname.startsWith("/login")) {
       // Sent to sign in: the saved pages belong to a session that has ended.
-      await caches.delete(PAGE_CACHE_NAME);
+      await clearSavedPages();
     } else if (
+      account &&
       response.ok &&
       response.type === "basic" &&
       !response.redirected &&
       (response.headers.get("content-type") || "").includes("text/html")
     ) {
       const copy = response.clone();
-      caches
-        .open(PAGE_CACHE_NAME)
-        .then((cache) => cache.put(pageKey(url), copy))
-        .catch(() => undefined);
+      // Keep the worker alive until the copy is saved; the page doesn't wait for it. A copy
+      // is kept only if the session it was fetched for is still the marked one.
+      event.waitUntil(
+        (async () => {
+          if ((await markedAccount()) !== account) return;
+          const cache = await caches.open(pageCacheName(account));
+          await cache.put(pageKey(url), copy);
+        })().catch(() => undefined),
+      );
     }
     return response;
   } catch (error) {
-    const saved = await caches
-      .open(PAGE_CACHE_NAME)
-      .then((cache) => cache.match(pageKey(url), { ignoreVary: true }))
-      .catch(() => undefined);
+    if (!account) throw error;
+    const cache = await caches.open(pageCacheName(account)).catch(() => null);
+    const saved = cache
+      ? await cache.match(pageKey(url), { ignoreVary: true }).catch(() => undefined)
+      : undefined;
     if (saved) return saved;
-    if (url.pathname === "/" || !(await hasSavedPages())) throw error;
+    if (url.pathname === "/" || !cache || (await cache.keys()).length === 0) throw error;
     return offlineNotice();
   }
-}
-
-async function hasSavedPages() {
-  const cache = await caches.open(PAGE_CACHE_NAME).catch(() => null);
-  return Boolean(cache && (await cache.keys()).length);
 }
 
 function offlineNotice() {

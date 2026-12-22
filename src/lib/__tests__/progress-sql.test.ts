@@ -260,6 +260,64 @@ describe("changing the reminder hour", () => {
   });
 });
 
+describe("changing the reminder time zone", () => {
+  const lastSentDay = async () => {
+    const [row] = await (holder.db as ReturnType<typeof drizzle>)
+      .select({ lastSentDay: schema.studyReminders.lastSentDay })
+      .from(schema.studyReminders)
+      .where(eq(schema.studyReminders.userId, USER));
+    return row.lastSentDay;
+  };
+
+  it("keeps a live claim exclusive and finishes it for the day it was taken", async () => {
+    const store = await import("@/lib/reminders/store");
+    await store.saveReminderSettings(USER, { enabled: true, hour: 0, timeZone: "Africa/Cairo" });
+    // 00:30 on the 29th in Cairo, still the 28th in New York.
+    const claimedAt = new Date("2026-12-28T22:30:00Z");
+    expect(await store.claimDueReminders(claimedAt, 50)).toEqual([USER]);
+    // The learner saves a new zone a minute later, while the run is still sending.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(claimedAt.getTime() + 60_000));
+    try {
+      await store.saveReminderSettings(USER, { timeZone: "America/New_York" });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await lastSentDay()).toBe("2026-12-29~pending");
+    // Another run inside the lease can't take it.
+    const soon = new Date(claimedAt.getTime() + 2 * 60_000);
+    expect(await store.claimDueReminders(soon, 50)).toEqual([]);
+    await store.finishClaim(USER, soon);
+    expect(await lastSentDay()).toBe("2026-12-29");
+  });
+
+  it("drops a day finished in the old zone's calendar", async () => {
+    const store = await import("@/lib/reminders/store");
+    await store.saveReminderSettings(USER, { enabled: true, hour: 0, timeZone: "Africa/Cairo" });
+    const sentAt = new Date("2026-12-30T22:30:00Z"); // 00:30 on the 31st in Cairo
+    expect(await store.claimDueReminders(sentAt, 50)).toEqual([USER]);
+    await store.finishClaim(USER, sentAt);
+    expect(await lastSentDay()).toBe("2026-12-31");
+
+    // Same zone saved again: nothing changes.
+    await store.saveReminderSettings(USER, { timeZone: "Africa/Cairo" });
+    expect(await lastSentDay()).toBe("2026-12-31");
+
+    // In New York that reminder came on the 30th, so the 31st there still gets one.
+    await store.saveReminderSettings(USER, { timeZone: "America/New_York" });
+    expect(await lastSentDay()).toBeNull();
+    const nyMidnight = new Date("2026-12-31T05:30:00Z"); // 00:30 on the 31st in New York
+    expect(await store.claimDueReminders(nyMidnight, 50)).toEqual([USER]);
+    await store.finishClaim(USER, nyMidnight);
+
+    await store.saveReminderSettings(USER, { hour: 21, timeZone: "Africa/Cairo" });
+    await (holder.db as ReturnType<typeof drizzle>)
+      .update(schema.studyReminders)
+      .set({ timeZone: null, lastSentDay: null })
+      .where(eq(schema.studyReminders.userId, USER));
+  });
+});
+
 describe("new-card limit in counts", () => {
   it("counts only the new cards today's limit still allows", async () => {
     const { getReminderFacts } = await import("@/lib/reminders/store");
