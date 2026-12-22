@@ -47,6 +47,7 @@ function applyVocabEdit(item: VocabItemDto, edit: VocabEdit): VocabItemDto {
           own?.meaningAr ??
           (meaning.meaningAr === item.primaryMeaningAr ? primaryMeaningAr : meaning.meaningAr),
         nuanceAr: (own?.nuanceAr ?? repeated) || undefined,
+        // Corrects a translation that is there; never adds one.
         exampleAr: meaning.exampleAr
           ? (translations.get(sentenceKey(meaning.exampleEn)) ?? meaning.exampleAr)
           : meaning.exampleAr,

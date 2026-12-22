@@ -4,6 +4,7 @@ import { PATCH } from "@/app/api/vocab/[id]/route";
 import { POST as mcpPost } from "@/app/api/mcp/route";
 import { indexImportedItems } from "@/lib/capture/bulk-capture";
 import { updateVocabForUser } from "@/lib/capture/update-vocab";
+import { mergedVocabText } from "@/lib/capture/vocab-text";
 import { addDemoUser } from "@/lib/__tests__/fixtures/demo-user";
 import { getDb, schema } from "@/lib/db";
 import { DEMO_USER_ID } from "@/lib/demo/seed-data";
@@ -172,6 +173,31 @@ describe("updateVocabForUser", () => {
 
     await indexImportedItems(user, { vocabIds: [id], grammarIds: [] });
     expect((await readWord(id)).embedding).toBeNull();
+  });
+
+  it("keeps a correction made while the same word was being saved again", async () => {
+    const user = await addDemoUser("vocab-edit-user");
+    const id = await saveAisle(user);
+    const saveAgain = async (read: Awaited<ReturnType<typeof readWord>>, nuanceAr: string) =>
+      getDb()
+        .update(schema.vocabItems)
+        .set({ ...mergedVocabText([read], { ...read, nuanceAr }), tags: ["again"] })
+        .where(eq(schema.vocabItems.id, id));
+
+    const before = await readWord(id);
+    await updateVocabForUser(user, { id }, { nuanceAr: RIGHT });
+    await saveAgain(before, WRONG);
+    const corrected = await readWord(id);
+    expect(corrected).toMatchObject({ nuanceAr: RIGHT, tags: ["again"] });
+    expect(corrected.allMeanings[0].nuanceAr).toBe(RIGHT);
+
+    // With no correction in between, the merged text is saved.
+    await saveAgain(corrected, "شرح جديد");
+    expect(await readWord(id)).toMatchObject({
+      nuanceAr: "شرح جديد",
+      allMeanings: corrected.allMeanings,
+      examples: corrected.examples,
+    });
   });
 
   it("never changes another learner's word", async () => {

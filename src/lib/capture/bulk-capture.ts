@@ -3,7 +3,7 @@ import { type SQL, and, desc, eq, inArray, isNull, notInArray, sql } from "drizz
 import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
 import { generateEmbedding768, generateEmbeddings768 } from "@/lib/ai/embeddings";
 import { mapWithConcurrency } from "@/lib/concurrency";
-import { vocabTextUnchanged } from "@/lib/capture/vocab-text";
+import { mergedVocabText, vocabTextUnchanged } from "@/lib/capture/vocab-text";
 import { getDb, rowToFsrsCardDto, rowToVocabDto, schema } from "@/lib/db";
 import { mergeOrCreateVocabItem } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
@@ -124,10 +124,7 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
       db
         .update(schema.vocabItems)
         .set({
-          primaryMeaningAr: item.primaryMeaningAr,
-          nuanceAr: item.nuanceAr,
-          allMeanings: item.allMeanings,
-          examples: item.examples,
+          ...mergedVocabText(vocabRows, item),
           sourceContexts: item.sourceContexts,
           tags: item.tags,
           lookupStruggleCount: sql`${schema.vocabItems.lookupStruggleCount} + 1`,
