@@ -6,6 +6,7 @@ import {
   executeWithCacheAndFallback,
 } from "@/lib/ai/cache";
 import { generateForTask, type AiTask } from "@/lib/ai/generate";
+import { hasSavedMeaning } from "@/lib/ai/placeholder";
 import {
   buildEgyptianArabicSystemPrompt,
   buildHighlightActionPrompt,
@@ -297,7 +298,7 @@ function buildFallbackWordLookup(params: {
       existingItemId: params.existingItem.id,
       lookupStruggleCount: params.existingItem.lookupStruggleCount,
       cached: false,
-      source: "vault",
+      source: hasSavedMeaning(params.existingItem) ? "vault" : undefined,
     };
   }
 

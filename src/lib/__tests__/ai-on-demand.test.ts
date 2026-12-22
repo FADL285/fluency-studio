@@ -6,6 +6,7 @@ import { getDemoStore } from "@/lib/demo/store";
 const { generateForTask } = vi.hoisted(() => ({ generateForTask: vi.fn() }));
 vi.mock("@/lib/ai/generate", () => ({ generateForTask }));
 
+import { lookupWordInContext } from "@/lib/ai/client";
 import { POST as lookup } from "@/app/api/text/lookup/route";
 import { POST as dictation } from "@/app/api/media/dictation/route";
 
@@ -60,6 +61,14 @@ describe("word lookup", () => {
   it("doesn't serve the placeholder saved while the AI was down", () => {
     expect(lookupFromVault({ ...saved, nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل" })).toBeNull();
     expect(lookupFromVault({ ...saved, primaryMeaningAr: 'تعبير محفوظ للمراجعة: "x"' })).toBeNull();
+  });
+
+  it("labels the fallback as a saved meaning only when the word has a real one", async () => {
+    generateForTask.mockRejectedValue(new Error("down"));
+    const ask = (existingItem: typeof saved) =>
+      lookupWordInContext({ word: "zephyr", sentence: "A zephyr, while the AI is down.", existingItem });
+    expect((await ask(saved)).source).toBe("vault");
+    expect((await ask({ ...saved, nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل" })).source).toBeUndefined();
   });
 });
 
