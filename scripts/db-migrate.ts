@@ -3,7 +3,7 @@ import { config } from "dotenv";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { WebSocket as UndiciWebSocket } from "undici";
 import { migrate } from "drizzle-orm/neon-serverless/migrator";
-import { isDatabaseConfigured } from "@/lib/db";
+import { isDemoMode } from "@/lib/db";
 import { appliedMigrations, migrationState, MIGRATIONS_FOLDER } from "@/lib/db/migrations";
 
 config({ path: ".env.local", quiet: true });
@@ -18,7 +18,7 @@ config({ quiet: true });
  * failure rolls the whole run back.
  */
 async function main() {
-  if (!isDatabaseConfigured()) {
+  if (isDemoMode()) {
     console.error("DATABASE_URL is not configured. Set it in .env.local or your environment.");
     process.exitCode = 1;
     return;

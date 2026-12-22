@@ -13,6 +13,7 @@ import {
   getScopedCardKeys,
   listCoursesForUser,
 } from "@/lib/courses/store";
+import { addDemoUser } from "@/lib/__tests__/fixtures/demo-user";
 
 const USER = "course-test-user";
 
@@ -41,9 +42,10 @@ describe("computeProgress", () => {
 });
 
 describe("course store (Local Demo Mode)", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("GEMINI_API_KEY", "");
+    await addDemoUser(USER);
   });
 
   it("creates a course with lessons, words and grammar, and scopes review to them", async () => {

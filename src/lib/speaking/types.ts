@@ -61,3 +61,17 @@ export interface JournalEntryDto {
   mood?: string | null;
   createdAt: string;
 }
+
+export interface SpeakingSessionDto {
+  id: string;
+  topic: string;
+  mode: "live" | "push_to_talk" | "ielts_mock" | "text";
+  accent: AccentPreference;
+  personaId: SpeakingPersonaId;
+  transcript: string;
+  durationSec: number;
+  estimatedBand: number;
+  cefrEstimate: CefrLevel;
+  feedbackAr: string;
+  createdAt: string;
+}

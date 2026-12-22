@@ -4,13 +4,12 @@ import { classifyCapturedContent } from "@/lib/ai/client";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import {
   getDb,
-  isDatabaseConfigured,
   rowToFsrsCardDto,
   rowToGrammarDto,
   rowToVocabDto,
   schema,
 } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { createStarterGrammarNotes } from "@/lib/demo/seed-data";
 import {
   mergeOrCreateVocabItem,
   type IncomingVocabPayload,
@@ -50,59 +49,6 @@ async function persistVocabWithFsrs(params: {
 }): Promise<CaptureResponse> {
   const now = params.now ?? new Date();
   const { userId, incoming } = params;
-
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-    const merged = await mergeOrCreateVocabItem({
-      existingItems: store.vocab,
-      incoming,
-      userId,
-      now,
-    });
-
-    let card: FsrsCardDto;
-
-    if (merged.status === "created") {
-      store.vocab.unshift(merged.item);
-      card = await createInitialFsrsCard({
-        id: crypto.randomUUID(),
-        userId,
-        itemType: "vocab",
-        itemId: merged.item.id,
-        now,
-      });
-      store.cards.unshift(card);
-    } else {
-      const idx = store.vocab.findIndex((item) => item.id === merged.item.id);
-      if (idx >= 0) {
-        store.vocab[idx] = merged.item;
-      }
-
-      const cardIdx = store.cards.findIndex(
-        (c) => c.itemType === "vocab" && c.itemId === merged.item.id,
-      );
-      if (cardIdx >= 0) {
-        card = await applyStruggleBoost(store.cards[cardIdx], now);
-        store.cards[cardIdx] = card;
-      } else {
-        card = await createInitialFsrsCard({
-          id: crypto.randomUUID(),
-          userId,
-          itemType: "vocab",
-          itemId: merged.item.id,
-          now,
-        });
-        store.cards.unshift(card);
-      }
-    }
-
-    return {
-      status: merged.status,
-      item: merged.item,
-      card,
-      toastMessage: merged.toastMessage,
-    };
-  }
 
   const db = getDb();
   const existingRows = await db
@@ -292,15 +238,6 @@ export async function loadUserVaultSnapshot(userId: string): Promise<{
   grammar: GrammarNoteDto[];
   cards: FsrsCardDto[];
 }> {
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-    return {
-      vocab: [...store.vocab],
-      grammar: [...store.grammar],
-      cards: [...store.cards],
-    };
-  }
-
   const db = getDb();
   const [vocabRows, grammarRows, cardRows] = await Promise.all([
     db
@@ -329,7 +266,7 @@ export async function loadUserVaultSnapshot(userId: string): Promise<{
     grammar:
       grammarRows.length > 0
         ? grammarRows.map(rowToGrammarDto)
-        : [...getDemoStore().grammar],
+        : createStarterGrammarNotes(),
     cards: cardRows.map(rowToFsrsCardDto),
   };
 }
@@ -355,20 +292,18 @@ export async function logGrammarMistakeWithFsrs(params: {
 
   const correctionId = crypto.randomUUID();
 
-  if (isDatabaseConfigured()) {
-    const db = getDb();
-    await db.insert(schema.speakingCorrections).values({
-      id: correctionId,
-      sessionId: null,
-      userId: params.userId,
-      userSentence: params.userSentence,
-      correctedSentence: params.correctedSentence,
-      errorType,
-      explanationAr,
-      severity: "medium",
-      createdAt: now,
-    });
-  }
+  const db = getDb();
+  await db.insert(schema.speakingCorrections).values({
+    id: correctionId,
+    sessionId: null,
+    userId: params.userId,
+    userSentence: params.userSentence,
+    correctedSentence: params.correctedSentence,
+    errorType,
+    explanationAr,
+    severity: "medium",
+    createdAt: now,
+  });
 
   const capture = await persistVocabWithFsrs({
     userId: params.userId,

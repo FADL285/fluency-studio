@@ -1,9 +1,9 @@
 import "server-only";
-import { isDatabaseConfigured } from "@/lib/db";
+import { isDemoMode } from "@/lib/db";
 import { getAuth, oauthScopes } from "./auth";
 
 export async function discovery(request: Request) {
-  if (isDatabaseConfigured()) {
+  if (!isDemoMode()) {
     const response = await getAuth().handler(request);
     response.headers.set("Cache-Control", "no-store");
     return response;

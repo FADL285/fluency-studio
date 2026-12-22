@@ -7,7 +7,7 @@ import {
   getCurrentUser,
   verifyApiKeyHeader,
 } from "@/lib/auth/session";
-import { isDatabaseConfigured } from "@/lib/db";
+import { isDemoMode } from "@/lib/db";
 
 /**
  * POST /api/capture
@@ -22,14 +22,14 @@ export async function POST(request: Request) {
     if (!keyResult.valid || !keyResult.userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    user = isDatabaseConfigured()
-      ? {
+    user = isDemoMode()
+      ? DEMO_USER
+      : {
           id: keyResult.userId,
           name: keyResult.keyName ?? "API Client",
           email: "",
           isDemoMode: false,
-        }
-      : DEMO_USER;
+        };
   } else {
     user = await getCurrentUser();
   }

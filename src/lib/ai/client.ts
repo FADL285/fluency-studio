@@ -1,4 +1,5 @@
 import "server-only";
+import { geminiApiKey } from "@/lib/ai/key";
 import { createHash } from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
 import {
@@ -37,11 +38,11 @@ export const LIVE_GEMINI_MODEL =
   process.env.GEMINI_LIVE_MODEL?.trim() || "gemini-4-live";
 
 export function isGeminiConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY?.trim());
+  return geminiApiKey() !== null;
 }
 
 export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = geminiApiKey();
   if (!apiKey) return null;
   return new GoogleGenAI({ apiKey });
 }

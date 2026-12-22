@@ -23,7 +23,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { SpeakingSessionDto } from "@/lib/speaking/store";
+import type { SpeakingSessionDto } from "@/lib/speaking/types";
 import type {
   SpeakingCorrectionDto,
   WeakSoundRecordDto,

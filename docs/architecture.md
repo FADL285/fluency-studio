@@ -45,6 +45,32 @@ Scripts run outside Next.js, so the `db:*` and `owner:link` scripts start `tsx`
 with `--conditions=react-server`, which turns the marker into a no-op. Vitest
 aliases `server-only` to the same empty module (`vitest.config.ts`).
 
+## Local Demo Mode
+
+Without `DATABASE_URL`, `getDb()` returns an in-process Postgres instead of Neon
+(`lib/db/demo.ts`). It is PGlite (Postgres compiled to WASM) with pgvector, it
+applies the same SQL migrations as production, and on first use it is seeded
+from `lib/demo/seed-data.ts`. So every store has a single code path, and demo
+mode exercises the real queries.
+
+```mermaid
+flowchart LR
+  store["lib/&lt;module&gt;/store.ts"] --> getDb{"getDb()"}
+  getDb -- "DATABASE_URL set" --> neon[("Neon (HTTP)")]
+  getDb -- "no DATABASE_URL" --> pglite[("PGlite in-process<br/>migrations + demo seed")]
+```
+
+`isDemoMode()` is only for what is meant to differ in a demo:
+
+- Nobody signs in: every request is the demo learner (`lib/auth/session.ts`).
+- Gemini is never called, even when `GEMINI_API_KEY` is set (`lib/ai/key.ts`),
+  so a public demo cannot spend the owner's key. AI features use their
+  deterministic fallbacks.
+
+PGlite loads lazily through Drizzle's pg-proxy driver on the first query
+(about 2 seconds, including the seed), and the data resets when the server
+restarts.
+
 ## Enforced rules
 
 `pnpm lint` runs ESLint and then [dependency-cruiser](https://github.com/sverweij/dependency-cruiser)

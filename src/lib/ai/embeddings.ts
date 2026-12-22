@@ -1,4 +1,5 @@
 import "server-only";
+import { geminiApiKey } from "@/lib/ai/key";
 import { GoogleGenAI } from "@google/genai";
 
 const EMBEDDING_MODEL = "gemini-embedding-001";
@@ -23,7 +24,7 @@ export async function generateEmbedding768(
  * unavailable, slow, or answers with anything but one vector per text.
  */
 export async function generateEmbeddings768(texts: string[]): Promise<number[][] | null> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = geminiApiKey();
   if (!apiKey || texts.length === 0) return null;
 
   try {

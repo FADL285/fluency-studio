@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isLiveIdle, LIVE_IDLE_LIMIT_MS } from "@/features/speaking/live-idle";
 import { lookupFromVault } from "@/lib/capture/vault-lookup";
-import { getDemoStore } from "@/lib/demo/store";
+import { createDemoStudyData } from "@/lib/demo/seed-data";
 
 const { generateForTask } = vi.hoisted(() => ({ generateForTask: vi.fn() }));
 vi.mock("@/lib/ai/generate", () => ({ generateForTask }));
+// These tests cover a signed-in learner's AI paths on top of the local demo
+// database, so let the key through; demo-ai-key.test.ts covers the demo block.
+vi.mock("@/lib/ai/key", () => ({ geminiApiKey: () => "test-key" }));
 
 import { lookupWordInContext } from "@/lib/ai/client";
 import { POST as lookup } from "@/app/api/text/lookup/route";
@@ -29,7 +32,7 @@ beforeEach(() => {
 });
 
 describe("word lookup", () => {
-  const saved = getDemoStore().vocab[0];
+  const saved = createDemoStudyData().vocab[0];
 
   it("answers a saved word from the vault without the AI, in any sentence", async () => {
     const response = await lookup(post({ word: saved.term, sentence: "A sentence never seen before." }));

@@ -1,7 +1,6 @@
 import "server-only";
 import { and, count, eq, gte } from "drizzle-orm";
-import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
+import { getDb, schema } from "@/lib/db";
 import {
   DEFAULT_REVIEW_SETTINGS,
   NEW_CARD_STATE,
@@ -10,10 +9,6 @@ import {
   startOfDayInTimeZone,
   type ReviewSettings,
 } from "@/lib/fsrs/daily-limit";
-
-const demoSettings = globalThis as typeof globalThis & {
-  __fluencyReviewSettings?: ReviewSettings;
-};
 
 /** Postgres `undefined_table` (42P01), on the error or on a wrapped cause. */
 function isMissingTableError(err: unknown): boolean {
@@ -29,9 +24,6 @@ function isMissingTableError(err: unknown): boolean {
 
 /** The learner's pacing settings; defaults when none are saved or the table is missing. */
 export async function getReviewSettings(userId: string): Promise<ReviewSettings> {
-  if (!isDatabaseConfigured()) {
-    return demoSettings.__fluencyReviewSettings ?? DEFAULT_REVIEW_SETTINGS;
-  }
   try {
     const [row] = await getDb()
       .select()
@@ -54,12 +46,6 @@ export async function saveReviewSettings(
   userId: string,
   input: Partial<ReviewSettings>,
 ): Promise<ReviewSettings> {
-  if (!isDatabaseConfigured()) {
-    const current = demoSettings.__fluencyReviewSettings ?? DEFAULT_REVIEW_SETTINGS;
-    const next = normalizeReviewSettings({ ...current, ...input });
-    demoSettings.__fluencyReviewSettings = next;
-    return next;
-  }
   // Only the fields sent are written, in one upsert, so two saves of different fields
   // can't overwrite each other with stale values.
   const full = normalizeReviewSettings({ ...DEFAULT_REVIEW_SETTINGS, ...input });
@@ -80,15 +66,6 @@ export async function saveReviewSettings(
 
 /** New cards rated for the first time since `since` (a review log keeps the state before rating). */
 async function countNewIntroducedSince(userId: string, since: Date): Promise<number> {
-  if (!isDatabaseConfigured()) {
-    const sinceMs = since.getTime();
-    return getDemoStore().reviewLogs.filter(
-      (log) =>
-        log.userId === userId &&
-        log.state === NEW_CARD_STATE &&
-        new Date(log.reviewedAt).getTime() >= sinceMs,
-    ).length;
-  }
   const [row] = await getDb()
     .select({ value: count() })
     .from(schema.reviewLogs)

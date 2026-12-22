@@ -1,5 +1,10 @@
-import "server-only";
+/**
+ * The data Local Demo Mode starts with: a B1/B2 learner ("Ahmed") with a few weeks of study.
+ * lib/demo/seed.ts writes it into the demo database.
+ */
 import { buildSiblingCards } from "@/lib/fsrs/siblings";
+import type { BenchmarkTestDto, IeltsAttemptDto } from "@/lib/ielts/types";
+import type { SpeakingCorrectionDto, SpeakingSessionDto } from "@/lib/speaking/types";
 import type {
   FsrsCardDto,
   GrammarNoteDto,
@@ -7,36 +12,194 @@ import type {
   VocabItemDto,
 } from "@/lib/types/domain";
 
-interface DemoApiKeyRecord {
-  id: string;
-  name: string;
-  key: string;
-  start: string;
-  enabled: boolean;
-  createdAt: string;
+export const DEMO_USER_ID = "demo-user";
+
+/**
+ * Curated grammar notes. Demo users start with them, and the grammar screen and capture fall
+ * back to them for a learner who has no notes yet.
+ */
+export function createStarterGrammarNotes(): GrammarNoteDto[] {
+  const now = new Date();
+  const twoDaysAgo = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
+  const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  const fiveDaysAgo = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000).toISOString();
+  return [
+    {
+      id: "demo-grammar-present-perfect",
+      userId: DEMO_USER_ID,
+      title: "Present Perfect vs. Past Simple",
+      cefrLevel: "B1",
+      explanationAr:
+        "الفرق ببساطة: الـ Past Simple (عملت وخلصت) بنستخدمه لما الحدث انتهى في وقت محدد في الماضي (yesterday, last week, in 2022). أما الـ Present Perfect (have/has + تصريف تالت) فبنستخدمه لما الحدث بدأ في الماضي ولسه شغال، أو حصل في الماضي بس أثره لسه موجود دلوقتي، أو من غير ما نحدد وقت معين.",
+      commonMistakesAr:
+        "أشهر غلطة للمصريين: بنترجم 'أنا شغال هنا من 3 سنين' حرفياً فنقول 'I work here since 3 years' ❌. الصح: 'I have worked here for 3 years' ✅ (خد بالك: for للمدة الكاملة زي 3 years، و since لنقطة البداية زي 2023).",
+      examples: [
+        {
+          sentenceEn: "I've lived in Cairo for five years, and I still love the late-night energy.",
+          meaningAr: "عايش في القاهرة بقالي خمس سنين (ولسه عايش فيها لحد دلوقتي).",
+          contextTag: "everyday",
+        },
+        {
+          sentenceEn: "We've just deployed the patch, so please refresh your browser.",
+          meaningAr: "لسه حالا رافعين التصليح، فاعمل ريفريش للمتصفح (الحدث أثره موجود دلوقتي).",
+          contextTag: "tech",
+        },
+        {
+          sentenceEn: "Last quarter, we migrated our auth system to Neon Postgres.",
+          meaningAr: "الربع اللي فات نقلنا نظام الدخول لـ Neon Postgres (وقت محدد خلص -> Past Simple).",
+          contextTag: "tech",
+        },
+      ],
+      youtubeVideoId: "GiI3wjFWSXQ",
+      miniQuiz: [
+        {
+          id: "pp-q1",
+          question: "I _____ in Alexandria _____ 2019, and I still work remotely from there.",
+          options: [
+            "live / since",
+            "have lived / since",
+            "lived / for",
+            "have lived / for",
+          ],
+          correctIndex: 1,
+          explanationAr:
+            "عشان الحدث بدأ في 2019 ولسه مستمر بنستخدم Present Perfect (have lived)، وعشان 2019 نقطة بداية مش مدة بنستخدم since.",
+        },
+        {
+          id: "pp-q2",
+          question: "Which sentence is natural and grammatically accurate?",
+          options: [
+            "I have pushed the hotfix ten minutes ago.",
+            "I pushed the hotfix ten minutes ago.",
+            "I am pushing the hotfix ten minutes ago.",
+            "I did pushed the hotfix ten minutes ago.",
+          ],
+          correctIndex: 1,
+          explanationAr:
+            "كلمة ago بتحدد وقت انتهى في الماضي، فلازم تستخدم Past Simple (pushed) ومينفعش Present Perfect.",
+        },
+      ],
+      sourceType: "curated",
+      createdAt: fiveDaysAgo,
+    },
+    {
+      id: "demo-grammar-diplomatic-modals",
+      userId: DEMO_USER_ID,
+      title: "Diplomatic Modals for PR Reviews & Stakeholders",
+      cefrLevel: "B2",
+      explanationAr:
+        "في الشغل والـ code reviews، الجمل المباشرة أوي زي 'Change this function' أو 'This is wrong' بتبان ناشفة أو هجومية حتى لو نيتك كويسة. أهل اللغة بيلطّفوا الطلب والاقتراح باستخدام أفعال زي could / might / would you mind + -ing / perhaps we could، وده بيرفع ذكاءك الاجتماعي في الإنجليزي جداً.",
+      commonMistakesAr:
+        "كتير بنقول 'You must fix this' أو 'Why didn't you add tests?' ❌ وده بيحط اللي قدامك في وضع دفاعي. البديل الطبيعي في الشغل: 'Could we add a quick unit test here?' أو 'Would it make sense to extract this helper?' ✅.",
+      examples: [
+        {
+          sentenceEn: "Would it make sense to cache this Gemini response before hitting the API again?",
+          meaningAr: "إيه رأيك لو نعمل cache لرد Gemini قبل ما نكلم الـ API تاني؟",
+          contextTag: "tech",
+        },
+        {
+          sentenceEn: "We might want to play it by ear until the client confirms the timeline.",
+          meaningAr: "يمكن الأفضل نمشيها حسب الظروف لحد ما العميل يأكد الجدول.",
+          contextTag: "everyday",
+        },
+        {
+          sentenceEn: "I was wondering if you could walk us through the architecture slide once more.",
+          meaningAr: "كنت بسأل لو ممكن تشرحلنا سلايد الـ architecture كمان مرة.",
+          contextTag: "ielts",
+        },
+      ],
+      youtubeVideoId: "1Zq4b2v8SZI",
+      miniQuiz: [
+        {
+          id: "dm-q1",
+          question: "Pick the most diplomatic way to request a change on a colleague's pull request:",
+          options: [
+            "You have to rename this variable immediately.",
+            "Why did you name this variable x?",
+            "Could we rename this variable to something more descriptive?",
+            "Rename this variable because it is bad.",
+          ],
+          correctIndex: 2,
+          explanationAr:
+            "استخدام 'Could we...' بيحوّل التعليق من أمر شخصي لتعاون جماعي شيك جداً في مراجعة الكود.",
+        },
+        {
+          id: "dm-q2",
+          question: "Complete politely: 'Would you mind _____ the staging logs before our standup?'",
+          options: ["check", "to check", "checking", "checked"],
+          correctIndex: 2,
+          explanationAr:
+            "بعد 'Would you mind...' دايماً بيجي الفعل مضاف له -ing (gerund): checking.",
+        },
+      ],
+      sourceType: "curated",
+      createdAt: threeDaysAgo,
+    },
+    {
+      id: "demo-grammar-mixed-conditionals",
+      userId: DEMO_USER_ID,
+      title: "Mixed Conditionals & Regrets",
+      cefrLevel: "C1",
+      explanationAr:
+        "الـ Mixed Conditional بنستخدمها لما تربط بين سبب خيالي في الماضي ونتيجته في الحاضر دلوقتي! التركيبة الذهبية: If + Subject + had + تصريف تالت (السبب في الماضي)، Subject + would / wouldn't + المصدر (النتيجة دلوقتي).",
+      commonMistakesAr:
+        "غلطة منتشرة حتى في مستوى B2: استخدام would جوا جملة If نفسها زي 'If I would have studied...' ❌. الصح دايماً جوا جملة If نحط had + P.P: 'If I had studied harder, I would speak more fluently today' ✅.",
+      examples: [
+        {
+          sentenceEn: "If we had added an index last month, queries wouldn't be timing out now.",
+          meaningAr: "لو كنا ضفنا index الشهر اللي فات، الاستعلامات ما كانتش هتعمل timeout دلوقتي.",
+          contextTag: "tech",
+        },
+        {
+          sentenceEn: "If I had left home ten minutes earlier, I wouldn't be stuck in traffic right now.",
+          meaningAr: "لو كنت نزلت بدري عشر دقايق، ما كنتش هبقى محشور في الزحمة دلوقتي.",
+          contextTag: "everyday",
+        },
+        {
+          sentenceEn: "If governments had invested earlier in rail networks, cities would face far less pollution today.",
+          meaningAr: "لو الحكومات استثمرت بدري في السكك الحديد، المدن كانت هتواجه تلوث أقل بكتير النهاردة.",
+          contextTag: "ielts",
+        },
+      ],
+      youtubeVideoId: "l69yZ5xabbo",
+      miniQuiz: [
+        {
+          id: "mc-q1",
+          question: "If I _____ that offer in 2024, I _____ in London right now.",
+          options: [
+            "would accept / am living",
+            "had accepted / would be living",
+            "accepted / will live",
+            "would have accepted / lived",
+          ],
+          correctIndex: 1,
+          explanationAr:
+            "قرار في الماضي (had accepted) نتيجته في الحاضر دلوقتي (would be living) — دي تركيبة الـ Mixed Conditional الصح.",
+        },
+        {
+          id: "mc-q2",
+          question: "Which rule is ALWAYS true for standard English conditionals?",
+          options: [
+            "Put 'would' inside the 'if' clause for regrets.",
+            "Never put 'would have' inside the 'if' clause; use 'had + past participle'.",
+            "Always end mixed conditionals with 'yesterday'.",
+            "Use Present Simple in both clauses for past regrets.",
+          ],
+          correctIndex: 1,
+          explanationAr:
+            "في الإنجليزي القياسي والـ IELTS، بنحط had + تصريف تالت جوا جملة If مش would have.",
+        },
+      ],
+      sourceType: "curated",
+      createdAt: twoDaysAgo,
+    },
+  ];
 }
 
-interface DemoReviewLogRecord {
-  id: string;
-  cardId: string;
-  userId: string;
-  rating: number;
-  state: number;
-  due: string;
-  stability: number;
-  difficulty: number;
-  elapsedDays: number;
-  scheduledDays: number;
-  durationMs?: number;
-  reviewedAt: string;
-}
-
-export interface DemoStoreState {
+export interface DemoStudyData {
   vocab: VocabItemDto[];
   grammar: GrammarNoteDto[];
   cards: FsrsCardDto[];
-  reviewLogs: DemoReviewLogRecord[];
-  syncedReviewKeys: Set<string>;
   profile: UserProfileDto;
   stats: {
     streakCount: number;
@@ -44,12 +207,9 @@ export interface DemoStoreState {
     estimatedIeltsBand: number;
     weaknessFocusAr: string;
   };
-  apiKeys: DemoApiKeyRecord[];
 }
 
-const DEMO_USER_ID = "demo-user";
-
-function createSeededDemoStore(): DemoStoreState {
+export function createDemoStudyData(): DemoStudyData {
   const now = new Date();
   const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
   const twoDaysAgo = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
@@ -411,177 +571,7 @@ function createSeededDemoStore(): DemoStoreState {
     },
   ];
 
-  const grammar: GrammarNoteDto[] = [
-    {
-      id: "demo-grammar-present-perfect",
-      userId: DEMO_USER_ID,
-      title: "Present Perfect vs. Past Simple",
-      cefrLevel: "B1",
-      explanationAr:
-        "الفرق ببساطة: الـ Past Simple (عملت وخلصت) بنستخدمه لما الحدث انتهى في وقت محدد في الماضي (yesterday, last week, in 2022). أما الـ Present Perfect (have/has + تصريف تالت) فبنستخدمه لما الحدث بدأ في الماضي ولسه شغال، أو حصل في الماضي بس أثره لسه موجود دلوقتي، أو من غير ما نحدد وقت معين.",
-      commonMistakesAr:
-        "أشهر غلطة للمصريين: بنترجم 'أنا شغال هنا من 3 سنين' حرفياً فنقول 'I work here since 3 years' ❌. الصح: 'I have worked here for 3 years' ✅ (خد بالك: for للمدة الكاملة زي 3 years، و since لنقطة البداية زي 2023).",
-      examples: [
-        {
-          sentenceEn: "I've lived in Cairo for five years, and I still love the late-night energy.",
-          meaningAr: "عايش في القاهرة بقالي خمس سنين (ولسه عايش فيها لحد دلوقتي).",
-          contextTag: "everyday",
-        },
-        {
-          sentenceEn: "We've just deployed the patch, so please refresh your browser.",
-          meaningAr: "لسه حالا رافعين التصليح، فاعمل ريفريش للمتصفح (الحدث أثره موجود دلوقتي).",
-          contextTag: "tech",
-        },
-        {
-          sentenceEn: "Last quarter, we migrated our auth system to Neon Postgres.",
-          meaningAr: "الربع اللي فات نقلنا نظام الدخول لـ Neon Postgres (وقت محدد خلص -> Past Simple).",
-          contextTag: "tech",
-        },
-      ],
-      youtubeVideoId: "GiI3wjFWSXQ",
-      miniQuiz: [
-        {
-          id: "pp-q1",
-          question: "I _____ in Alexandria _____ 2019, and I still work remotely from there.",
-          options: [
-            "live / since",
-            "have lived / since",
-            "lived / for",
-            "have lived / for",
-          ],
-          correctIndex: 1,
-          explanationAr:
-            "عشان الحدث بدأ في 2019 ولسه مستمر بنستخدم Present Perfect (have lived)، وعشان 2019 نقطة بداية مش مدة بنستخدم since.",
-        },
-        {
-          id: "pp-q2",
-          question: "Which sentence is natural and grammatically accurate?",
-          options: [
-            "I have pushed the hotfix ten minutes ago.",
-            "I pushed the hotfix ten minutes ago.",
-            "I am pushing the hotfix ten minutes ago.",
-            "I did pushed the hotfix ten minutes ago.",
-          ],
-          correctIndex: 1,
-          explanationAr:
-            "كلمة ago بتحدد وقت انتهى في الماضي، فلازم تستخدم Past Simple (pushed) ومينفعش Present Perfect.",
-        },
-      ],
-      sourceType: "curated",
-      createdAt: fiveDaysAgo,
-    },
-    {
-      id: "demo-grammar-diplomatic-modals",
-      userId: DEMO_USER_ID,
-      title: "Diplomatic Modals for PR Reviews & Stakeholders",
-      cefrLevel: "B2",
-      explanationAr:
-        "في الشغل والـ code reviews، الجمل المباشرة أوي زي 'Change this function' أو 'This is wrong' بتبان ناشفة أو هجومية حتى لو نيتك كويسة. أهل اللغة بيلطّفوا الطلب والاقتراح باستخدام أفعال زي could / might / would you mind + -ing / perhaps we could، وده بيرفع ذكاءك الاجتماعي في الإنجليزي جداً.",
-      commonMistakesAr:
-        "كتير بنقول 'You must fix this' أو 'Why didn't you add tests?' ❌ وده بيحط اللي قدامك في وضع دفاعي. البديل الطبيعي في الشغل: 'Could we add a quick unit test here?' أو 'Would it make sense to extract this helper?' ✅.",
-      examples: [
-        {
-          sentenceEn: "Would it make sense to cache this Gemini response before hitting the API again?",
-          meaningAr: "إيه رأيك لو نعمل cache لرد Gemini قبل ما نكلم الـ API تاني؟",
-          contextTag: "tech",
-        },
-        {
-          sentenceEn: "We might want to play it by ear until the client confirms the timeline.",
-          meaningAr: "يمكن الأفضل نمشيها حسب الظروف لحد ما العميل يأكد الجدول.",
-          contextTag: "everyday",
-        },
-        {
-          sentenceEn: "I was wondering if you could walk us through the architecture slide once more.",
-          meaningAr: "كنت بسأل لو ممكن تشرحلنا سلايد الـ architecture كمان مرة.",
-          contextTag: "ielts",
-        },
-      ],
-      youtubeVideoId: "1Zq4b2v8SZI",
-      miniQuiz: [
-        {
-          id: "dm-q1",
-          question: "Pick the most diplomatic way to request a change on a colleague's pull request:",
-          options: [
-            "You have to rename this variable immediately.",
-            "Why did you name this variable x?",
-            "Could we rename this variable to something more descriptive?",
-            "Rename this variable because it is bad.",
-          ],
-          correctIndex: 2,
-          explanationAr:
-            "استخدام 'Could we...' بيحوّل التعليق من أمر شخصي لتعاون جماعي شيك جداً في مراجعة الكود.",
-        },
-        {
-          id: "dm-q2",
-          question: "Complete politely: 'Would you mind _____ the staging logs before our standup?'",
-          options: ["check", "to check", "checking", "checked"],
-          correctIndex: 2,
-          explanationAr:
-            "بعد 'Would you mind...' دايماً بيجي الفعل مضاف له -ing (gerund): checking.",
-        },
-      ],
-      sourceType: "curated",
-      createdAt: threeDaysAgo,
-    },
-    {
-      id: "demo-grammar-mixed-conditionals",
-      userId: DEMO_USER_ID,
-      title: "Mixed Conditionals & Regrets",
-      cefrLevel: "C1",
-      explanationAr:
-        "الـ Mixed Conditional بنستخدمها لما تربط بين سبب خيالي في الماضي ونتيجته في الحاضر دلوقتي! التركيبة الذهبية: If + Subject + had + تصريف تالت (السبب في الماضي)، Subject + would / wouldn't + المصدر (النتيجة دلوقتي).",
-      commonMistakesAr:
-        "غلطة منتشرة حتى في مستوى B2: استخدام would جوا جملة If نفسها زي 'If I would have studied...' ❌. الصح دايماً جوا جملة If نحط had + P.P: 'If I had studied harder, I would speak more fluently today' ✅.",
-      examples: [
-        {
-          sentenceEn: "If we had added an index last month, queries wouldn't be timing out now.",
-          meaningAr: "لو كنا ضفنا index الشهر اللي فات، الاستعلامات ما كانتش هتعمل timeout دلوقتي.",
-          contextTag: "tech",
-        },
-        {
-          sentenceEn: "If I had left home ten minutes earlier, I wouldn't be stuck in traffic right now.",
-          meaningAr: "لو كنت نزلت بدري عشر دقايق، ما كنتش هبقى محشور في الزحمة دلوقتي.",
-          contextTag: "everyday",
-        },
-        {
-          sentenceEn: "If governments had invested earlier in rail networks, cities would face far less pollution today.",
-          meaningAr: "لو الحكومات استثمرت بدري في السكك الحديد، المدن كانت هتواجه تلوث أقل بكتير النهاردة.",
-          contextTag: "ielts",
-        },
-      ],
-      youtubeVideoId: "l69yZ5xabbo",
-      miniQuiz: [
-        {
-          id: "mc-q1",
-          question: "If I _____ that offer in 2024, I _____ in London right now.",
-          options: [
-            "would accept / am living",
-            "had accepted / would be living",
-            "accepted / will live",
-            "would have accepted / lived",
-          ],
-          correctIndex: 1,
-          explanationAr:
-            "قرار في الماضي (had accepted) نتيجته في الحاضر دلوقتي (would be living) — دي تركيبة الـ Mixed Conditional الصح.",
-        },
-        {
-          id: "mc-q2",
-          question: "Which rule is ALWAYS true for standard English conditionals?",
-          options: [
-            "Put 'would' inside the 'if' clause for regrets.",
-            "Never put 'would have' inside the 'if' clause; use 'had + past participle'.",
-            "Always end mixed conditionals with 'yesterday'.",
-            "Use Present Simple in both clauses for past regrets.",
-          ],
-          correctIndex: 1,
-          explanationAr:
-            "في الإنجليزي القياسي والـ IELTS، بنحط had + تصريف تالت جوا جملة If مش would have.",
-        },
-      ],
-      sourceType: "curated",
-      createdAt: twoDaysAgo,
-    },
-  ];
+  const grammar = createStarterGrammarNotes();
 
   const cards: FsrsCardDto[] = [
     ...vocab.map((item, idx) => ({
@@ -634,8 +624,6 @@ function createSeededDemoStore(): DemoStoreState {
     vocab,
     grammar,
     cards,
-    reviewLogs: [],
-    syncedReviewKeys: new Set<string>(),
     profile: {
       userId: DEMO_USER_ID,
       name: "Ahmed (Demo)",
@@ -661,29 +649,199 @@ function createSeededDemoStore(): DemoStoreState {
       weaknessFocusAr:
         "تركيز الأسبوع: استخدام Present Perfect بدل الماضي البسيط مع المدة، ورفع نبرة الـ Diplomatic Modals في كلام الشغل.",
     },
-    apiKeys: [
-      {
-        id: "demo-key-1",
-        name: "Local Demo Key (Extension & MCP)",
-        key: "fs_demo_local_key_2026",
-        start: "fs_demo_",
-        enabled: true,
-        createdAt: fiveDaysAgo,
-      },
-    ],
   };
 }
 
-const globalForDemoStore = globalThis as typeof globalThis & {
-  __fluencyStudioDemoStore?: DemoStoreState;
-};
+export function createDemoBenchmarks(): BenchmarkTestDto[] {
+  const now = Date.now();
+  const daysAgo = (days: number) =>
+    new Date(now - days * 86_400_000).toISOString();
 
-/**
- * Returns the persistent globalThis Demo Store so mutations across API calls stay consistent.
- */
-export function getDemoStore(): DemoStoreState {
-  if (!globalForDemoStore.__fluencyStudioDemoStore) {
-    globalForDemoStore.__fluencyStudioDemoStore = createSeededDemoStore();
-  }
-  return globalForDemoStore.__fluencyStudioDemoStore;
+  return [
+    {
+      id: "seed-bench-placement",
+      source: "placement",
+      title: "Initial Adaptive Placement",
+      testDate: daysAgo(92),
+      overallScore100: 48,
+      cefrLevel: "B1",
+      ieltsEquiv: 5.0,
+      skillScores: { reading: 52, listening: 50, writing: 44, speaking: 46 },
+      certificateUrl: null,
+      notes: "Initial diagnostic placement baseline.",
+    },
+    {
+      id: "seed-bench-efset-quick",
+      source: "built_in_efset_quick",
+      title: "EF SET Quick Check (15m)",
+      testDate: daysAgo(63),
+      overallScore100: 55,
+      cefrLevel: "B2",
+      ieltsEquiv: 6.0,
+      skillScores: { reading: 58, listening: 56, writing: 52, speaking: 54 },
+      certificateUrl: null,
+      notes: "Month 2 progress check — solid B2 jump after FSRS & Voice Lab.",
+    },
+    {
+      id: "seed-bench-external-efset",
+      source: "external_efset",
+      title: "External EF SET Certificate",
+      testDate: daysAgo(34),
+      overallScore100: 62,
+      cefrLevel: "C1",
+      ieltsEquiv: 7.0,
+      skillScores: { reading: 68, listening: 66, writing: 56, speaking: 58 },
+      certificateUrl: "https://cert.efset.org/demo-ahmed-c1",
+      notes: "Imported EF SET certificate — 34 days ago (monthly check due!).",
+    },
+  ];
+}
+
+export function createDemoIeltsAttempts(): IeltsAttemptDto[] {
+  const now = Date.now();
+  const hoursAgo = (h: number) => new Date(now - h * 3_600_000).toISOString();
+
+  return [
+    {
+      id: "seed-ielts-reading-1",
+      track: "general",
+      section: "reading",
+      prompt: "The Rise of Asynchronous Engineering Culture",
+      userResponse: "4/4 questions answered accurately",
+      bandScore: 7.5,
+      criteriaScores: { accuracy: 88, tfng: 100, summary: 75 },
+      feedbackAr:
+        "قراءة سريعة وممتازة! استوعبت التفاصيل الدقيقة في True/False/Not Given بوضوح.",
+      createdAt: hoursAgo(96),
+    },
+    {
+      id: "seed-ielts-listening-1",
+      track: "general",
+      section: "listening",
+      prompt: "Section 1/2 — Coworking & Study Hub Orientation",
+      userResponse: "3/3 listening items",
+      bandScore: 7.0,
+      criteriaScores: { accuracy: 85, distractors: 80 },
+      feedbackAr:
+        "أداء قوي جداً! قدرت تلقط المشتتات لما المتحدث غير السعر والوقت في نفس الجملة.",
+      createdAt: hoursAgo(72),
+    },
+    {
+      id: "seed-ielts-writing-t2",
+      track: "general",
+      section: "writing_t2",
+      prompt: "Remote Work & Urban Balance (Task 2 Essay)",
+      userResponse:
+        "I am agree that remote work has many benefits for workers. Yesterday we discuss about how traffic wastes time, and in my opinion I think companies should allow remote days.",
+      bandScore: 6.0,
+      criteriaScores: {
+        taskResponse: 6.5,
+        coherenceCohesion: 6.5,
+        lexicalResource: 6.0,
+        grammaticalRangeAccuracy: 5.5,
+      },
+      feedbackAr:
+        "أفكارك منطقية وواضحة، بس فيه كام غلطة متكررة زي I am agree و discuss about نزلت تقييم الـ Grammar لـ 5.5. ظبط دول وهتطلع لـ 7.0+ فوراً.",
+      modelAnswer:
+        "While remote work introduces minor coordination challenges, I am convinced that its benefits for deep focus and urban sustainability far outweigh any drawbacks...",
+      createdAt: hoursAgo(48),
+    },
+    {
+      id: "seed-ielts-speaking-1",
+      track: "general",
+      section: "speaking",
+      prompt: "Part 1 — Work, Tech & Daily Routine",
+      userResponse:
+        "I work as a software engineer and I very like solving backend issues with my team, even when deadlines are tight.",
+      bandScore: 6.5,
+      criteriaScores: {
+        fluencyCoherence: 7.0,
+        lexicalResource: 6.5,
+        grammaticalRangeAccuracy: 6.0,
+        pronunciation: 6.5,
+      },
+      feedbackAr:
+        "طلاقتك حلوة جداً وواثق! خد بالك بس من I very like (الأصح I really enjoy) ووسّع إجابتك بمثال سريع.",
+      modelAnswer:
+        "I work as a software engineer, and what I genuinely enjoy most is diagnosing tricky performance bottlenecks with my team before shipping clean solutions.",
+      createdAt: hoursAgo(24),
+    },
+  ];
+}
+
+export function createDemoSpeakingCorrections(): SpeakingCorrectionDto[] {
+  const now = Date.now();
+  return [
+    {
+      id: "seed-corr-1",
+      sessionId: "seed-session-1",
+      userSentence: "I am agree with you on moving the cache layer.",
+      correctedSentence: "I completely agree with you on moving the cache layer.",
+      errorType: "grammar",
+      explanationAr:
+        "في الإنجليزي بنقول I agree أو I completely agree على طول من غير am لأن agree فعل مش صفة.",
+      severity: "medium",
+      savedToFsrs: false,
+      createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
+    },
+    {
+      id: "seed-corr-2",
+      sessionId: "seed-session-1",
+      userSentence: "Yesterday we discuss about the database bottleneck.",
+      correctedSentence: "Yesterday we discussed the database bottleneck.",
+      errorType: "grammar",
+      explanationAr:
+        "طالما الجملة فيها yesterday يبقى نستخدم الماضي (discussed)، والفعل discuss بيجي وراه المفعول على طول من غير about.",
+      severity: "high",
+      savedToFsrs: false,
+      createdAt: new Date(now - 3 * 60 * 60 * 1000 - 1000).toISOString(),
+    },
+    {
+      id: "seed-corr-3",
+      sessionId: "seed-session-1",
+      userSentence: "I very like how fast the onboarding feels now.",
+      correctedSentence: "I really like how smooth the onboarding feels now.",
+      errorType: "phrasing",
+      explanationAr:
+        "قبل الأفعال زي like أو enjoy بنقول really مش very، وكلمة smooth بتدي وصف أشيك لتجربة المستخدم.",
+      severity: "medium",
+      savedToFsrs: false,
+      createdAt: new Date(now - 3 * 60 * 60 * 1000 - 2000).toISOString(),
+    },
+    {
+      id: "seed-corr-4",
+      sessionId: "seed-session-1",
+      userSentence: "Can you share more informations before tomorrow's standup?",
+      correctedSentence: "Can you share a bit more context before tomorrow's standup?",
+      errorType: "vocab",
+      explanationAr:
+        "كلمة information ما بتتجمعش بـ s أبداً، وفي كلام الشغل النيتيف بيحبوا يقولوا more context أو more details.",
+      severity: "low",
+      savedToFsrs: false,
+      createdAt: new Date(now - 3 * 60 * 60 * 1000 - 3000).toISOString(),
+    },
+  ];
+}
+
+export function createDemoSpeakingSessions(): SpeakingSessionDto[] {
+  const now = Date.now();
+  return [
+    {
+      id: "seed-session-1",
+      topic: "Senior Software Engineer Interviewer",
+      mode: "push_to_talk",
+      accent: "US",
+      personaId: "swe_interviewer",
+      transcript: [
+        "Coach: Thanks for joining today! Tell me about a tricky bottleneck you navigated recently.",
+        "User: Yesterday we discuss about the database bottleneck. I am agree with you on moving the cache layer because I very like how fast the onboarding feels now. Can you share more informations before tomorrow's standup?",
+      ].join("\n"),
+      durationSec: 185,
+      estimatedBand: 6.5,
+      cefrEstimate: "B2",
+      feedbackAr:
+        "بداية قوية وواضحة جداً! قدرت تشرح المشكلة التقنية بثقة، ومع شوية تظبيط في الأزمنة وحروف الجر (زي discussed من غير about) مستواك هينط لـ B2+/C1 بسهولة.",
+      createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
+    },
+  ];
 }

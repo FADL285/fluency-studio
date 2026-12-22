@@ -8,7 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getAuth } from "@/lib/auth/auth";
 import { getCurrentUser } from "@/lib/auth/session";
-import { isDatabaseConfigured } from "@/lib/db";
+import { isDemoMode } from "@/lib/db";
 import ConsentClient from "./consent-client";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +42,7 @@ async function requestDetails(query: URLSearchParams) {
 export default async function ConsentPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const live = isDatabaseConfigured();
+  const live = !isDemoMode();
   const user = live ? await getCurrentUser() : null;
   const query = new URLSearchParams();
   for (const [key, values] of Object.entries(await searchParams)) {

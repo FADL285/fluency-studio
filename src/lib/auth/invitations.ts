@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
 import { and, eq, exists, gt, isNull, not, sql } from "drizzle-orm";
-import { getDb, schema, isDatabaseConfigured } from "@/lib/db";
+import { getDb, schema, isDemoMode } from "@/lib/db";
 
 export function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
@@ -14,7 +14,7 @@ export function getOwnerEmail() {
 }
 
 export function isInviteOnlyMode() {
-  return Boolean(getOwnerEmail()) && isDatabaseConfigured();
+  return Boolean(getOwnerEmail()) && !isDemoMode();
 }
 
 export function isOwnerEmail(email?: string | null) {

@@ -16,7 +16,7 @@ const holder = vi.hoisted(() => ({ db: null as unknown, queries: 0, user: null a
 
 vi.mock("@/lib/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/db")>();
-  return { ...actual, isDatabaseConfigured: () => true, getDb: () => holder.db };
+  return { ...actual, isDemoMode: () => false, getDb: () => holder.db };
 });
 
 vi.mock("@/lib/auth/session", async (importOriginal) => {

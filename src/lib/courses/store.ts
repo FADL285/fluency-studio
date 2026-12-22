@@ -6,13 +6,11 @@ import { mapWithConcurrency } from "@/lib/concurrency";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import {
   getDb,
-  isDatabaseConfigured,
   rowToFsrsCardDto,
   rowToGrammarDto,
   rowToVocabDto,
   schema,
 } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
 import { createInitialFsrsCard } from "@/lib/fsrs/scheduler";
 import { VOCAB_SIBLING_TYPES } from "@/lib/fsrs/siblings";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
@@ -63,27 +61,6 @@ interface LessonItemRecord {
   itemType: FsrsItemType;
   itemId: string;
   createdAt: Date;
-}
-
-interface DemoCourseState {
-  courses: CourseRecord[];
-  lessons: LessonRecord[];
-  items: LessonItemRecord[];
-}
-
-const globalForCourses = globalThis as typeof globalThis & {
-  __fluencyStudioCourseStore?: DemoCourseState;
-};
-
-function getDemoCourseState(): DemoCourseState {
-  if (!globalForCourses.__fluencyStudioCourseStore) {
-    globalForCourses.__fluencyStudioCourseStore = {
-      courses: [],
-      lessons: [],
-      items: [],
-    };
-  }
-  return globalForCourses.__fluencyStudioCourseStore;
 }
 
 /** A card counts as learned once the next review is at least a week away. */
@@ -199,19 +176,6 @@ interface CourseGraph {
 }
 
 async function loadCourseGraph(userId: string): Promise<CourseGraph> {
-  if (!isDatabaseConfigured()) {
-    const state = getDemoCourseState();
-    const demo = getDemoStore();
-    return {
-      courses: state.courses.filter((c) => c.userId === userId),
-      lessons: state.lessons.filter((l) => l.userId === userId),
-      items: state.items.filter((i) => i.userId === userId),
-      cardsByKey: new Map(
-        demo.cards.map((card) => [cardKey(card.itemType, card.itemId), card]),
-      ),
-    };
-  }
-
   const db = getDb();
   const [courseRows, lessonRows, itemRows, cardRows] = await Promise.all([
     db
@@ -271,11 +235,7 @@ export async function createCourseForUser(
     updatedAt: now,
   };
 
-  if (!isDatabaseConfigured()) {
-    getDemoCourseState().courses.unshift(record);
-  } else {
-    await getDb().insert(schema.courses).values(record);
-  }
+  await getDb().insert(schema.courses).values(record);
 
   return toCourseSummary(record, [], [], new Map());
 }
@@ -300,19 +260,6 @@ export async function getCourseDetailForUser(
 }
 
 export async function deleteCourseForUser(userId: string, courseId: string): Promise<void> {
-  if (!isDatabaseConfigured()) {
-    const state = getDemoCourseState();
-    const course = state.courses.find((c) => c.id === courseId && c.userId === userId);
-    if (!course) throw new CourseNotFoundError("course");
-    const lessonIds = new Set(
-      state.lessons.filter((l) => l.courseId === courseId).map((l) => l.id),
-    );
-    state.courses = state.courses.filter((c) => c.id !== courseId);
-    state.lessons = state.lessons.filter((l) => l.courseId !== courseId);
-    state.items = state.items.filter((i) => !lessonIds.has(i.lessonId));
-    return;
-  }
-
   // Lessons and lesson links cascade; the words and their cards stay in Review.
   const deleted = await getDb()
     .delete(schema.courses)
@@ -337,14 +284,6 @@ async function touchLessonAndCourseQuietly(lesson: LessonRecord, now: Date): Pro
 }
 
 async function touchLessonAndCourse(lesson: LessonRecord, now: Date): Promise<void> {
-  if (!isDatabaseConfigured()) {
-    const state = getDemoCourseState();
-    const storedLesson = state.lessons.find((l) => l.id === lesson.id);
-    if (storedLesson) storedLesson.updatedAt = now;
-    const storedCourse = state.courses.find((c) => c.id === lesson.courseId);
-    if (storedCourse) storedCourse.updatedAt = now;
-    return;
-  }
   const db = getDb();
   await Promise.all([
     db
@@ -383,33 +322,21 @@ export async function createLessonForUser(
     updatedAt: now,
   };
 
-  if (!isDatabaseConfigured()) {
-    getDemoCourseState().lessons.push(record);
-    await touchLessonAndCourse(record, now);
-  } else {
-    // The lesson and the course's activity time land together.
-    const db = getDb();
-    await db.batch([
-      db.insert(schema.courseLessons).values(record),
-      db
-        .update(schema.courses)
-        .set({ updatedAt: now })
-        .where(eq(schema.courses.id, courseId)),
-    ]);
-  }
+  // The lesson and the course's activity time land together.
+  const db = getDb();
+  await db.batch([
+    db.insert(schema.courseLessons).values(record),
+    db
+      .update(schema.courses)
+      .set({ updatedAt: now })
+      .where(eq(schema.courses.id, courseId)),
+  ]);
 
   return toLessonSummary(record, [], new Map());
 }
 
 /** Finds one of the user's lessons, or throws CourseNotFoundError. */
 export async function findLesson(userId: string, lessonId: string): Promise<LessonRecord> {
-  if (!isDatabaseConfigured()) {
-    const lesson = getDemoCourseState().lessons.find(
-      (l) => l.id === lessonId && l.userId === userId,
-    );
-    if (!lesson) throw new CourseNotFoundError("lesson");
-    return lesson;
-  }
   const [row] = await getDb()
     .select()
     .from(schema.courseLessons)
@@ -426,12 +353,6 @@ export async function findLesson(userId: string, lessonId: string): Promise<Less
 
 export async function deleteLessonForUser(userId: string, lessonId: string): Promise<void> {
   const lesson = await findLesson(userId, lessonId);
-  if (!isDatabaseConfigured()) {
-    const state = getDemoCourseState();
-    state.lessons = state.lessons.filter((l) => l.id !== lesson.id);
-    state.items = state.items.filter((i) => i.lessonId !== lesson.id);
-    return;
-  }
   await getDb()
     .delete(schema.courseLessons)
     .where(eq(schema.courseLessons.id, lesson.id));
@@ -455,54 +376,42 @@ export async function getLessonDetailForUser(
     .filter((i) => i.itemType === "grammar")
     .map((i) => i.itemId);
 
-  let words: VocabItemDto[];
-  let grammar: GrammarNoteDto[];
 
-  if (!isDatabaseConfigured()) {
-    const demo = getDemoStore();
-    words = vocabIds
-      .map((id) => demo.vocab.find((v) => v.id === id))
-      .filter((v): v is VocabItemDto => Boolean(v));
-    grammar = grammarIds
-      .map((id) => demo.grammar.find((g) => g.id === id))
-      .filter((g): g is GrammarNoteDto => Boolean(g));
-  } else {
-    const db = getDb();
-    const [vocabRows, grammarRows] = await Promise.all([
-      vocabIds.length > 0
-        ? db
-            .select()
-            .from(schema.vocabItems)
-            .where(
-              and(
-                eq(schema.vocabItems.userId, userId),
-                inArray(schema.vocabItems.id, vocabIds),
-              ),
-            )
-        : Promise.resolve([]),
-      grammarIds.length > 0
-        ? db
-            .select()
-            .from(schema.grammarNotes)
-            .where(
-              and(
-                eq(schema.grammarNotes.userId, userId),
-                inArray(schema.grammarNotes.id, grammarIds),
-              ),
-            )
-        : Promise.resolve([]),
-    ]);
-    const vocabById = new Map(vocabRows.map((row) => [row.id, rowToVocabDto(row)]));
-    const grammarById = new Map(
-      grammarRows.map((row) => [row.id, rowToGrammarDto(row)]),
-    );
-    words = vocabIds
-      .map((id) => vocabById.get(id))
-      .filter((v): v is VocabItemDto => Boolean(v));
-    grammar = grammarIds
-      .map((id) => grammarById.get(id))
-      .filter((g): g is GrammarNoteDto => Boolean(g));
-  }
+  const db = getDb();
+  const [vocabRows, grammarRows] = await Promise.all([
+    vocabIds.length > 0
+      ? db
+          .select()
+          .from(schema.vocabItems)
+          .where(
+            and(
+              eq(schema.vocabItems.userId, userId),
+              inArray(schema.vocabItems.id, vocabIds),
+            ),
+          )
+      : Promise.resolve([]),
+    grammarIds.length > 0
+      ? db
+          .select()
+          .from(schema.grammarNotes)
+          .where(
+            and(
+              eq(schema.grammarNotes.userId, userId),
+              inArray(schema.grammarNotes.id, grammarIds),
+            ),
+          )
+      : Promise.resolve([]),
+  ]);
+  const vocabById = new Map(vocabRows.map((row) => [row.id, rowToVocabDto(row)]));
+  const grammarById = new Map(
+    grammarRows.map((row) => [row.id, rowToGrammarDto(row)]),
+  );
+  const words: VocabItemDto[] = vocabIds
+    .map((id) => vocabById.get(id))
+    .filter((v): v is VocabItemDto => Boolean(v));
+  const grammar: GrammarNoteDto[] = grammarIds
+    .map((id) => grammarById.get(id))
+    .filter((g): g is GrammarNoteDto => Boolean(g));
 
   return {
     lesson: toLessonSummary(lesson, graph.items, graph.cardsByKey),
@@ -518,23 +427,6 @@ async function linkItemToLesson(
   itemId: string,
   now: Date,
 ): Promise<void> {
-  if (!isDatabaseConfigured()) {
-    const state = getDemoCourseState();
-    const exists = state.items.some(
-      (i) => i.lessonId === lesson.id && i.itemType === itemType && i.itemId === itemId,
-    );
-    if (!exists) {
-      state.items.push({
-        id: crypto.randomUUID(),
-        lessonId: lesson.id,
-        userId: lesson.userId,
-        itemType,
-        itemId,
-        createdAt: now,
-      });
-    }
-    return;
-  }
   await getDb()
     .insert(schema.lessonItems)
     .values({
@@ -607,9 +499,9 @@ export async function addWordsForUser(
     result.failed.push(word.meaning ? `${word.term} - ${word.meaning}` : word.term);
   };
 
-  const readyWords = isDatabaseConfigured()
-    ? uniqueWords.flatMap((word) => (word.meaning ? [{ ...word, meaning: word.meaning }] : []))
-    : [];
+  const readyWords = uniqueWords.flatMap((word) =>
+    word.meaning ? [{ ...word, meaning: word.meaning }] : [],
+  );
   if (readyWords.length > 0) {
     try {
       const saved = await saveWordsWithMeaning({
@@ -630,7 +522,7 @@ export async function addWordsForUser(
     }
   }
 
-  const wordsToLookUp = isDatabaseConfigured() ? uniqueWords.filter((word) => !word.meaning) : uniqueWords;
+  const wordsToLookUp = uniqueWords.filter((word) => !word.meaning);
   const outcomes = await mapWithConcurrency<ParsedWordLine, Outcome>(wordsToLookUp, 4, async (word) => {
     try {
       const capture = await captureAndSchedule({
@@ -700,76 +592,66 @@ export async function addGrammarForUser(
     now,
   });
 
-  if (!isDatabaseConfigured()) {
-    const demo = getDemoStore();
-    demo.grammar.unshift(note);
-    demo.cards.unshift(card);
-    if (lesson) {
-      await linkItemToLesson(lesson, "grammar", note.id, now);
-      await touchLessonAndCourseQuietly(lesson, now);
-    }
-  } else {
-    const db = getDb();
-    const embedding = options.skipEmbedding
-      ? null
-      : await generateEmbedding768(`${note.title} — ${note.explanationAr}`).catch(() => null);
-    // Note, card, lesson link and activity time land together, so a failed save leaves nothing behind.
-    const noteInsert = db.insert(schema.grammarNotes).values({
-        id: note.id,
-        userId,
-        title: note.title,
-        cefrLevel: note.cefrLevel,
-        explanationAr: note.explanationAr,
-        commonMistakesAr: note.commonMistakesAr,
-        examples: note.examples,
-        miniQuiz: [],
-        sourceType: note.sourceType,
-        embedding,
-        createdAt: now,
-        updatedAt: now,
-      });
-    const cardInsert = db.insert(schema.fsrsCards).values({
-        id: card.id,
-        userId,
-        itemType: card.itemType,
-        itemId: card.itemId,
-        state: card.state,
-        due: new Date(card.due),
-        stability: card.stability,
-        difficulty: card.difficulty,
-        elapsedDays: card.elapsedDays,
-        scheduledDays: card.scheduledDays,
-        reps: card.reps,
-        lapses: card.lapses,
-        lastReview: null,
-        createdAt: now,
-        updatedAt: now,
-      });
-    if (!lesson) {
-      await db.batch([noteInsert, cardInsert]);
-      return note;
-    }
-    await db.batch([
-      noteInsert,
-      cardInsert,
-      db.insert(schema.lessonItems).values({
-        id: crypto.randomUUID(),
-        lessonId: lesson.id,
-        userId,
-        itemType: "grammar",
-        itemId: note.id,
-        createdAt: now,
-      }),
-      db
-        .update(schema.courseLessons)
-        .set({ updatedAt: now })
-        .where(eq(schema.courseLessons.id, lesson.id)),
-      db
-        .update(schema.courses)
-        .set({ updatedAt: now })
-        .where(eq(schema.courses.id, lesson.courseId)),
-    ]);
+  const db = getDb();
+  const embedding = options.skipEmbedding
+    ? null
+    : await generateEmbedding768(`${note.title} — ${note.explanationAr}`).catch(() => null);
+  // Note, card, lesson link and activity time land together, so a failed save leaves nothing behind.
+  const noteInsert = db.insert(schema.grammarNotes).values({
+      id: note.id,
+      userId,
+      title: note.title,
+      cefrLevel: note.cefrLevel,
+      explanationAr: note.explanationAr,
+      commonMistakesAr: note.commonMistakesAr,
+      examples: note.examples,
+      miniQuiz: [],
+      sourceType: note.sourceType,
+      embedding,
+      createdAt: now,
+      updatedAt: now,
+    });
+  const cardInsert = db.insert(schema.fsrsCards).values({
+      id: card.id,
+      userId,
+      itemType: card.itemType,
+      itemId: card.itemId,
+      state: card.state,
+      due: new Date(card.due),
+      stability: card.stability,
+      difficulty: card.difficulty,
+      elapsedDays: card.elapsedDays,
+      scheduledDays: card.scheduledDays,
+      reps: card.reps,
+      lapses: card.lapses,
+      lastReview: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+  if (!lesson) {
+    await db.batch([noteInsert, cardInsert]);
+    return note;
   }
+  await db.batch([
+    noteInsert,
+    cardInsert,
+    db.insert(schema.lessonItems).values({
+      id: crypto.randomUUID(),
+      lessonId: lesson.id,
+      userId,
+      itemType: "grammar",
+      itemId: note.id,
+      createdAt: now,
+    }),
+    db
+      .update(schema.courseLessons)
+      .set({ updatedAt: now })
+      .where(eq(schema.courseLessons.id, lesson.id)),
+    db
+      .update(schema.courses)
+      .set({ updatedAt: now })
+      .where(eq(schema.courses.id, lesson.courseId)),
+  ]);
   return note;
 }
 

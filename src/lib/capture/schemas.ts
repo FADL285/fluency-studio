@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** Review time in ms. review_logs.duration_ms is a Postgres integer, so cap it at its max. */
+const reviewDurationMs = z.number().int().nonnegative().max(2_147_483_647).optional();
+
 export const cefrLevelSchema = z.enum(["A1", "A2", "B1", "B2", "C1", "C2"]);
 
 /**
@@ -73,7 +76,7 @@ export const highlightActionRequestSchema = z.object({
 export const fsrsReviewRequestSchema = z.object({
   cardId: z.string().trim().min(1),
   rating: z.enum(["again", "hard", "good", "easy"]),
-  durationMs: z.number().int().nonnegative().optional(),
+  durationMs: reviewDurationMs,
 });
 
 export const fsrsSyncRequestSchema = z.object({
@@ -84,7 +87,7 @@ export const fsrsSyncRequestSchema = z.object({
         cardId: z.string().trim().min(1),
         rating: z.enum(["again", "hard", "good", "easy"]),
         reviewedAt: z.string().datetime(),
-        durationMs: z.number().int().nonnegative().optional(),
+        durationMs: reviewDurationMs,
       }),
     )
     .max(500),

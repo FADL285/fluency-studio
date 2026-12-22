@@ -4,12 +4,10 @@ import { fsrsReviewRequestSchema } from "@/lib/capture/schemas";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   getDb,
-  isDatabaseConfigured,
   rowToFsrsCardDto,
   schema,
 } from "@/lib/db";
-import { getDemoStore } from "@/lib/demo/store";
-import { ensureSiblingCardsInMemory, shouldEnsureSiblings } from "@/lib/fsrs/siblings";
+import { shouldEnsureSiblings } from "@/lib/fsrs/siblings";
 import { siblingInsertStatements } from "@/lib/fsrs/siblings-db";
 import { previewReviewIntervals, reviewFsrsCard } from "@/lib/fsrs/scheduler";
 
@@ -40,43 +38,6 @@ export async function POST(request: Request) {
 
   const { cardId, rating, durationMs } = parsed.data;
   const now = new Date();
-
-  if (!isDatabaseConfigured()) {
-    const store = getDemoStore();
-    const cardIdx = store.cards.findIndex((c) => c.id === cardId);
-    if (cardIdx < 0) {
-      return NextResponse.json({ error: "FSRS card not found." }, { status: 404 });
-    }
-
-    const currentCard = store.cards[cardIdx];
-    const { nextCard, revlog } = await reviewFsrsCard(currentCard, rating, now);
-    store.cards[cardIdx] = nextCard;
-    ensureSiblingCardsInMemory(store.cards, store.vocab, nextCard, now);
-
-    const logId = crypto.randomUUID();
-    store.reviewLogs.push({
-      id: logId,
-      cardId: nextCard.id,
-      userId: user.id,
-      ...revlog,
-      durationMs,
-    });
-    store.syncedReviewKeys.add(`${nextCard.id}:${revlog.reviewedAt}`);
-    store.stats.weeklyMinutes += Math.max(
-      1,
-      Math.round((durationMs ?? 20_000) / 60_000),
-    );
-
-    const previewIntervals = await previewReviewIntervals(nextCard, now);
-    return NextResponse.json(
-      {
-        card: nextCard,
-        revlog,
-        previewIntervals,
-      },
-      { status: 200 },
-    );
-  }
 
   const db = getDb();
   const [cardRow] = await db

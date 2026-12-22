@@ -1,9 +1,9 @@
 import "server-only";
-import { isDatabaseConfigured } from "@/lib/db";
+import { isDemoMode as demoMode } from "@/lib/db";
 import { isInviteOnlyMode } from "./invitations";
 
 export function authMode() {
-  const isDemoMode = !isDatabaseConfigured();
+  const isDemoMode = demoMode();
   return {
     isDemoMode,
     inviteOnlyMode: isInviteOnlyMode(),

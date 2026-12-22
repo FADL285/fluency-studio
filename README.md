@@ -4,7 +4,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 
 - **Interface language:** Clean English UI.
 - **Coaching & explanations:** Conversational Egyptian Arabic (العامية المصرية) with strict RTL/LTR BiDi isolation (`<ArText>` / `<EnText>`).
-- **Zero-secret Local Demo Mode:** Runs out of the box without a database or API keys using seeded in-memory demo stores and deterministic Egyptian Arabic fallbacks. Add `DATABASE_URL` and `GEMINI_API_KEY` to `.env.local` to enable live Neon Postgres, `pgvector` semantic search, Better Auth, and Gemini AI + Live Voice.
+- **Zero-secret Local Demo Mode:** Runs out of the box without a database or API keys on an in-process Postgres (PGlite) seeded with demo data, with deterministic Egyptian Arabic AI fallbacks. Add `DATABASE_URL` and `GEMINI_API_KEY` to `.env.local` to enable live Neon Postgres, `pgvector` semantic search, Better Auth, and Gemini AI + Live Voice.
 
 ---
 
@@ -58,7 +58,7 @@ pnpm install
 pnpm dev
 ```
 
-Open `http://localhost:3000`. Without `DATABASE_URL` or `GEMINI_API_KEY`, the app starts automatically in **Local Demo Mode** with seeded vocabulary, grammar notes, FSRS cards, media items, curriculum units, and Egyptian Arabic fallback responses.
+Open `http://localhost:3000`. Without `DATABASE_URL`, the app starts automatically in **Local Demo Mode**: an in-process Postgres (PGlite) runs the real migrations and is seeded with a demo learner's vocabulary, grammar notes, FSRS cards and a week of reviews, IELTS and EF SET history, and the curriculum. Nobody signs in, and AI features use Egyptian Arabic fallback responses: Demo Mode never calls Gemini, even when `GEMINI_API_KEY` is set. Data lives in memory and resets when the server restarts.
 
 ### 2. Enable Live Neon Postgres (`pgvector`) & Google Gemini
 
@@ -146,7 +146,7 @@ All supported variables are listed in `.env.example`:
 
 ### REST Capture API (`POST /api/capture`)
 
-Authenticate with either a browser session or a personal API key (`Authorization: Bearer <API_KEY>` or `x-api-key`). Generate keys in `/settings` (in Local Demo Mode, `fs_demo_local_key_2026` is pre-seeded).
+Authenticate with either a browser session or a personal API key (`Authorization: Bearer <API_KEY>` or `x-api-key`). Generate keys in `/settings` (in Local Demo Mode, use `fs_demo_local_key_2026`).
 
 ```bash
 curl -X POST http://localhost:3000/api/capture \

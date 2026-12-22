@@ -3,7 +3,7 @@ import { POST as curriculumUnitPost } from "@/app/api/curriculum/[unitId]/route"
 import { POST as fsrsSyncPost } from "@/app/api/fsrs/sync/route";
 import { POST as mediaPost } from "@/app/api/media/route";
 import { ALL_SEED_UNITS } from "@/lib/db/seed-data";
-import { getDemoStore } from "@/lib/demo/store";
+import { createDemoStudyData } from "@/lib/demo/seed-data";
 import { resolveSyncBatchIds } from "@/lib/fsrs/offline-db";
 
 describe("Audit P1 Launch Blocker Regressions (B1–B3)", () => {
@@ -171,7 +171,7 @@ describe("Audit P1 Launch Blocker Regressions (B1–B3)", () => {
 
   describe("B3: Per-item acknowledgment on offline FSRS sync", () => {
     it("returns appliedIds, duplicateIds, and unresolvedIds so unresolved reviews stay queued", async () => {
-      const store = getDemoStore();
+      const store = createDemoStudyData();
       const validCardId = store.cards[0]!.id;
       const missingCardId = "non-existent-card-id";
       const reviewedAt = new Date().toISOString();

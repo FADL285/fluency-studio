@@ -1,7 +1,7 @@
 import { toNextJsHandler } from "better-auth/next-js";
 import { NextResponse } from "next/server";
 import { getAuth } from "@/lib/auth/auth";
-import { isDatabaseConfigured } from "@/lib/db";
+import { isDemoMode } from "@/lib/db";
 
 function demoModeResponse() {
   return NextResponse.json(
@@ -17,7 +17,7 @@ async function handleAuthRequest(
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   request: Request,
 ): Promise<Response> {
-  if (!isDatabaseConfigured()) {
+  if (isDemoMode()) {
     return demoModeResponse();
   }
   const handlers = toNextJsHandler(getAuth());
