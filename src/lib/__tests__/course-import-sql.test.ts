@@ -125,6 +125,9 @@ const rule = (title: string) => ({ title, explanationAr: "شرح القاعدة"
 const wordsOf = (userId: string) =>
   testDb().select().from(schema.vocabItems).where(eq(schema.vocabItems.userId, userId));
 
+const cardsOf = (userId: string) =>
+  testDb().select().from(schema.fsrsCards).where(eq(schema.fsrsCards.userId, userId));
+
 describe("saving an imported lesson", () => {
   it("saves what the preview showed without any AI call, then indexes it for search in one call", async () => {
     const course = await newCourse("import-24");
@@ -190,6 +193,11 @@ describe("saving an imported lesson", () => {
     await indexImportedItems("import-no-index", ids);
     expect(ids).toMatchObject({ vocabIds: { length: 2 }, grammarIds: { length: 1 } });
     expect(await wordsOf("import-no-index")).toHaveLength(2);
+
+    // The next import picks up what the failed run left behind.
+    ai.embedMany.mockImplementation(async (texts: string[]) => texts.map(() => new Array(768).fill(0.1)));
+    await indexImportedItems("import-no-index", { vocabIds: [], grammarIds: [] });
+    expect((await wordsOf("import-no-index")).every((row) => row.embedding)).toBe(true);
   });
 
   it("fills in pasted words, keeps one whose details fail, and stops when the time budget is over", async () => {
@@ -207,8 +215,8 @@ describe("saving an imported lesson", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     ai.analyze.mockRejectedValueOnce(new Error("timeout"));
 
-    expect(await enrichSavedWords("import-ai-down", ids, 0)).toEqual({ enriched: 0, skipped: 3 });
-    expect(await enrichSavedWords("import-ai-down", ids, 60_000)).toEqual({ enriched: 2, skipped: 1 });
+    expect(await enrichSavedWords("import-ai-down", ids, Date.now())).toEqual({ enriched: 0, skipped: 3 });
+    expect(await enrichSavedWords("import-ai-down", ids, Date.now() + 60_000)).toEqual({ enriched: 2, skipped: 1 });
     expect(await wordsOf("import-ai-down")).toHaveLength(3);
   });
 
@@ -263,6 +271,53 @@ describe("saving an imported lesson", () => {
     } finally {
       db.batch = original;
     }
+  });
+
+  it("rolls back words and cards when a later statement in the save fails", async () => {
+    await newCourse("import-rollback");
+    const { saveWordsWithMeaning } = await import("@/features/capture/bulk-capture");
+    const words = lessonWords(2).map(({ term, meaningAr }) => ({ term, meaning: meaningAr }));
+
+    // The lesson links are written last and point to a lesson that doesn't exist.
+    await expect(
+      saveWordsWithMeaning({ userId: "import-rollback", lessonId: "missing", words, sourceType: "course", tags: [] }),
+    ).rejects.toThrow();
+
+    expect(await wordsOf("import-rollback")).toHaveLength(0);
+    expect(await cardsOf("import-rollback")).toHaveLength(0);
+    expect(
+      await testDb().select().from(schema.lessonItems).where(eq(schema.lessonItems.userId, "import-rollback")),
+    ).toHaveLength(0);
+  });
+
+  it("keeps the new due date and count when another tab reviews and looks up the word mid-save", async () => {
+    await newCourse("import-review-race");
+    const { saveWordsWithMeaning } = await import("@/features/capture/bulk-capture");
+    const input = {
+      userId: "import-review-race",
+      words: [{ term: "bottleneck", meaning: "اختناق" }],
+      sourceType: "course",
+      tags: [],
+    };
+    await saveWordsWithMeaning(input);
+    const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+    await testDb().update(schema.fsrsCards).set({ due: inDays(5) }).where(eq(schema.fsrsCards.userId, input.userId));
+    const reviewedDue = inDays(30);
+    holder.beforeBatch = async () => {
+      await testDb()
+        .update(schema.fsrsCards)
+        .set({ due: reviewedDue, reps: 1 })
+        .where(eq(schema.fsrsCards.userId, input.userId));
+      await testDb()
+        .update(schema.vocabItems)
+        .set({ lookupStruggleCount: 1 })
+        .where(eq(schema.vocabItems.userId, input.userId));
+    };
+
+    await saveWordsWithMeaning(input);
+
+    expect((await cardsOf(input.userId))[0]!.due.getTime()).toBe(reviewedDue.getTime());
+    expect((await wordsOf(input.userId))[0]!.lookupStruggleCount).toBe(2);
   });
 
   it("still asks the AI for pasted words that have no meaning", async () => {

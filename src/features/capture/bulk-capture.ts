@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { type SQL, and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
 import { generateEmbedding768, generateEmbeddings768 } from "@/lib/ai/embeddings";
 import { mapWithConcurrency } from "@/lib/concurrency";
@@ -124,7 +124,7 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
         .set({
           sourceContexts: item.sourceContexts,
           tags: item.tags,
-          lookupStruggleCount: item.lookupStruggleCount,
+          lookupStruggleCount: sql`${schema.vocabItems.lookupStruggleCount} + 1`,
           updatedAt: now,
         })
         .where(and(eq(schema.vocabItems.id, item.id), eq(schema.vocabItems.userId, userId))),
@@ -138,7 +138,8 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
       db
         .update(schema.fsrsCards)
         .set({ due: new Date(card.due), updatedAt: now })
-        .where(eq(schema.fsrsCards.id, card.id)),
+        // A review in another tab since the read has already set a new due date: keep it.
+        .where(and(eq(schema.fsrsCards.id, card.id), eq(schema.fsrsCards.reps, card.reps))),
     );
   }
   if (lessonId) {
@@ -193,69 +194,87 @@ export async function saveWordsWithMeaning(input: BulkSaveInput): Promise<BulkSa
   }
 }
 
+/** Leftovers from earlier imports to retry each time; Gemini takes up to 100 texts a call. */
+const INDEX_BACKLOG_LIMIT = 50;
+
 /**
  * Adds embeddings to imported words and rules, so semantic search finds them.
  * One call for all of them, after the response: if it fails they are saved and
- * reviewable, only missing from semantic search.
+ * reviewable, only missing from semantic search until a later import. Each run
+ * also retries a few of the learner's older items that still have no embedding.
  */
 export async function indexImportedItems(
   userId: string,
   ids: { vocabIds: string[]; grammarIds: string[] },
 ): Promise<void> {
+  const { vocabItems, grammarNotes } = schema;
   try {
-    const db = getDb();
-    const { vocabItems, grammarNotes } = schema;
-    const ownVocab = and(eq(vocabItems.userId, userId), inArray(vocabItems.id, ids.vocabIds));
-    const ownGrammar = and(eq(grammarNotes.userId, userId), inArray(grammarNotes.id, ids.grammarIds));
-    const [words, rules] = await Promise.all([
-      db
-        .select({ id: vocabItems.id, term: vocabItems.term, meaning: vocabItems.primaryMeaningAr })
-        .from(vocabItems)
-        .where(ownVocab),
-      db
-        .select({ id: grammarNotes.id, title: grammarNotes.title, explanation: grammarNotes.explanationAr })
-        .from(grammarNotes)
-        .where(ownGrammar),
-    ]);
-    const vectors = await generateEmbeddings768([
-      ...words.map((word) => `${word.term} — ${word.meaning}`),
-      ...rules.map((rule) => `${rule.title} — ${rule.explanation}`),
-    ]);
-    if (!vectors) return;
-    const updates: BatchQueries[number][] = [
-      ...words.map((word, i) =>
-        db.update(vocabItems).set({ embedding: vectors[i] }).where(eq(vocabItems.id, word.id)),
-      ),
-      ...rules.map((rule, i) =>
-        db
-          .update(grammarNotes)
-          .set({ embedding: vectors[words.length + i] })
-          .where(eq(grammarNotes.id, rule.id)),
-      ),
-    ];
-    await db.batch(updates as unknown as BatchQueries);
+    await indexItems(
+      and(eq(vocabItems.userId, userId), inArray(vocabItems.id, ids.vocabIds)),
+      and(eq(grammarNotes.userId, userId), inArray(grammarNotes.id, ids.grammarIds)),
+    );
+    await indexItems(
+      and(eq(vocabItems.userId, userId), isNull(vocabItems.embedding), notInArray(vocabItems.id, ids.vocabIds)),
+      and(eq(grammarNotes.userId, userId), isNull(grammarNotes.embedding), notInArray(grammarNotes.id, ids.grammarIds)),
+      INDEX_BACKLOG_LIMIT,
+    );
   } catch (error) {
     console.warn("[import] search index skipped:", error instanceof Error ? error.message : error);
   }
 }
 
-/** Leaves room in a 300s route for the save before it and the last AI call after it. */
-export const WORD_DETAILS_BUDGET_MS = 180_000;
+/** Embeds the matching words and rules in one call. `limit` applies to each of the two. */
+async function indexItems(wordFilter: SQL | undefined, ruleFilter: SQL | undefined, limit = 100): Promise<void> {
+  const db = getDb();
+  const { vocabItems, grammarNotes } = schema;
+  const [words, rules] = await Promise.all([
+    db
+      .select({ id: vocabItems.id, term: vocabItems.term, meaning: vocabItems.primaryMeaningAr })
+      .from(vocabItems)
+      .where(wordFilter)
+      .orderBy(desc(vocabItems.createdAt))
+      .limit(limit),
+    db
+      .select({ id: grammarNotes.id, title: grammarNotes.title, explanation: grammarNotes.explanationAr })
+      .from(grammarNotes)
+      .where(ruleFilter)
+      .orderBy(desc(grammarNotes.createdAt))
+      .limit(limit),
+  ]);
+  if (words.length + rules.length === 0) return;
+  const vectors = await generateEmbeddings768([
+    ...words.map((word) => `${word.term} — ${word.meaning}`),
+    ...rules.map((rule) => `${rule.title} — ${rule.explanation}`),
+  ]);
+  if (!vectors) return;
+  const updates: BatchQueries[number][] = [
+    ...words.map((word, i) =>
+      db.update(vocabItems).set({ embedding: vectors[i] }).where(eq(vocabItems.id, word.id)),
+    ),
+    ...rules.map((rule, i) =>
+      db
+        .update(grammarNotes)
+        .set({ embedding: vectors[words.length + i] })
+        .where(eq(grammarNotes.id, rule.id)),
+    ),
+  ];
+  await db.batch(updates as unknown as BatchQueries);
+}
+
 const ENRICH_CONCURRENCY = 4;
 
 /**
  * Adds IPA, nuance, other meanings, examples, CEFR level and an embedding to
  * words pasted with only a meaning. Runs after the response, so it stops starting new
- * words once `budgetMs` is over and skips a word whose AI call fails: that word
+ * words once `deadline` (epoch ms) passes and skips a word whose AI call fails: that word
  * keeps its meaning and card. The learner's own meaning is never replaced.
  */
 export async function enrichSavedWords(
   userId: string,
   ids: string[],
-  budgetMs: number,
+  deadline: number,
 ): Promise<{ enriched: number; skipped: number }> {
   if (ids.length === 0 || !isGeminiConfigured()) return { enriched: 0, skipped: ids.length };
-  const deadline = Date.now() + budgetMs;
   const db = getDb();
   const rows = await db
     .select()
