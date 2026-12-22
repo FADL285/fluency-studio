@@ -819,6 +819,7 @@ export function VoiceCoach({
         activeOutputSourcesRef.current.add(source);
         source.onended = () => {
           activeOutputSourcesRef.current.delete(source);
+          liveLastActivityRef.current = Date.now();
         };
         source.start(startAt);
       } catch {

@@ -1,4 +1,4 @@
-import { hasSavedMeaning } from "@/lib/ai/placeholder";
+import { hasSavedMeaning, savedAnalysis } from "@/lib/ai/placeholder";
 import type { VocabItemDto, WordLookupResponse } from "@/lib/types/domain";
 
 /**
@@ -8,13 +8,14 @@ import type { VocabItemDto, WordLookupResponse } from "@/lib/types/domain";
 export function lookupFromVault(item: VocabItemDto): WordLookupResponse | null {
   if (!hasSavedMeaning(item)) return null;
 
+  const { nuanceAr, allMeanings } = savedAnalysis(item);
   return {
     term: item.term,
     normalizedLemma: item.normalizedLemma,
     ipa: item.ipa ?? "",
     contextMeaningAr: item.primaryMeaningAr,
-    contextExplanationAr: item.nuanceAr ?? "",
-    allMeanings: item.allMeanings,
+    contextExplanationAr: nuanceAr ?? "",
+    allMeanings,
     collocations: [],
     cefrLevel: item.cefrLevel ?? undefined,
     alreadySaved: true,

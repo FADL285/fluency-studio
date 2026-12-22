@@ -59,8 +59,15 @@ describe("word lookup", () => {
   });
 
   it("doesn't serve the placeholder saved while the AI was down", () => {
-    expect(lookupFromVault({ ...saved, nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل" })).toBeNull();
     expect(lookupFromVault({ ...saved, primaryMeaningAr: 'تعبير محفوظ للمراجعة: "x"' })).toBeNull();
+  });
+
+  it("keeps a real saved meaning whose explanation is only a placeholder", () => {
+    expect(lookupFromVault({ ...saved, nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل" })).toMatchObject({
+      contextMeaningAr: saved.primaryMeaningAr,
+      contextExplanationAr: "",
+      allMeanings: [],
+    });
   });
 
   it("labels the fallback as a saved meaning only when the word has a real one", async () => {
@@ -68,7 +75,7 @@ describe("word lookup", () => {
     const ask = (existingItem: typeof saved) =>
       lookupWordInContext({ word: "zephyr", sentence: "A zephyr, while the AI is down.", existingItem });
     expect((await ask(saved)).source).toBe("vault");
-    expect((await ask({ ...saved, nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل" })).source).toBeUndefined();
+    expect((await ask({ ...saved, primaryMeaningAr: 'تعبير محفوظ للمراجعة: "x"' })).source).toBeUndefined();
   });
 });
 
