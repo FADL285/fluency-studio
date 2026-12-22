@@ -368,6 +368,11 @@ export async function buildRagContextAndRetrieve(
   };
 }
 
+/** The coach's first message, with a stable id per conversation. */
+function welcomeMessage(threadId: string): AssistantMessageDto {
+  return { ...createSeededAssistantMessages()[0], id: `welcome-${threadId}` };
+}
+
 export async function getAssistantStateForUser(userId: string): Promise<{
   threadId: string;
   messages: AssistantMessageDto[];
@@ -411,10 +416,7 @@ export async function getAssistantStateForUser(userId: string): Promise<{
     // This request created the conversation: start it with the welcome message.
     const now = new Date();
     const threadId = createdThreadId;
-    const welcome = {
-      ...createSeededAssistantMessages()[0],
-      id: `welcome-${threadId}`,
-    };
+    const welcome = welcomeMessage(threadId);
     await db.insert(schema.assistantMessages).values({
       id: welcome.id,
       threadId,
@@ -455,6 +457,8 @@ export async function getAssistantStateForUser(userId: string): Promise<{
       createdAt: row.createdAt.toISOString(),
     };
   });
+  // Lost a first-visit race: the other request may still be writing the welcome message.
+  if (messages.length === 0) messages.push(welcomeMessage(thread.id));
 
   return {
     threadId: thread.id,
@@ -466,8 +470,6 @@ export async function getAssistantStateForUser(userId: string): Promise<{
 export async function clearAssistantThreadForUser(
   userId: string,
 ): Promise<{ threadId: string; messages: AssistantMessageDto[] }> {
-  const welcome = createSeededAssistantMessages();
-
   const db = getDb();
   const [thread] = await db
     .select()
@@ -482,9 +484,9 @@ export async function clearAssistantThreadForUser(
       .where(eq(schema.assistantMessages.threadId, thread.id));
 
     const now = new Date();
-    const initialMsg = welcome[0];
+    const initialMsg = welcomeMessage(thread.id);
     await db.insert(schema.assistantMessages).values({
-      id: crypto.randomUUID(),
+      id: initialMsg.id,
       threadId: thread.id,
       role: initialMsg.role,
       content: initialMsg.content,
@@ -493,9 +495,9 @@ export async function clearAssistantThreadForUser(
         suggestedVocab: initialMsg.suggestedVocab,
       },
       createdAt: now,
-    });
+    }).onConflictDoNothing();
 
-    return { threadId: thread.id, messages: welcome };
+    return { threadId: thread.id, messages: [initialMsg] };
   }
 
   const fresh = await getAssistantStateForUser(userId);

@@ -353,7 +353,8 @@ describe("0003_schema_followups on existing data", () => {
       ('t-new', 'u1', 'Personal RAG AI Coach', 'rag_coach', '2026-12-01', '2026-12-20'),
       ('t-ali', 'u2', 'Personal RAG AI Coach', 'rag_coach', '2026-12-01', '2026-12-01')`);
     await db.execute(sql`insert into assistant_messages (id, thread_id, role, content, created_at) values
-      ('welcome-t-old', 't-old', 'assistant', 'أهلاً', '2026-12-01'),
+      -- After a reset, older code saved the welcome message with a random id.
+      ('9b2f6c1e-0d6a-4c1b-9f43-1c7e2b8a5d10', 't-old', 'assistant', 'أهلاً', '2026-12-01'),
       ('m1', 't-old', 'user', 'How do I improve Task 2?', '2026-12-02'),
       ('welcome-t-new', 't-new', 'assistant', 'أهلاً', '2026-12-01'),
       ('m2', 't-new', 'user', 'Check my essay', '2026-12-20')`);

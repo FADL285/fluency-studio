@@ -24,11 +24,14 @@ USING (
 ) AS "ranked"
 WHERE "pw"."id" = "ranked"."id" AND "ranked"."rn" > 1;--> statement-breakpoint
 -- More than one coach conversation for a learner: keep the most recently used one, move the
--- other conversations' messages into it (their welcome messages are dropped), delete them.
+-- other conversations' messages into it, delete them. Their welcome message is dropped: it is
+-- the first message of every coach conversation (older ones used a random id after a reset).
 DELETE FROM "assistant_messages" AS "am"
 USING (SELECT "id" AS "old_id", first_value("id") OVER (PARTITION BY "user_id" ORDER BY "updated_at" DESC, "id") AS "keep_id"
   FROM "assistant_threads" WHERE "context_type" = 'rag_coach') AS "m"
-WHERE "am"."thread_id" = "m"."old_id" AND "m"."old_id" <> "m"."keep_id" AND "am"."id" LIKE 'welcome-%';--> statement-breakpoint
+WHERE "am"."thread_id" = "m"."old_id" AND "m"."old_id" <> "m"."keep_id" AND "am"."role" = 'assistant'
+  AND ("am"."id" LIKE 'welcome-%' OR "am"."created_at" = (
+    SELECT min("first"."created_at") FROM "assistant_messages" AS "first" WHERE "first"."thread_id" = "am"."thread_id"));--> statement-breakpoint
 UPDATE "assistant_messages" AS "am"
 SET "thread_id" = "m"."keep_id"
 FROM (SELECT "id" AS "old_id", first_value("id") OVER (PARTITION BY "user_id" ORDER BY "updated_at" DESC, "id") AS "keep_id"

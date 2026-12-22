@@ -36,6 +36,9 @@ it("opens one coach conversation even when two first visits race", async () => {
   ]);
 
   expect(a.threadId).toBe(b.threadId);
+  // Both visits show the welcome message, also the one that lost the race.
+  expect(a.messages.map((m) => m.id)).toEqual([`welcome-${a.threadId}`]);
+  expect(b.messages.map((m) => m.id)).toEqual([`welcome-${a.threadId}`]);
   const threads = await getDb()
     .select({ id: schema.assistantThreads.id })
     .from(schema.assistantThreads)
