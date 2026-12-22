@@ -156,7 +156,8 @@ export async function mergeOrCreateVocabItem({
       ...(fillMeaning
         ? {
             primaryMeaningAr: incoming.primaryMeaningAr,
-            cefrLevel: incoming.cefrLevel ?? existing.cefrLevel,
+            // Never the level read earlier: the row may have a newer one by now.
+            ...(incoming.cefrLevel ? { cefrLevel: incoming.cefrLevel } : {}),
           }
         : {}),
       ...(fillAnalysis

@@ -101,6 +101,20 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
       }
     });
 
+    it("does not write back the saved level when it fills a meaning without one", async () => {
+      const result = await mergeOrCreateVocabItem({
+        existingItems: [
+          { ...makeExistingItem(), term: "throat", normalizedLemma: "throat", primaryMeaningAr: "", cefrLevel: "B2" },
+        ],
+        userId: "user-1",
+        now: fixedNow,
+        incoming: { term: "throat", sourceType: "manual", primaryMeaningAr: "الزور" },
+      });
+      expect(result.filled.primaryMeaningAr).toBe("الزور");
+      expect(result.filled).not.toHaveProperty("cefrLevel");
+      expect(result.item.cefrLevel).toBe("B2");
+    });
+
     it("creates a new vocab item when normalizedLemma does not exist in existingItems", async () => {
       const existingItems = [makeExistingItem()];
 
