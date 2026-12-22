@@ -33,7 +33,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | **Authentication & API Keys** | `better-auth@1.7.30`, `@better-auth/api-key@1.7.30` |
 | **AI, Embeddings & Live Voice** | `@google/genai@3.9.0` (`gemini-helium`, `gemini-3.5-flash-lite` fallback, `gemini-embedding-001` at `768` dims, `gemini-4-live`) |
 | **Spaced Repetition & Offline** | `ts-fsrs@6.0.1`, `idb@8.0.4` |
-| **Text-to-Speech** | `@travisvn/edge-tts@1.0.2` (streaming `audio/mpeg` at `/api/tts`, with browser `window.speechSynthesis` fallback) |
+| **Text-to-Speech** | The voices built into the browser or phone (`speechSynthesis`, via `src/lib/speech/device-voice.ts`) |
 | **Remote MCP Server** | `@modelcontextprotocol/sdk@1.32.2` (Streamable HTTP at `/api/mcp`) |
 | **UI, Animation & Validation** | `tailwindcss@4.3.3`, `motion@15.0.2`, `vaul@1.1.2`, `lucide-react@1.89.0`, `next-themes@0.4.6`, `sonner@2.0.8`, `zod@4.6.7` |
 | **Testing** | `vitest@5.1.2` |
@@ -115,7 +115,7 @@ All supported variables are listed in `.env.example`:
 | `R2_PUBLIC_URL` | Optional | Public base URL for the Cloudflare R2 bucket. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Optional (daily reminder) | Web Push keys. Generate once with `npx web-push generate-vapid-keys`. |
 | `VAPID_SUBJECT` | Optional | Push contact (`mailto:` or `https://` URL). Defaults to the `BETTER_AUTH_URL` origin. |
-| `CRON_SECRET` | Optional (daily reminder) | Bearer secret for `GET /api/cron/reminders`, called hourly by `.github/workflows/daily-reminders.yml`. |
+| `CRON_SECRET` | Optional (daily reminder) | Bearer secret for `GET /api/cron/reminders`, called hourly by Vercel Schedules (`vercel.json`). |
 
 ---
 
@@ -261,7 +261,7 @@ Removing `OWNER_EMAIL` reopens signup. Only an active account can administer the
 2. Import the repository in Vercel (set the Root Directory if deploying from a monorepo, otherwise leave at `/`).
 3. Configure `DATABASE_URL`, `GEMINI_API_KEY`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` (matching your production `https://...` domain) in Vercel Environment Variables.
 4. Run `pnpm db:migrate` and `pnpm db:seed` against your production Neon database. A database first set up with `db:push` needs `pnpm db:baseline` once before that (see [docs/database.md](docs/database.md)).
-5. Optional daily review reminder: run `scripts/setup-daily-reminders.sh` from the repo root with the `vercel` and `gh` CLIs signed in. It generates the VAPID keys and a `CRON_SECRET`, sets them in Vercel Production, adds the same `CRON_SECRET` as a GitHub Actions secret and redeploys Production. Set `APP_URL` (env for the script, repository variable for the workflow) if the app is not on `https://fluency-studio.fadl.info`. `.github/workflows/daily-reminders.yml` calls the app every hour; each learner gets one reminder a day at the hour they pick on `/progress` (Cairo time), only when cards are due. On iPhone, notifications work only after Add to Home Screen.
+5. Optional daily review reminder: run `scripts/setup-daily-reminders.sh` from the repo root with the `vercel` and `gh` CLIs signed in. It generates the VAPID keys and a `CRON_SECRET`, sets them in Vercel Production, adds the same `CRON_SECRET` as a GitHub Actions secret and redeploys Production. Set `APP_URL` (env for the script, repository variable for the workflow) if the app is not on `https://fluency-studio.fadl.info`. Vercel Schedules (`vercel.json`) calls the app within 15 minutes of every hour, using `CRON_SECRET` from Vercel Production. `.github/workflows/daily-reminders.yml` stays as a backup, because GitHub often skips or delays scheduled runs; each learner gets one reminder a day at the hour they pick on `/progress` (Cairo time), only when cards are due. On iPhone, notifications work only after Add to Home Screen.
 
 ---
 

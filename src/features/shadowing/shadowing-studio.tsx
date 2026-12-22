@@ -36,6 +36,7 @@ import type {
   MediaTranscriptSegmentDto,
   ShadowingEvaluationResult,
 } from "@/lib/media/types";
+import { speak, stopSpeaking } from "@/lib/speech/device-voice";
 import { cn } from "@/lib/utils";
 
 export interface ShadowingStudioProps {
@@ -55,7 +56,6 @@ type PlaybackSpeed = (typeof SPEED_OPTIONS)[number]["value"];
 
 type PlaybackPhase =
   | "idle"
-  | "loading_native"
   | "playing_native"
   | "playing_mine"
   | "comparing_native"
@@ -258,11 +258,9 @@ export function ShadowingStudio({
   const loopEnabledRef = React.useRef<boolean>(loopEnabled);
   const playbackSessionRef = React.useRef(0);
   const activeAudioRef = React.useRef<HTMLAudioElement | null>(null);
-  const fetchAbortRef = React.useRef<AbortController | null>(null);
   const loopTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const ttsUrlCacheRef = React.useRef<Map<string, string>>(new Map());
   const recordedUrlsRef = React.useRef<Set<string>>(new Set());
 
   // Recorder refs
@@ -295,9 +293,6 @@ export function ShadowingStudio({
       loopTimeoutRef.current = null;
     }
 
-    fetchAbortRef.current?.abort();
-    fetchAbortRef.current = null;
-
     if (activeAudioRef.current) {
       activeAudioRef.current.onended = null;
       activeAudioRef.current.onerror = null;
@@ -306,9 +301,7 @@ export function ShadowingStudio({
       activeAudioRef.current = null;
     }
 
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopSpeaking();
 
     setPlaybackPhase("idle");
   }, []);
@@ -337,7 +330,6 @@ export function ShadowingStudio({
 
   // Unmount cleanup for playback, mic tracks, and object URLs
   React.useEffect(() => {
-    const ttsCache = ttsUrlCacheRef.current;
     const recordedUrls = recordedUrlsRef.current;
 
     return () => {
@@ -350,11 +342,6 @@ export function ShadowingStudio({
         mediaRecorderRef.current.stop();
       }
       cleanupRecordingHardware();
-
-      for (const url of ttsCache.values()) {
-        URL.revokeObjectURL(url);
-      }
-      ttsCache.clear();
 
       for (const url of recordedUrls) {
         URL.revokeObjectURL(url);
@@ -424,161 +411,43 @@ export function ShadowingStudio({
     [],
   );
 
-  const speakWithSynthesisOnce = React.useCallback(
-    (
-      text: string,
-      targetAccent: "US" | "UK",
-      rate: number,
-      sessionId: number,
-    ): Promise<"ended" | "stopped"> => {
-      return new Promise((resolve, reject) => {
-        if (
-          typeof window === "undefined" ||
-          !("speechSynthesis" in window)
-        ) {
-          reject(new Error("Web Speech synthesis is unavailable."));
-          return;
-        }
-        if (sessionId !== playbackSessionRef.current) {
-          resolve("stopped");
-          return;
-        }
-
-        const synth = window.speechSynthesis;
-        synth.cancel();
-
-        const utterance = new SpeechSynthesisUtterance(text);
-        const langCode = targetAccent === "UK" ? "en-GB" : "en-US";
-        utterance.lang = langCode;
-        utterance.rate = rate;
-
-        const voices = synth.getVoices();
-        const preferredVoice =
-          voices.find((v) =>
-            v.lang.toLowerCase().startsWith(langCode.toLowerCase()),
-          ) ?? voices.find((v) => v.lang.toLowerCase().startsWith("en"));
-        if (preferredVoice) {
-          utterance.voice = preferredVoice;
-        }
-
-        utterance.onend = () => {
-          resolve(
-            sessionId === playbackSessionRef.current ? "ended" : "stopped",
-          );
-        };
-        utterance.onerror = () => {
-          if (sessionId !== playbackSessionRef.current) {
-            resolve("stopped");
-          } else {
-            reject(new Error("Speech synthesis failed."));
-          }
-        };
-
-        synth.speak(utterance);
-      });
-    },
-    [],
-  );
-
-  const fetchOrGetCachedTtsUrl = React.useCallback(
-    async (
-      text: string,
-      targetAccent: "US" | "UK",
-      sessionId: number,
-    ): Promise<string> => {
-      const cacheKey = `${targetAccent}::${text}`;
-      const cachedUrl = ttsUrlCacheRef.current.get(cacheKey);
-      if (cachedUrl) {
-        return cachedUrl;
-      }
-
-      const controller = new AbortController();
-      fetchAbortRef.current = controller;
-
-      const response = await fetch(
-        `/api/tts?text=${encodeURIComponent(text)}&accent=${encodeURIComponent(targetAccent)}`,
-        { signal: controller.signal },
-      );
-
-      if (sessionId !== playbackSessionRef.current) {
-        throw new DOMException("Aborted", "AbortError");
-      }
-
-      if (!response.ok) {
-        throw new Error(`TTS HTTP ${response.status}`);
-      }
-
-      const contentType = response.headers.get("content-type") ?? "";
-      if (contentType.includes("application/json")) {
-        throw new Error("TTS returned fallback JSON.");
-      }
-
-      const blob = await response.blob();
-      if (blob.size === 0) {
-        throw new Error("Empty TTS payload.");
-      }
-
-      const objectUrl = URL.createObjectURL(blob);
-      ttsUrlCacheRef.current.set(cacheKey, objectUrl);
-      return objectUrl;
-    },
-    [],
-  );
-
   const playNativeSegmentOnce = React.useCallback(
-    async (
+    (
       text: string,
       targetAccent: "US" | "UK",
       sessionId: number,
       phaseWhenPlaying: PlaybackPhase,
     ): Promise<"ended" | "stopped"> => {
       const cleanText = text.trim();
-      if (!cleanText) return "stopped";
-
-      try {
-        const url = await fetchOrGetCachedTtsUrl(
-          cleanText,
-          targetAccent,
-          sessionId,
-        );
-        if (sessionId !== playbackSessionRef.current) {
-          return "stopped";
-        }
-        setPlaybackPhase(phaseWhenPlaying);
-        return await playUrlOnce(url, speedRef.current, sessionId);
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          return "stopped";
-        }
-        if (sessionId !== playbackSessionRef.current) {
-          return "stopped";
-        }
-        setPlaybackPhase(phaseWhenPlaying);
-        return await speakWithSynthesisOnce(
-          cleanText,
-          targetAccent,
-          speedRef.current,
-          sessionId,
-        );
+      if (!cleanText || sessionId !== playbackSessionRef.current) {
+        return Promise.resolve("stopped");
       }
+      return new Promise((resolve, reject) => {
+        const started = speak(cleanText, {
+          accent: targetAccent,
+          rate: speedRef.current,
+          onDone: (outcome) => {
+            if (outcome === "failed") reject(new Error("Speech synthesis failed."));
+            else resolve(outcome);
+          },
+        });
+        if (started) setPlaybackPhase(phaseWhenPlaying);
+        else reject(new Error("Speech synthesis is unavailable."));
+      });
     },
-    [fetchOrGetCachedTtsUrl, playUrlOnce, speakWithSynthesisOnce],
+    [],
   );
 
   const handleToggleNativePlayback = async () => {
     if (!activeSegment) return;
 
-    if (
-      playbackPhase === "loading_native" ||
-      playbackPhase === "playing_native"
-    ) {
+    if (playbackPhase === "playing_native") {
       stopAllPlayback();
       return;
     }
 
     stopAllPlayback();
     const sessionId = ++playbackSessionRef.current;
-    setPlaybackPhase("loading_native");
 
     try {
       while (sessionId === playbackSessionRef.current) {
@@ -617,7 +486,6 @@ export function ShadowingStudio({
     }
     stopAllPlayback();
     const sessionId = ++playbackSessionRef.current;
-    setPlaybackPhase("loading_native");
     try {
       await playNativeSegmentOnce(
         activeSegment.textEn,
@@ -964,8 +832,7 @@ export function ShadowingStudio({
     );
   }
 
-  const isNativePlaying =
-    playbackPhase === "loading_native" || playbackPhase === "playing_native";
+  const isNativePlaying = playbackPhase === "playing_native";
   const isComparing =
     playbackPhase === "comparing_native" || playbackPhase === "comparing_mine";
 
@@ -1203,12 +1070,7 @@ export function ShadowingStudio({
               onClick={() => void handleToggleNativePlayback()}
               className="w-full sm:w-auto"
             >
-              {playbackPhase === "loading_native" ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  <span>Loading Native Audio...</span>
-                </>
-              ) : playbackPhase === "playing_native" ? (
+              {playbackPhase === "playing_native" ? (
                 <>
                   <Pause className="size-4" aria-hidden="true" />
                   <span>Stop Native ({activeAccent})</span>
