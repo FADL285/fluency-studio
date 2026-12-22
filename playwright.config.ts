@@ -35,7 +35,8 @@ export default defineConfig({
     : {
         command: `pnpm start --port ${port}`,
         url: baseURL,
-        reuseExistingServer: !process.env.CI,
+        // Always start our own Demo Mode server, so a run never writes into another process.
+        reuseExistingServer: false,
         timeout: 60_000,
         // Demo Mode: never pass real credentials to the test server.
         env: { DATABASE_URL: "", GEMINI_API_KEY: "", NEXT_TELEMETRY_DISABLED: "1" },

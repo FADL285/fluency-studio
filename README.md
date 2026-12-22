@@ -187,6 +187,8 @@ pnpm test:e2e
 
 `docs/e2e.workflow.yml` runs them in GitHub Actions; copy it to `.github/workflows/e2e.yml` to turn it on. A failing run uploads the report, screenshots and traces as the `playwright-report` artifact.
 
+The test command always starts its own server on port 3100 (`E2E_PORT` changes it) and fails if that port is busy. To test a server that is already running, set `E2E_BASE_URL`.
+
 ---
 
 ## External Capture, Remote MCP & Data Export

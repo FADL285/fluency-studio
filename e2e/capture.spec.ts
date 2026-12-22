@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 test("a captured phrase is saved and shows up in the vault", async ({ page }, testInfo) => {
-  // Each project (mobile, desktop) saves its own phrase, so the runs don't dedupe each other.
-  const term = testInfo.project.name === "mobile" ? "touch base" : "circle back";
+  // A fresh phrase per attempt, so a retry or a second run against the same server
+  // (E2E_BASE_URL) is a new capture and not deduplicated.
+  const base = testInfo.project.name === "mobile" ? "touch base" : "circle back";
+  const term = `${base} ${Date.now().toString(36)}`;
   const sentence = `Let's ${term} after the stand-up tomorrow.`;
 
   await page.goto("/capture");
