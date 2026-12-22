@@ -2,7 +2,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { PGlite } from "@electric-sql/pglite";
+import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import * as schema from "./schema";
 
@@ -25,6 +25,8 @@ const globalForDemo = globalThis as typeof globalThis & {
 
 /** Queries made by the seeder run here, so they wait for the schema but not for the seed. */
 const seeding = new AsyncLocalStorage<true>();
+/** Queries inside a batch run on its transaction. */
+const inBatch = new AsyncLocalStorage<Transaction>();
 
 async function openDatabase(): Promise<PGlite> {
   const [{ PGlite }, { vector }] = await Promise.all([
@@ -42,31 +44,40 @@ async function openDatabase(): Promise<PGlite> {
   return pg;
 }
 
-function createProxyDb(run: (sql: string, params: unknown[], method: string) => Promise<unknown[]>) {
+type Run = (sql: string, params: unknown[], method: string) => Promise<unknown[]>;
+
+function createProxyDb(run: Run, inTransaction: <R>(work: () => Promise<R>) => Promise<R>) {
   const db = drizzle(
     async (sql, params, method) => ({ rows: await run(sql, params, method) }),
     { schema },
   );
-  // The app is written for neon-http, whose batch runs queries in one round trip. One
-  // in-process connection has no round trips to save, so run them in order.
+  // The app is written for neon-http, whose batch runs its queries in one transaction.
+  // Do the same here: run them in order inside one PGlite transaction, which also holds
+  // every other query back until it commits or rolls back.
   return Object.assign(db, {
-    async batch<T extends readonly PromiseLike<unknown>[]>(queries: T) {
-      const results: unknown[] = [];
-      for (const query of queries) results.push(await query);
-      return results as { [K in keyof T]: Awaited<T[K]> };
+    batch<T extends readonly PromiseLike<unknown>[]>(queries: T) {
+      return inTransaction(async () => {
+        const results: unknown[] = [];
+        for (const query of queries) results.push(await query);
+        return results as { [K in keyof T]: Awaited<T[K]> };
+      });
     },
   });
 }
 
 function createDemoDatabase() {
+  const ready = () => (seeding.getStore() ? schemaReady : seeded);
 
-  const db = createProxyDb(async (sql, params, method) => {
-    const pg = await (seeding.getStore() ? schemaReady : seeded);
-    const result = await pg.query(sql, params, {
-      rowMode: method === "all" ? "array" : "object",
-    });
-    return result.rows as unknown[];
-  });
+  const db = createProxyDb(
+    async (sql, params, method) => {
+      const target = inBatch.getStore() ?? (await ready());
+      const result = await target.query(sql, params, {
+        rowMode: method === "all" ? "array" : "object",
+      });
+      return result.rows as unknown[];
+    },
+    async (work) => (await ready()).transaction((tx) => inBatch.run(tx, work)),
+  );
 
   const schemaReady: Promise<PGlite> = openDatabase();
   const seeded: Promise<PGlite> = schemaReady.then(async (pg) => {

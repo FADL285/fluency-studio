@@ -14,9 +14,22 @@ const DEFAULT_CEFR_BY_SKILL = {
   speaking: "B1",
 } as const;
 
-/** The learner's profile, created with defaults on first read; the demo profile without a database. */
+/** The learner's profile, created with defaults on first read. */
 export async function getProfileForUser(user: AuthenticatedUser): Promise<UserProfileDto> {
-  return loadLiveProfile(user);
+  return loadLiveProfile(isDemoMode() ? await withStoredName(user) : user);
+}
+
+/**
+ * Local Demo Mode signs everyone in as a fixed user, so a name saved in Settings lives only
+ * in the users row. Read it from there.
+ */
+async function withStoredName(user: AuthenticatedUser): Promise<AuthenticatedUser> {
+  const [row] = await getDb()
+    .select({ name: schema.users.name })
+    .from(schema.users)
+    .where(eq(schema.users.id, user.id))
+    .limit(1);
+  return row?.name ? { ...user, name: row.name } : user;
 }
 
 async function loadLiveProfile(user: AuthenticatedUser): Promise<UserProfileDto> {

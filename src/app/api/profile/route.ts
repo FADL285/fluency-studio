@@ -60,7 +60,8 @@ export async function GET(request: Request) {
 
   return NextResponse.json(
     {
-      canonicalOrigin: authOrigin(),
+      // Demo runs without BETTER_AUTH_URL, so only live mode has a canonical origin.
+      canonicalOrigin: isDemoMode() ? null : authOrigin(),
       profile,
       apiKeys: keyRows.map((row) => ({
         id: row.id,
