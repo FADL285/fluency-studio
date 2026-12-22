@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { fetchJson } from "@/lib/query/fetch-json";
 import { queryKeys } from "@/lib/query/keys";
-import type { VocabItemDto } from "@/lib/types/domain";
+import type { VocabExample, VocabItemDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
 const CEFR_FILTERS = ["All", "A1", "A2", "B1", "B2", "C1", "C2"] as const;
@@ -229,29 +229,22 @@ export function VocabVault() {
                 {item.examples.length > 0 ? (
                   <div className="space-y-2">
                     {item.examples.slice(0, 2).map((ex, idx) => (
-                      <div
-                        key={`${item.id}-ex-${idx}`}
-                        className="rounded-xl border border-border bg-surface-muted/45 p-3"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <InteractiveText
-                            text={ex.sentenceEn}
-                            sourceType="vocab_vault"
-                            className="text-sm leading-relaxed"
-                          />
-                          <AudioButton
-                            text={ex.sentenceEn}
-                            accent="US"
-                            label=""
-                            size="sm"
-                            variant="ghost"
-                          />
-                        </div>
-                        <ArText as="p" className="mt-1 text-xs text-ink-muted">
-                          {ex.meaningAr}
-                        </ArText>
-                      </div>
+                      <VaultExample key={`${item.id}-ex-${idx}`} example={ex} />
                     ))}
+                    {item.examples.length > 2 ? (
+                      /* Re-captures append new examples after the saved ones. */
+                      <details className="group">
+                        <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
+                          {item.examples.length - 2} more{" "}
+                          {item.examples.length - 2 === 1 ? "example" : "examples"}
+                        </summary>
+                        <div className="mt-2 space-y-2">
+                          {item.examples.slice(2).map((ex, idx) => (
+                            <VaultExample key={`${item.id}-ex-${idx + 2}`} example={ex} />
+                          ))}
+                        </div>
+                      </details>
+                    ) : null}
                   </div>
                 ) : item.sourceContexts[0] ? (
                   /* Imported words have the lesson's sentence instead of AI examples. */
@@ -286,6 +279,24 @@ export function VocabVault() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function VaultExample({ example }: { example: VocabExample }) {
+  return (
+    <div className="rounded-xl border border-border bg-surface-muted/45 p-3">
+      <div className="flex items-start justify-between gap-2">
+        <InteractiveText
+          text={example.sentenceEn}
+          sourceType="vocab_vault"
+          className="text-sm leading-relaxed"
+        />
+        <AudioButton text={example.sentenceEn} accent="US" label="" size="sm" variant="ghost" />
+      </div>
+      <ArText as="p" className="mt-1 text-xs text-ink-muted">
+        {example.meaningAr}
+      </ArText>
     </div>
   );
 }
