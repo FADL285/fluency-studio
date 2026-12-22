@@ -53,6 +53,7 @@ import type {
   MediaQuizQuestionDto,
   MediaTranscriptSegmentDto,
 } from "@/lib/media/types";
+import { speak, stopSpeaking } from "@/lib/speech/device-voice";
 import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -66,11 +67,6 @@ function formatTimecode(sec: number): string {
   const mins = Math.floor(safe / 60);
   const rem = safe % 60;
   return `${mins}:${String(rem).padStart(2, "0")}`;
-}
-
-function toEdgeRate(speed: number): string {
-  const delta = Math.round((speed - 1) * 100);
-  return delta >= 0 ? `+${delta}%` : `${delta}%`;
 }
 
 function SourceTypeIcon({
@@ -215,13 +211,9 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
   const [isPlaying, setIsPlaying] = React.useState(false);
   const [playbackSpeed, setPlaybackSpeed] = React.useState<number>(1.0);
   const [currentTimeSec, setCurrentTimeSec] = React.useState(0);
-  const [audioLoading, setAudioLoading] = React.useState(false);
 
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const externalAudioRef = React.useRef<HTMLAudioElement | null>(null);
-  const ttsAudioRef = React.useRef<HTMLAudioElement | null>(null);
-  const ttsAbortRef = React.useRef<AbortController | null>(null);
-  const ttsObjectUrlRef = React.useRef<string | null>(null);
   const playbackTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(
     null,
   );
@@ -280,25 +272,6 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     return detectConnectedSpeech(combined);
   }, [segments]);
 
-  const stopSegmentAudio = React.useCallback(() => {
-    ttsAbortRef.current?.abort();
-    ttsAbortRef.current = null;
-
-    if (ttsAudioRef.current) {
-      ttsAudioRef.current.pause();
-      ttsAudioRef.current.src = "";
-      ttsAudioRef.current = null;
-    }
-    if (ttsObjectUrlRef.current) {
-      URL.revokeObjectURL(ttsObjectUrlRef.current);
-      ttsObjectUrlRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    setAudioLoading(false);
-  }, []);
-
   const stopAllPlayback = React.useCallback(() => {
     if (playbackTimerRef.current) {
       clearInterval(playbackTimerRef.current);
@@ -313,10 +286,10 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
         "*",
       );
     }
-    stopSegmentAudio();
+    stopSpeaking();
     lastSpokenSegIdxRef.current = null;
     setIsPlaying(false);
-  }, [stopSegmentAudio]);
+  }, []);
 
   React.useEffect(() => {
     return () => {
@@ -324,84 +297,16 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     };
   }, [stopAllPlayback]);
 
-  const speakWithWebSpeech = React.useCallback(
-    (text: string, speed: number, onEnded?: () => void) => {
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-        onEnded?.();
-        return;
-      }
-      const synth = window.speechSynthesis;
-      synth.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      const targetLang = preferredAccent === "UK" ? "en-GB" : "en-US";
-      utterance.lang = targetLang;
-      utterance.rate = speed;
-      const voices = synth.getVoices();
-      const match =
-        voices.find((v) =>
-          v.lang.toLowerCase().startsWith(targetLang.toLowerCase()),
-        ) ?? voices.find((v) => v.lang.toLowerCase().startsWith("en"));
-      if (match) utterance.voice = match;
-      utterance.onend = () => onEnded?.();
-      utterance.onerror = () => onEnded?.();
-      synth.speak(utterance);
-    },
-    [preferredAccent],
-  );
-
-  const playSegmentViaTts = React.useCallback(
-    async (text: string, speed: number, onEnded?: () => void) => {
-      stopSegmentAudio();
+  const playSegment = React.useCallback(
+    (text: string, speed: number) => {
       const cleanText = text.trim();
       if (!cleanText) {
-        onEnded?.();
+        stopSpeaking();
         return;
       }
-
-      setAudioLoading(true);
-      const controller = new AbortController();
-      ttsAbortRef.current = controller;
-
-      try {
-        const res = await fetch(
-          `/api/tts?text=${encodeURIComponent(cleanText)}&accent=${encodeURIComponent(preferredAccent)}&rate=${encodeURIComponent(toEdgeRate(speed))}`,
-          { signal: controller.signal },
-        );
-        if (!res.ok) throw new Error("TTS unavailable");
-        const contentType = res.headers.get("content-type") ?? "";
-        if (contentType.includes("application/json")) {
-          throw new Error("TTS JSON fallback");
-        }
-        const blob = await res.blob();
-        if (blob.size === 0 || controller.signal.aborted) {
-          throw new Error("Empty audio");
-        }
-
-        const url = URL.createObjectURL(blob);
-        ttsObjectUrlRef.current = url;
-        const audio = new Audio(url);
-        audio.playbackRate = speed;
-        ttsAudioRef.current = audio;
-        audio.onended = () => {
-          setAudioLoading(false);
-          onEnded?.();
-        };
-        audio.onerror = () => {
-          setAudioLoading(false);
-          speakWithWebSpeech(cleanText, speed, onEnded);
-        };
-        setAudioLoading(false);
-        await audio.play();
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") {
-          setAudioLoading(false);
-          return;
-        }
-        setAudioLoading(false);
-        speakWithWebSpeech(cleanText, speed, onEnded);
-      }
+      speak(cleanText, { accent: preferredAccent, rate: speed });
     },
-    [preferredAccent, speakWithWebSpeech, stopSegmentAudio],
+    [preferredAccent],
   );
 
   const seekToTime = React.useCallback(
@@ -431,7 +336,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
         const idx = targetSegIdx >= 0 ? targetSegIdx : 0;
         lastSpokenSegIdxRef.current = idx;
         if (segments[idx]) {
-          void playSegmentViaTts(segments[idx].textEn, playbackSpeed);
+          playSegment(segments[idx].textEn, playbackSpeed);
         }
       }
     },
@@ -439,7 +344,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
       isPlaying,
       item.audioUrl,
       playbackSpeed,
-      playSegmentViaTts,
+      playSegment,
       segments,
       totalDurationSec,
     ],
@@ -449,9 +354,6 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     setPlaybackSpeed(nextSpeed);
     if (externalAudioRef.current) {
       externalAudioRef.current.playbackRate = nextSpeed;
-    }
-    if (ttsAudioRef.current) {
-      ttsAudioRef.current.playbackRate = nextSpeed;
     }
     if (iframeRef.current?.contentWindow) {
       iframeRef.current.contentWindow.postMessage(
@@ -483,7 +385,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     } else if (segments[activeSegmentIndex]) {
       if (lastSpokenSegIdxRef.current !== activeSegmentIndex) {
         lastSpokenSegIdxRef.current = activeSegmentIndex;
-        void playSegmentViaTts(
+        playSegment(
           segments[activeSegmentIndex].textEn,
           playbackSpeed,
         );
@@ -533,7 +435,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
         !item.audioUrl
       ) {
         lastSpokenSegIdxRef.current = newIdx;
-        void playSegmentViaTts(segments[newIdx].textEn, playbackSpeed);
+        playSegment(segments[newIdx].textEn, playbackSpeed);
       }
     }, 250);
 
@@ -548,7 +450,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     isPlaying,
     item.audioUrl,
     playbackSpeed,
-    playSegmentViaTts,
+    playSegment,
     segments,
     stopAllPlayback,
     totalDurationSec,
@@ -567,7 +469,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     setCurrentTimeSec(seg.startSec);
     lastSpokenSegIdxRef.current = idx;
     setIsPlaying(true);
-    void playSegmentViaTts(seg.textEn, playbackSpeed);
+    playSegment(seg.textEn, playbackSpeed);
   };
 
   const handleSubmitDictation = (event: React.FormEvent) => {
@@ -775,9 +677,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                 aria-label={isPlaying ? "Pause playback" : "Play media audio"}
                 className="gap-2"
               >
-                {audioLoading ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                ) : isPlaying ? (
+                {isPlaying ? (
                   <Pause className="size-4" aria-hidden="true" />
                 ) : (
                   <Play className="size-4" aria-hidden="true" />
@@ -843,7 +743,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
       <Tabs
         value={activeTab}
         onValueChange={(next) => {
-          stopSegmentAudio();
+          stopSpeaking();
           setActiveTab(next as StudioModeTab);
         }}
       >
@@ -1327,7 +1227,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                       type="button"
                       variant="primary"
                       onClick={() =>
-                        void playSegmentViaTts(
+                        playSegment(
                           currentDictationSegment.textEn,
                           playbackSpeed,
                         )
