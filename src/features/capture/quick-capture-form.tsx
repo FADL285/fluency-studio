@@ -485,7 +485,8 @@ export function QuickCaptureForm({
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                   Examples
                 </h3>
-                {result.item.examples.slice(0, 2).map((ex, idx) => (
+                {/* Newest last: a re-capture appends its examples after the saved ones. */}
+                {result.item.examples.slice(-2).map((ex, idx) => (
                   <div
                     key={`${idx}-${ex.sentenceEn.slice(0, 12)}`}
                     className="rounded-xl border border-border bg-surface p-3"

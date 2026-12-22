@@ -90,6 +90,19 @@ function mergeUniqueStrings(existing: string[], incoming: string[] = []): string
   return merged;
 }
 
+/** Saved examples first, then new ones whose English sentence is not already there. */
+function mergeExamples(saved: VocabExample[], incoming: VocabExample[]): VocabExample[] {
+  const seen = new Set(saved.map((example) => example.sentenceEn.trim().toLowerCase()));
+  const merged = [...saved];
+  for (const example of incoming) {
+    const key = example.sentenceEn.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(example);
+  }
+  return merged;
+}
+
 /**
  * Deduplicates incoming vocabulary captures against existing vault items by `normalizedLemma`.
  * Existing items get `lookupStruggleCount + 1` and unique `sourceContexts` appended without duplicating identical sentences.
@@ -139,7 +152,7 @@ export async function mergeOrCreateVocabItem({
         ? {
             nuanceAr: incomingAnalysis.nuanceAr,
             allMeanings: incomingAnalysis.allMeanings,
-            examples: incoming.examples?.length ? incoming.examples : existing.examples,
+            examples: mergeExamples(existing.examples, incoming.examples ?? []),
           }
         : {}),
       sourceContexts: updatedContexts,

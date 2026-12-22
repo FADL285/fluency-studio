@@ -1,0 +1,190 @@
+# Request flows
+
+How the main journeys move through the code. Each diagram names the files that
+do the work, so you can jump from a box to the code. For the layers these files
+belong to, see [Architecture](architecture.md).
+
+## Opening a page
+
+Every page request passes through `src/proxy.ts` before it reaches a route.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant P as proxy.ts
+  participant L as app/layout.tsx
+  participant R as Page (app/(app)/…)
+  participant Q as TanStack Query
+  participant API as /api/me
+  participant DB as Postgres
+
+  B->>P: GET /vault
+  alt no session cookie
+    P-->>B: 307 to /login
+  end
+  P->>P: new nonce, build CSP (lib/security/csp.ts)
+  P->>L: request + x-nonce header
+  L->>R: render with the session (lib/auth/session.ts)
+  R-->>B: HTML, scripts stamped with the nonce
+  B->>Q: hydrate, read the IndexedDB cache first
+  Q->>API: refetch when stale (profile + daily plan in one call)
+  API->>DB: Drizzle queries
+  API-->>Q: JSON
+  Q-->>B: fresh data, cache written back to IndexedDB
+```
+
+The proxy only checks that a session cookie exists. Each REST API route checks
+the caller itself with `resolveRequestUser`, which accepts a session or a
+personal API key. The MCP endpoint (`/api/mcp`) validates its OAuth access
+tokens separately. Client data lives in TanStack
+Query (`lib/query/`) and is kept in IndexedDB between visits, keyed by user, so
+pages paint from cache and then refresh. Writes such as a review or a capture
+invalidate the queries they change.
+
+## Asking the AI
+
+Every Gemini text call goes through the same steps, whatever the feature.
+
+```mermaid
+flowchart TD
+  start(["Route calls a lib/ai helper"]) --> demo{"Demo mode or<br/>no GEMINI_API_KEY?"}
+  demo -- yes --> fallback["Deterministic fallback<br/>(saved meaning, rule-based score, template)"]
+  demo -- no --> cache{"Answer in ai_cache?<br/>(lib/ai/cache.ts)"}
+  cache -- hit --> done(["Return answer"])
+  cache -- miss --> quota{"Learner under today's limit?<br/>(lib/ai/quota.ts)"}
+  quota -- "no (AiQuotaExceededError)" --> fallback
+  quota -- yes --> primary["generateForTask on the primary model<br/>(lib/ai/generate.ts)"]
+  primary -- ok --> save["Save to ai_cache"] --> done
+  primary -- "429 / quota" --> lite["Retry once on the fallback model<br/>(Flash-Lite)"]
+  lite -- ok --> save
+  lite -- error --> fallback
+  fallback --> done
+```
+
+- `generateForTask` sets each task's thinking level and logs the token use of
+  each successful response as one `[ai-usage]` line, without content.
+- Chat, speaking turns and certificate import are personal, so they skip the
+  cache.
+- Two features do not take the fallback branch. Lesson import
+  (`/api/import/preview`) answers 503 without a Gemini key, demo mode included,
+  and asks the learner to add the lesson and paste words by hand; over the
+  limit it answers 429. Certificate import answers 429 over the limit and saves
+  nothing. Without a key it still uses its deterministic reader.
+- Live Voice is separate: the server mints a short-lived token
+  (`/api/live/token`) and the browser talks to Gemini directly.
+
+## Reviewing a flashcard
+
+Reviews keep working without a network. The player queues them in IndexedDB and
+replays them when the browser is back online.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Learner
+  participant F as fsrs-player.tsx
+  participant I as IndexedDB (lib/fsrs/offline-db.ts)
+  participant R as POST /api/fsrs/review
+  participant S as POST /api/fsrs/sync
+  participant DB as Postgres
+
+  U->>F: rate card (Again / Hard / Good / Easy)
+  F->>R: cardId, rating, durationMs
+  alt online
+    R->>R: ts-fsrs computes the next due date (lib/fsrs/scheduler.ts)
+    R->>DB: update fsrs_cards, insert review_logs
+    R-->>F: updated card
+  else offline or request failed
+    F->>I: enqueue pending review
+    F-->>U: "Saved to offline queue"
+  end
+  Note over F: on the browser's "online" event
+  F->>I: read pending reviews
+  F->>S: replay them, oldest first
+  S->>DB: skip any already in review_logs, apply the rest
+  S-->>F: applied and duplicate ids
+  F->>I: clear only the acknowledged ones
+```
+
+The sync route matches each queued review against `review_logs` by card and
+exact time, so replaying the same queue twice never counts a review twice. One
+gap remains: if an online review is saved but its response is lost, the player
+queues it again with a new time, and sync can apply that rating once more.
+
+## Capturing a word
+
+Words reach the vault from several places, and all of them run the same two
+steps: classify the text, then merge it into the vault.
+
+```mermaid
+flowchart LR
+  share["PWA share sheet and Quick Capture<br/>/capture"] --> rest
+  rest["POST /api/capture<br/>(session or personal API key)"] --> svc
+  mcp["MCP tool save_vocabulary_item<br/>/api/mcp (OAuth)"] --> svc
+  svc["captureAndSchedule<br/>lib/capture/capture-service.ts"] --> ai
+  reader["Save a word while reading<br/>POST /api/vocab"] --> ai
+  ai["classifyCapturedContent<br/>(AI, or fallback)"] --> dedup["mergeOrCreateVocabItem<br/>dedupe by lemma (lib/fsrs/dedup.ts)"]
+  dedup --> card["New FSRS card, due now<br/>(lib/fsrs/scheduler.ts)"]
+  card --> db[("vocab_items + fsrs_cards")]
+```
+
+If the learner already has the word, the new context sentence and tags are
+merged into the existing item, and no second card is made.
+
+## Importing a lesson
+
+Import is two steps, so the learner sees what will be saved before anything is
+written.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Learner
+  participant UI as import-session.tsx
+  participant P as POST /api/import/preview
+  participant G as Gemini
+  participant I as POST /api/import
+  participant DB as Postgres
+
+  U->>UI: paste text, a link or a file
+  UI->>P: source
+  P->>P: fetch and clean the page (lib/courses/import.ts)
+  P->>G: extract words and grammar (session_extract)
+  G-->>P: structured lesson
+  P->>DB: mark items the learner already has
+  P-->>UI: preview with new / existing per item
+  U->>UI: untick items, pick a course
+  UI->>I: chosen items
+  I->>DB: create (or reuse) the lesson
+  I->>DB: link words and grammar the learner already has
+  I->>DB: save new words and grammar with their FSRS cards
+  I-->>UI: lesson + counts + any failed items
+  Note over I,DB: Not one transaction. A failed item is reported, the lesson<br/>and the other items stay, and a retry fills the same lesson.
+```
+
+## Daily reminder
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant GH as GitHub Actions (hourly, at :07)
+  participant C as GET /api/cron/reminders
+  participant DB as Postgres
+  participant WP as Web Push service
+  participant D as Learner's device
+
+  GH->>C: Authorization: Bearer CRON_SECRET
+  C->>DB: learners whose hour (Cairo) has come and who have cards due
+  loop each learner
+    C->>DB: claim today's send (10-minute lease)
+    C->>WP: push to each saved subscription
+    WP->>D: notification
+    C->>DB: mark today as sent
+  end
+  C-->>GH: counts
+```
+
+A claim that never finishes expires after 10 minutes, so a later run the same
+Cairo day sends it. One left by the day's last run is dropped, because claims
+are per day. A learner gets at most one reminder a day.
