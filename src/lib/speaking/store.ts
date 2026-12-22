@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   buildAiCacheKey,
@@ -394,17 +394,23 @@ export async function getWeakSoundsForUser(
       }
       for (const seed of missingSeeds) {
         const newId = crypto.randomUUID();
-        await db.insert(schema.pronunciationWeaknesses).values({
-          id: newId,
-          userId,
-          phonemeOrPattern: seed.phonemeOrPattern,
-          exampleWord: seed.exampleWord,
-          tipAr: seed.tipAr,
-          errorCount: 0,
-          lastPracticedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        });
+        // Another request may add the same starter sound at the same moment: keep theirs.
+        const inserted = await db
+          .insert(schema.pronunciationWeaknesses)
+          .values({
+            id: newId,
+            userId,
+            phonemeOrPattern: seed.phonemeOrPattern,
+            exampleWord: seed.exampleWord,
+            tipAr: seed.tipAr,
+            errorCount: 0,
+            lastPracticedAt: null,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoNothing()
+          .returning({ id: schema.pronunciationWeaknesses.id });
+        if (inserted.length === 0) continue;
         await setWeakSoundMeta(userId, newId, {
           label: seed.label,
           masteryScore: 0,
@@ -462,34 +468,66 @@ async function logWeakSoundHitForUser(
   if (matched) {
     const existed = current.some((item) => item.id === matched.id);
     const now = new Date();
+    let writeMeta = true;
     if (existed) {
-      await db
+      // Add the hit in SQL: two saves at once must both count.
+      const [saved] = await db
         .update(schema.pronunciationWeaknesses)
         .set({
-          errorCount: matched.errorCount,
+          errorCount: sql`${schema.pronunciationWeaknesses.errorCount} + 1`,
           exampleWord: matched.exampleWord,
           tipAr: matched.tipAr,
           updatedAt: now,
         })
-        .where(eq(schema.pronunciationWeaknesses.id, matched.id));
+        .where(eq(schema.pronunciationWeaknesses.id, matched.id))
+        .returning({ errorCount: schema.pronunciationWeaknesses.errorCount });
+      if (saved) matched.errorCount = saved.errorCount;
     } else {
-      await db.insert(schema.pronunciationWeaknesses).values({
-        id: matched.id,
-        userId,
-        phonemeOrPattern: matched.phonemeOrPattern,
-        exampleWord: matched.exampleWord,
-        tipAr: matched.tipAr,
-        errorCount: matched.errorCount,
-        lastPracticedAt: null,
-        createdAt: now,
-        updatedAt: now,
+      // A new sound, unless another request saved it meanwhile: then add this hit to that row.
+      const [saved] = await db
+        .insert(schema.pronunciationWeaknesses)
+        .values({
+          id: matched.id,
+          userId,
+          phonemeOrPattern: matched.phonemeOrPattern,
+          exampleWord: matched.exampleWord,
+          tipAr: matched.tipAr,
+          errorCount: matched.errorCount,
+          lastPracticedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [schema.pronunciationWeaknesses.userId, schema.pronunciationWeaknesses.patternKey],
+          set: {
+            errorCount: sql`${schema.pronunciationWeaknesses.errorCount} + ${matched.errorCount}`,
+            exampleWord: matched.exampleWord,
+            tipAr: matched.tipAr,
+            updatedAt: now,
+          },
+        })
+        .returning({
+          id: schema.pronunciationWeaknesses.id,
+          errorCount: schema.pronunciationWeaknesses.errorCount,
+        });
+      if (saved && saved.id !== matched.id) {
+        // Another request saved this sound first: report that row and leave its metadata to
+        // that request and to drills. Writing this request's starting mastery could overwrite
+        // a drill saved in between; without metadata the app estimates mastery from the count.
+        matched.id = saved.id;
+        matched.errorCount = saved.errorCount;
+        writeMeta = false;
+        const meta = await getWeakSoundMeta(userId, saved.id);
+        if (meta) matched.masteryScore = meta.masteryScore;
+      }
+    }
+    if (writeMeta) {
+      await setWeakSoundMeta(userId, matched.id, {
+        label: matched.label,
+        masteryScore: matched.masteryScore,
+        drillSentences: matched.drillSentences,
       });
     }
-    await setWeakSoundMeta(userId, matched.id, {
-      label: matched.label,
-      masteryScore: matched.masteryScore,
-      drillSentences: matched.drillSentences,
-    });
   }
 
   return updated;
@@ -502,15 +540,18 @@ export async function practiceWeakSoundForUser(
   userId: string,
   id: string,
   score: number,
-): Promise<WeakSoundRecordDto[]> {
+): Promise<WeakSoundRecordDto[] | null> {
   const db = getDb();
   const current = await getWeakSoundsForUser(userId);
+  // An unknown id (for example a copy merged away by migration 0003 while the page was open):
+  // report it instead of a silent success, so the page keeps the attempt.
+  if (!current.some((item) => item.id === id)) return null;
   const updated = recordWeakSoundPractice(current, id, score);
   const target = updated.find((item) => item.id === id);
 
   if (target) {
     const now = new Date();
-    await db
+    const saved = await db
       .update(schema.pronunciationWeaknesses)
       .set({
         lastPracticedAt: target.lastPracticedAt
@@ -518,7 +559,15 @@ export async function practiceWeakSoundForUser(
           : now,
         updatedAt: now,
       })
-      .where(eq(schema.pronunciationWeaknesses.id, target.id));
+      .where(
+        and(
+          eq(schema.pronunciationWeaknesses.id, target.id),
+          eq(schema.pronunciationWeaknesses.userId, userId),
+        ),
+      )
+      .returning({ id: schema.pronunciationWeaknesses.id });
+    // The row went away after the read above (for example merged by migration 0003).
+    if (saved.length === 0) return null;
 
     await setWeakSoundMeta(userId, target.id, {
       label: target.label,
@@ -800,6 +849,12 @@ export async function createJournalEntryForUser(
   return entry;
 }
 
+/** The saved persona, when it is one this build still knows. */
+function storedPersonaId(id: string | null): SpeakingPersonaId | null {
+  return SPEAKING_PERSONAS.some((persona) => persona.id === id) ? (id as SpeakingPersonaId) : null;
+}
+
+/** Sessions saved before the persona was stored: guess it from the topic. */
 function inferPersonaIdFromTopic(topic: string): SpeakingPersonaId {
   const lower = topic.toLowerCase();
   if (lower.includes("interview") || lower.includes("engineer")) {
@@ -860,7 +915,7 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
               ? row.mode
               : "push_to_talk",
           accent: row.accent,
-          personaId: inferPersonaIdFromTopic(row.topic),
+          personaId: storedPersonaId(row.personaId) ?? inferPersonaIdFromTopic(row.topic),
           transcript: row.transcript,
           durationSec: row.durationSec,
           estimatedBand: row.estimatedBand ?? 6.5,
@@ -957,6 +1012,7 @@ export async function saveSpeakingSessionForUser(params: {
     topic: session.topic,
     mode: session.mode,
     accent: session.accent,
+    personaId: session.personaId,
     transcript: session.transcript,
     durationSec: session.durationSec,
     estimatedBand: session.estimatedBand,

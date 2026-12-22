@@ -26,6 +26,13 @@ export async function GET(request: Request) {
   }
 
   const weakSounds = await getWeakSoundsForUser(user.id);
+  if (!weakSounds) {
+    return NextResponse.json(
+      { error: "This sound was updated. Refresh the page, then save the drill again." },
+      { status: 404 },
+    );
+  }
+
   return NextResponse.json({ weakSounds }, { status: 200 });
 }
 
@@ -62,6 +69,13 @@ export async function POST(request: Request) {
     parsed.data.id,
     parsed.data.score,
   );
+
+  if (!weakSounds) {
+    return NextResponse.json(
+      { error: "This sound was updated. Refresh the page, then save the drill again." },
+      { status: 404 },
+    );
+  }
 
   return NextResponse.json({ weakSounds }, { status: 200 });
 }

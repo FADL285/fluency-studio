@@ -24,6 +24,7 @@ import type {
   VocabMeaning,
   VocabType,
 } from "@/lib/types/domain";
+import type { SpeakingPersonaId } from "@/lib/speaking/types";
 
 // ============================================================================
 // 1-5: Better Auth + @better-auth/api-key tables
@@ -545,6 +546,8 @@ export const speakingSessions = pgTable(
     topic: text("topic").notNull(),
     mode: text("mode").notNull().default("free_talk"),
     accent: text("accent").$type<AccentPreference>().notNull().default("US"),
+    /** The conversation partner; null on sessions saved before it was stored. */
+    personaId: text("persona_id").$type<SpeakingPersonaId>(),
     transcript: text("transcript").notNull(),
     durationSec: integer("duration_sec").notNull().default(0),
     estimatedBand: doublePrecision("estimated_band"),
@@ -584,6 +587,10 @@ export const pronunciationWeaknesses = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     phonemeOrPattern: text("phoneme_or_pattern").notNull(),
+    /** The pattern as it is matched (trimmed, lower case): one row per sound per learner. */
+    patternKey: text("pattern_key")
+      .notNull()
+      .generatedAlwaysAs(sql`lower(btrim(phoneme_or_pattern))`),
     exampleWord: text("example_word").notNull(),
     tipAr: text("tip_ar").notNull(),
     errorCount: integer("error_count").notNull().default(1),
@@ -591,7 +598,10 @@ export const pronunciationWeaknesses = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("pronunciation_user_idx").on(t.userId)],
+  (t) => [
+    index("pronunciation_user_idx").on(t.userId),
+    uniqueIndex("pronunciation_user_pattern_uidx").on(t.userId, t.patternKey),
+  ],
 );
 
 // ============================================================================
@@ -688,7 +698,13 @@ export const assistantThreads = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("assistant_threads_user_idx").on(t.userId, t.updatedAt)],
+  (t) => [
+    index("assistant_threads_user_idx").on(t.userId, t.updatedAt),
+    // One coach conversation per learner.
+    uniqueIndex("assistant_threads_user_coach_uidx")
+      .on(t.userId)
+      .where(sql`${t.contextType} = 'rag_coach'`),
+  ],
 );
 
 export const assistantMessages = pgTable(

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -999,31 +999,12 @@ async function persistDetectedWeakness(
   const now = new Date();
 
   try {
-    const db = getDb();
-    const existingRows = await db
-      .select()
-      .from(schema.pronunciationWeaknesses)
-      .where(eq(schema.pronunciationWeaknesses.userId, userId));
-
-    const matched = existingRows.find(
-      (row) =>
-        row.phonemeOrPattern.toLowerCase() ===
-        weakSound.phonemeOrPattern.toLowerCase(),
-    );
-
-    if (matched) {
-      await db
-        .update(schema.pronunciationWeaknesses)
-        .set({
-          errorCount: matched.errorCount + 1,
-          exampleWord: weakSound.exampleWord,
-          tipAr: weakSound.tipAr,
-          lastPracticedAt: now,
-          updatedAt: now,
-        })
-        .where(eq(schema.pronunciationWeaknesses.id, matched.id));
-    } else {
-      await db.insert(schema.pronunciationWeaknesses).values({
+    // One statement: a new sound is added, a known one (same learner, same pattern) gets
+    // one more error, so two evaluations at once never create two rows.
+    const pw = schema.pronunciationWeaknesses;
+    await getDb()
+      .insert(pw)
+      .values({
         id: crypto.randomUUID(),
         userId,
         phonemeOrPattern: weakSound.phonemeOrPattern,
@@ -1033,8 +1014,17 @@ async function persistDetectedWeakness(
         lastPracticedAt: now,
         createdAt: now,
         updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [pw.userId, pw.patternKey],
+        set: {
+          errorCount: sql`${pw.errorCount} + 1`,
+          exampleWord: weakSound.exampleWord,
+          tipAr: weakSound.tipAr,
+          lastPracticedAt: now,
+          updatedAt: now,
+        },
       });
-    }
   } catch {
     // Keep pronunciation coaching usable even if weakness persistence fails transiently.
   }
