@@ -511,15 +511,14 @@ async function logWeakSoundHitForUser(
           errorCount: schema.pronunciationWeaknesses.errorCount,
         });
       if (saved && saved.id !== matched.id) {
-        // Another request saved this sound first: report that row, and keep its saved
-        // mastery rather than this request's starting value.
+        // Another request saved this sound first: report that row and leave its metadata to
+        // that request and to drills. Writing this request's starting mastery could overwrite
+        // a drill saved in between; without metadata the app estimates mastery from the count.
         matched.id = saved.id;
         matched.errorCount = saved.errorCount;
+        writeMeta = false;
         const meta = await getWeakSoundMeta(userId, saved.id);
-        if (meta) {
-          matched.masteryScore = meta.masteryScore;
-          writeMeta = false;
-        }
+        if (meta) matched.masteryScore = meta.masteryScore;
       }
     }
     if (writeMeta) {
