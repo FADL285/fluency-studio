@@ -1,7 +1,31 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { buildContentSecurityPolicy, createNonce } from "@/lib/security/csp";
 
 const PUBLIC_PATHS = ["/.well-known", "/login", "/signup", "/manifest.webmanifest", "/sw.js"];
+
+/**
+ * Lets the request through with a per-request Content-Security-Policy. Next.js reads the
+ * nonce from the request's CSP header and stamps it on its own scripts; the root layout
+ * passes the same nonce to the theme script.
+ */
+function nextWithCsp(request: NextRequest): NextResponse {
+  const nonce = createNonce();
+  const policy = buildContentSecurityPolicy({
+    nonce,
+    isDev: process.env.NODE_ENV === "development",
+    // Only behind HTTPS: on `next start` over http://localhost it would break every request.
+    upgradeInsecureRequests: request.nextUrl.protocol === "https:",
+  });
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", policy);
+
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", policy);
+  return response;
+}
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -10,14 +34,20 @@ export function proxy(request: NextRequest) {
     pathname.startsWith("/api/") ||
     pathname.startsWith("/_next/") ||
     pathname.startsWith("/icons/") ||
-    PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+    pathname === "/sw.js" ||
+    pathname === "/manifest.webmanifest" ||
+    pathname.startsWith("/.well-known/")
   ) {
     return NextResponse.next();
   }
 
+  if (PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
+    return nextWithCsp(request);
+  }
+
   // When DATABASE_URL is unset, the app operates in Local Demo Mode without forcing login.
   if (!process.env.DATABASE_URL?.trim()) {
-    return NextResponse.next();
+    return nextWithCsp(request);
   }
 
   const sessionCookie =
@@ -30,7 +60,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.next();
+  return nextWithCsp(request);
 }
 
 export const config = {

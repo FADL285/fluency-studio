@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Toaster } from "sonner";
 import { SwRegister } from "@/components/layout/sw-register";
@@ -36,16 +37,18 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Set by src/proxy.ts with the page's Content-Security-Policy.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" suppressHydrationWarning className={`${fontVariables} h-full antialiased`}>
       <body className="min-h-full bg-canvas text-ink font-sans selection:bg-primary-soft">
         <div className="studio-grain" aria-hidden="true" />
-        <ThemeProvider>
+        <ThemeProvider nonce={nonce}>
           <div className="relative z-10 min-h-dvh flex flex-col">{children}</div>
           <Toaster
             position="top-center"
