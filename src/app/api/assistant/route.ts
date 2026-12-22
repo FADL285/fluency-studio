@@ -98,7 +98,7 @@ function buildDeterministicRagReply(
     const quizLines = vocabList
       .map(
         (v, idx) =>
-          `${idx + 1}) كلمة "${v.term}" (اتبحثت ${v.lookupStruggleCount}x): معناها "${v.primaryMeaningAr}" — جرّب تستخدمها في جملة عن شغلك أو يومك!`,
+          `${idx + 1}) كلمة "${v.term}" (اتبحثت ${v.lookupStruggleCount}x)${v.primaryMeaningAr ? `: معناها "${v.primaryMeaningAr}"` : ""} — جرّب تستخدمها في جملة عن شغلك أو يومك!`,
       )
       .join("\n");
 
@@ -175,7 +175,7 @@ function buildDeterministicRagReply(
         ? `في النطق، أكتر صوت محتاج تمرين هو ${topWeakSound.label} (${topWeakSound.phonemeOrPattern}) زي كلمة "${topWeakSound.exampleWord}".`
         : "نطقك مستقر — استمر في جلسات الـ Shadowing القصيرة.",
       ctx.topVocabMatches[0]
-        ? `كمان لقيت عندك في الخزنة كلمة "${ctx.topVocabMatches[0].term}" (${ctx.topVocabMatches[0].primaryMeaningAr}) مرتبطة بسؤالك — جرّب تستخدمها النهاردة.`
+        ? `كمان لقيت عندك في الخزنة كلمة "${ctx.topVocabMatches[0].term}"${ctx.topVocabMatches[0].primaryMeaningAr ? ` (${ctx.topVocabMatches[0].primaryMeaningAr})` : ""} مرتبطة بسؤالك — جرّب تستخدمها النهاردة.`
         : "قولي حابب تركز على إيه بالظبط (جرامر، فوكاب، نطق، ولا IELTS) وأنا أعملك تمرين مخصوص دلوقتي!",
     ].join("\n\n"),
     citations:

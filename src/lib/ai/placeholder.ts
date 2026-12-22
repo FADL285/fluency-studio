@@ -1,23 +1,48 @@
-import type { VocabItemDto } from "@/lib/types/domain";
+import type { VocabExample, VocabItemDto, VocabMeaning } from "@/lib/types/domain";
 
-/** Text the app writes when the AI was unavailable while saving: not a real meaning. */
-const PLACEHOLDER_MEANING = /تعبير إنجليزي مهم في السياق ده|تعبير محفوظ (من السياق|للمراجعة):/;
-const PLACEHOLDER_NUANCE = /GEMINI_API_KEY|خلصت طلبات الـ AI|تقدر تراجعه في الفلاش كاردز/;
+/**
+ * Filler that earlier versions saved as a word's explanation when the AI did not answer.
+ * New words are saved with an empty meaning instead (see `hasSavedMeaning`), but older rows
+ * still hold these texts until `fillPendingExplanations` replaces them. Both patterns also
+ * run in Postgres, so keep to syntax that JavaScript and Postgres share.
+ */
+export const PLACEHOLDER_MEANING =
+  /تعبير إنجليزي مهم في السياق ده|^تعبير إنجليزي من القراءة$|تعبير محفوظ (من السياق|للمراجعة):(?! "Note from )/;
+export const PLACEHOLDER_NUANCE = /ضيف GEMINI_API_KEY|خلصت طلبات الـ AI|تقدر تراجعه في الفلاش كاردز/;
+const PLACEHOLDER_EXAMPLE = /^(مثال مباشر من السياق اللي ظهرت|السياق الأصلي اللي حفظت)/;
 
-/** Whether a saved word holds a real meaning, not text written while the AI was down. */
+/** Whether a saved word has a real meaning. Without one it is waiting for the AI to explain it. */
 export function hasSavedMeaning(item: Pick<VocabItemDto, "primaryMeaningAr">): boolean {
   return item.primaryMeaningAr.trim() !== "" && !PLACEHOLDER_MEANING.test(item.primaryMeaningAr);
 }
 
+interface Explanation {
+  term: string;
+  primaryMeaningAr: string;
+  nuanceAr?: string | null;
+  ipa?: string | null;
+  allMeanings?: VocabMeaning[];
+  examples?: VocabExample[];
+}
+
 /**
- * The saved explanation, without placeholder text. A learner's own meaning can sit
- * next to a placeholder nuance, and the meanings list saved with it is filler too.
+ * The word without filler text: a filler meaning becomes "", the rest is dropped. A learner's
+ * own meaning can sit next to a filler nuance, so each is judged by itself. The meanings list
+ * and the "/throat/" style IPA were made up together with the nuance.
  */
-export function savedAnalysis(
-  item: Pick<VocabItemDto, "nuanceAr" | "allMeanings">,
-): Pick<VocabItemDto, "allMeanings"> & { nuanceAr: string | null } {
-  if (item.nuanceAr && PLACEHOLDER_NUANCE.test(item.nuanceAr)) {
-    return { nuanceAr: null, allMeanings: [] };
-  }
-  return { nuanceAr: item.nuanceAr ?? null, allMeanings: item.allMeanings };
+export function withoutPlaceholders<T extends Explanation>(item: T): T {
+  const fillerMeaning = PLACEHOLDER_MEANING.test(item.primaryMeaningAr);
+  const fillerNuance = PLACEHOLDER_NUANCE.test(item.nuanceAr ?? "");
+  if (!fillerMeaning && !fillerNuance) return item;
+
+  const spelledIpa = `/${item.term.trim().toLowerCase()}/`;
+  return {
+    ...item,
+    primaryMeaningAr: fillerMeaning ? "" : item.primaryMeaningAr,
+    ...(fillerNuance ? { nuanceAr: null, allMeanings: [] } : {}),
+    ...(item.ipa?.toLowerCase() === spelledIpa ? { ipa: null } : {}),
+    ...(item.examples
+      ? { examples: item.examples.filter((example) => !PLACEHOLDER_EXAMPLE.test(example.meaningAr)) }
+      : {}),
+  };
 }

@@ -8,7 +8,7 @@ import {
   executeWithCacheAndFallback,
 } from "@/lib/ai/cache";
 import { generateForTask, type AiTask } from "@/lib/ai/generate";
-import { hasSavedMeaning, savedAnalysis } from "@/lib/ai/placeholder";
+import { lookupFromVault } from "@/lib/capture/vault-lookup";
 import {
   buildEgyptianArabicSystemPrompt,
   buildHighlightActionPrompt,
@@ -250,13 +250,29 @@ function findDictionaryEntry(word: string): BuiltInLookupEntry | null {
   return null;
 }
 
+type UnavailableReason = "off" | "daily_limit" | "error";
+
+const UNAVAILABLE_AR: Record<UnavailableReason, string> = {
+  off: "شرح الـ AI مش متاح في النسخة دي، والكلمة دي مش من الكلمات اللي شرحها جاهز.",
+  daily_limit:
+    "خلصت طلبات الـ AI بتاعة النهارده، وهترجع بعد نص الليل بتوقيت القاهرة. تقدر تحفظ الكلمة دلوقتي وشرحها هيوصل لوحده.",
+  error: "الـ AI مش بيرد دلوقتي. جرّب تاني، أو احفظ الكلمة وشرحها هيوصل لوحده.",
+};
+
+const UNAVAILABLE_WITH_SAVED_MEANING_AR: Record<UnavailableReason, string> = {
+  off: "شرح الـ AI مش متاح في النسخة دي، فده المعنى المحفوظ عندك.",
+  daily_limit:
+    "خلصت طلبات الـ AI بتاعة النهارده، وهترجع بعد نص الليل بتوقيت القاهرة. ده المعنى المحفوظ عندك.",
+  error: "الـ AI مش بيرد دلوقتي، فده المعنى المحفوظ عندك.",
+};
+
 function buildFallbackWordLookup(
   params: {
     word: string;
     sentence: string;
     existingItem?: VocabItemDto | null;
   },
-  overDailyLimit = false,
+  reason: UnavailableReason,
 ): WordLookupResponse {
   const cleanedWord = params.word.trim();
   const normalized = normalizeLemma(cleanedWord);
@@ -279,65 +295,23 @@ function buildFallbackWordLookup(
     };
   }
 
-  if (params.existingItem) {
-    const saved = savedAnalysis(params.existingItem);
-    return {
-      term: params.existingItem.term,
-      normalizedLemma: params.existingItem.normalizedLemma,
-      ipa: params.existingItem.ipa ?? `/${normalized}/`,
-      contextMeaningAr: params.existingItem.primaryMeaningAr,
-      contextExplanationAr:
-        saved.nuanceAr ??
-        `الكلمة "${params.existingItem.term}" موجودة أصلاً في خزنتك! في الجملة دي جاية بمعناها العملي: ${params.existingItem.primaryMeaningAr}.`,
-      allMeanings:
-        saved.allMeanings.length > 0
-          ? saved.allMeanings
-          : [
-              {
-                partOfSpeech: params.existingItem.type.replace("_", " "),
-                meaningAr: params.existingItem.primaryMeaningAr,
-                exampleEn: params.sentence,
-              },
-            ],
-      collocations: [cleanedWord, `${cleanedWord} in context`],
-      cefrLevel: params.existingItem.cefrLevel ?? "B2",
-      alreadySaved: true,
-      existingItemId: params.existingItem.id,
-      lookupStruggleCount: params.existingItem.lookupStruggleCount,
-      cached: false,
-      source: hasSavedMeaning(params.existingItem) ? "vault" : undefined,
-    };
-  }
+  const saved = params.existingItem ? lookupFromVault(params.existingItem) : null;
+  if (saved) return { ...saved, unavailableAr: UNAVAILABLE_WITH_SAVED_MEANING_AR[reason] };
 
-  const inferredType = inferVocabType(cleanedWord);
-  const posLabel =
-    inferredType === "phrasal_verb"
-      ? "phrasal verb"
-      : inferredType === "idiom"
-        ? "expression"
-        : "word";
-
+  // No invented explanation: whatever is returned here can be saved as the word's meaning.
   return {
     term: cleanedWord,
     normalizedLemma: normalized,
-    ipa: `/${normalized}/`,
-    contextMeaningAr: `تعبير إنجليزي مهم في السياق ده ("${cleanedWord}")`,
-    contextExplanationAr: overDailyLimit
-      ? `في الجملة "${params.sentence}"، التعبير "${cleanedWord}" مستخدم كـ ${posLabel}. خلصت طلبات الـ AI بتاعة النهارده، فده شرح مبدئي. جرّب تاني بعد نص الليل بتوقيت القاهرة، ولو حفظته دلوقتي هيتحدّث بالشرح الكامل لما تحفظه تاني.`
-      : `في الجملة "${params.sentence}"، التعبير "${cleanedWord}" مستخدم كـ ${posLabel} عشان يوصّل المعنى بشكل طبيعي زي أهل اللغة. ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة، أو احفظه في خزنتك لمراجعته بالـ FSRS.`,
-    allMeanings: [
-      {
-        partOfSpeech: posLabel,
-        meaningAr: `الاستخدام الأساسي لـ "${cleanedWord}" حسب سياق الجملة`,
-        nuanceAr: "تقدر تحفظ الكلمة وتسمع نطقها الأمريكي والبريطاني من زرار الصوت.",
-        exampleEn: params.sentence,
-        exampleAr: "مثال مباشر من السياق اللي ظهرت فيه الكلمة.",
-      },
-    ],
-    collocations: [cleanedWord, `use ${cleanedWord}`],
-    cefrLevel: inferredType === "word" ? "B2" : "C1",
-    alreadySaved: false,
+    ipa: "",
+    contextMeaningAr: "",
+    contextExplanationAr: "",
+    allMeanings: [],
+    collocations: [],
+    alreadySaved: Boolean(params.existingItem),
+    existingItemId: params.existingItem?.id,
+    lookupStruggleCount: params.existingItem?.lookupStruggleCount,
     cached: false,
+    unavailableAr: UNAVAILABLE_AR[reason],
   };
 }
 
@@ -397,6 +371,7 @@ function buildFallbackHighlightAction(params: {
       answerAr: `دي ٣ أمثلة طبيعية على "${label}" في الشغل والحياة اليومية والـ IELTS:`,
       examples,
       cached: false,
+      fallback: !dict,
     };
   }
 
@@ -440,6 +415,7 @@ function buildFallbackHighlightAction(params: {
     selection: params.selection,
     answerAr,
     cached: false,
+    fallback: !dict,
   };
 }
 
@@ -586,7 +562,8 @@ export async function analyzeWordWithAi(params: {
 
 /**
  * Looks up a clicked word/phrase in sentence context using Gemini (with caching + 429 fallback)
- * or rich Egyptian Arabic demo dictionary when GEMINI_API_KEY is absent.
+ * or rich Egyptian Arabic demo dictionary when GEMINI_API_KEY is absent. When neither can
+ * explain the word, the answer has no meaning and `unavailableAr` says why.
  */
 export async function lookupWordInContext(params: {
   userId: string;
@@ -612,7 +589,7 @@ export async function lookupWordInContext(params: {
         cached: true,
       };
     }
-    const generated = buildFallbackWordLookup(params);
+    const generated = buildFallbackWordLookup(params, "off");
     await cacheStore.set(cacheKey, generated, {
       task: "word_lookup_demo",
       model: "demo-egyptian-dict",
@@ -632,7 +609,11 @@ export async function lookupWordInContext(params: {
       cached,
     };
   } catch (error) {
-    return buildFallbackWordLookup(params, error instanceof AiQuotaExceededError);
+    const overDailyLimit = error instanceof AiQuotaExceededError;
+    if (!overDailyLimit) {
+      console.warn("[word-lookup] the AI failed:", error instanceof Error ? error.message : error);
+    }
+    return buildFallbackWordLookup(params, overDailyLimit ? "daily_limit" : "error");
   }
 }
 
@@ -699,6 +680,32 @@ export async function runHighlightAction(params: {
 }
 
 /**
+ * A capture nobody could explain. Its empty meaning marks it as waiting, and
+ * `fillPendingExplanations` asks the AI again later. A bare link has no word to explain.
+ */
+function unexplainedCapture(
+  term: string,
+  params: { text?: string; url?: string; contextSentence?: string; sourceType?: string },
+): IncomingVocabPayload {
+  const sourceType = params.sourceType ?? "manual";
+  return {
+    term,
+    type: inferVocabType(term),
+    register: "work_safe",
+    region: "Both",
+    ipa: null,
+    primaryMeaningAr: params.text?.trim() ? "" : `تعبير محفوظ للمراجعة: "${term}"`,
+    nuanceAr: null,
+    examples: [],
+    cefrLevel: null,
+    tags: [sourceType],
+    sourceType,
+    sourceUrl: params.url ?? null,
+    contextSentence: params.contextSentence,
+  };
+}
+
+/**
  * Enriches raw quick-captured text or URL into a structured `IncomingVocabPayload`
  * ready for deduplication and FSRS scheduling.
  */
@@ -721,6 +728,7 @@ export async function classifyCapturedContent(params: {
         word: rawTerm,
         sentence: params.contextSentence?.trim() || rawTerm,
       });
+      if (lookup.unavailableAr) return unexplainedCapture(rawTerm, params);
       return {
         term: lookup.term,
         type: inferVocabType(lookup.term),
@@ -770,29 +778,5 @@ export async function classifyCapturedContent(params: {
     };
   }
 
-  return {
-    term: rawTerm,
-    type: inferVocabType(rawTerm),
-    register: "work_safe",
-    region: "Both",
-    ipa: `/${normalizeLemma(rawTerm)}/`,
-    primaryMeaningAr: params.contextSentence
-      ? `تعبير محفوظ من السياق: "${rawTerm}"`
-      : `تعبير محفوظ للمراجعة: "${rawTerm}"`,
-    nuanceAr: "تقدر تراجعه في الفلاش كاردز أو تطلب له أمثلة زيادة من الذكاء الاصطناعي.",
-    examples: params.contextSentence
-      ? [
-          {
-            sentenceEn: params.contextSentence,
-            meaningAr: "السياق الأصلي اللي حفظت منه التعبير.",
-            contextTag: "everyday",
-          },
-        ]
-      : [],
-    cefrLevel: "B2",
-    tags: [params.sourceType ?? "manual"],
-    sourceType: params.sourceType ?? "manual",
-    sourceUrl: params.url ?? null,
-    contextSentence: params.contextSentence,
-  };
+  return unexplainedCapture(rawTerm, params);
 }

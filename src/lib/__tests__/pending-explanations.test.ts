@@ -1,0 +1,155 @@
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { generateForTask } = vi.hoisted(() => ({ generateForTask: vi.fn() }));
+vi.mock("@/lib/ai/generate", () => ({ generateForTask }));
+vi.mock("@/lib/ai/embeddings", () => ({ generateEmbedding768: async () => null }));
+// A learner with Gemini configured, on the local demo database.
+vi.mock("@/lib/ai/key", () => ({ geminiApiKey: () => "test-key" }));
+
+import { GET } from "@/app/api/cron/pending-words/route";
+import { captureAndSchedule } from "@/lib/capture/capture-service";
+import { fillPendingExplanations } from "@/lib/capture/pending-explanations";
+import { getDb, rowToVocabDto, schema } from "@/lib/db";
+import { DEMO_USER_ID } from "@/lib/demo/seed-data";
+
+const { vocabItems, fsrsCards } = schema;
+const soon = () => Date.now() + 60_000;
+
+const answer = {
+  term: "throat",
+  ipa: "/θroʊt/",
+  contextMeaningAr: "الزور",
+  contextExplanationAr: "زورها بيوجعها، فمحتاجة دوا.",
+  cefrLevel: "A2",
+  allMeanings: [
+    { partOfSpeech: "noun", meaningAr: "الزور", exampleEn: "I have a sore throat.", exampleAr: "زوري واجعني." },
+  ],
+  collocations: [],
+};
+const aiAnswers = () => generateForTask.mockResolvedValue({ text: JSON.stringify(answer) });
+const aiIsDown = () => generateForTask.mockRejectedValue(new Error("429 RESOURCE_EXHAUSTED"));
+
+/** What production held for a word saved while the AI was down, before this fix. */
+const legacy = {
+  userId: DEMO_USER_ID,
+  ipa: "/throat/",
+  primaryMeaningAr: 'تعبير إنجليزي مهم في السياق ده ("throat")',
+  nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة.",
+  allMeanings: [{ partOfSpeech: "word", meaningAr: 'الاستخدام الأساسي لـ "throat" حسب سياق الجملة', exampleEn: "Her throat hurts." }],
+  examples: [{ sentenceEn: "Her throat hurts.", meaningAr: "مثال مباشر من السياق اللي ظهرت فيه الكلمة.", contextTag: "everyday" as const }],
+  sourceType: "manual",
+};
+
+async function insertLegacy(id: string, values: Partial<typeof vocabItems.$inferInsert> = {}) {
+  await getDb()
+    .insert(vocabItems)
+    .values({ ...legacy, id, term: "throat", normalizedLemma: id, ...values });
+}
+
+async function read(id: string) {
+  const [row] = await getDb().select().from(vocabItems).where(eq(vocabItems.id, id));
+  return row;
+}
+
+beforeEach(async () => {
+  generateForTask.mockReset();
+  vi.stubEnv("DATABASE_URL", "");
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  await getDb().delete(vocabItems).where(eq(vocabItems.sourceType, "manual"));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("saving a word while the AI is down", () => {
+  it("saves it as waiting, with no made-up text, then explains it without touching its schedule", async () => {
+    aiIsDown();
+    const { item, card } = await captureAndSchedule({
+      userId: DEMO_USER_ID,
+      text: "throat",
+      contextSentence: "Her throat hurts, so she needs medicine.",
+    });
+    expect(item).toMatchObject({ primaryMeaningAr: "", nuanceAr: null, ipa: null, cefrLevel: null, examples: [], allMeanings: [] });
+    expect(item.sourceContexts[0].sentence).toBe("Her throat hurts, so she needs medicine.");
+    const [cardBefore] = await getDb().select().from(fsrsCards).where(eq(fsrsCards.id, card.id));
+
+    aiAnswers();
+    expect(await fillPendingExplanations(soon())).toEqual({ pending: 1, filled: 1, failed: 0 });
+    expect(await read(item.id)).toMatchObject({
+      primaryMeaningAr: "الزور",
+      nuanceAr: "زورها بيوجعها، فمحتاجة دوا.",
+      ipa: "/θroʊt/",
+      cefrLevel: "A2",
+      examples: [{ sentenceEn: "I have a sore throat.", meaningAr: "زوري واجعني." }],
+    });
+    const [cardAfter] = await getDb().select().from(fsrsCards).where(eq(fsrsCards.id, card.id));
+    expect(cardAfter).toEqual(cardBefore);
+    expect(await fillPendingExplanations(soon())).toMatchObject({ pending: 0 });
+  });
+
+  it("fills the word at once when the learner saves it again and the AI answers", async () => {
+    aiIsDown();
+    const first = await captureAndSchedule({ userId: DEMO_USER_ID, text: "throat", contextSentence: "A sore throat today." });
+    aiAnswers();
+    await captureAndSchedule({ userId: DEMO_USER_ID, text: "throat", contextSentence: "My throat is dry." });
+    expect(await read(first.item.id)).toMatchObject({ primaryMeaningAr: "الزور", ipa: "/θroʊt/", cefrLevel: "A2" });
+  });
+});
+
+describe("words saved with the old filler text", () => {
+  it("never shows the filler", async () => {
+    await insertLegacy("legacy-1");
+    expect(rowToVocabDto(await read("legacy-1"))).toMatchObject({
+      primaryMeaningAr: "", nuanceAr: null, ipa: null, allMeanings: [], examples: [],
+    });
+  });
+
+  it("replaces the filler but keeps the learner's own meaning", async () => {
+    await insertLegacy("legacy-1");
+    await insertLegacy("legacy-2", { primaryMeaningAr: "حنجرة" });
+    aiAnswers();
+    expect(await fillPendingExplanations(soon())).toMatchObject({ pending: 2, filled: 2 });
+    expect((await read("legacy-1")).primaryMeaningAr).toBe("الزور");
+    expect(await read("legacy-2")).toMatchObject({ primaryMeaningAr: "حنجرة", nuanceAr: "زورها بيوجعها، فمحتاجة دوا." });
+  });
+
+  it("leaves saved links alone: they have no word to explain", async () => {
+    await insertLegacy("link", { term: "Note from youtube.com", primaryMeaningAr: 'تعبير محفوظ للمراجعة: "Note from youtube.com"' });
+    expect(await fillPendingExplanations(soon())).toMatchObject({ pending: 0 });
+    expect(rowToVocabDto(await read("link")).primaryMeaningAr).toContain("Note from youtube.com");
+  });
+});
+
+describe("the hourly job", () => {
+  it("doesn't overwrite a word the learner edits while the AI is thinking", async () => {
+    await insertLegacy("legacy-1");
+    generateForTask.mockImplementation(async () => {
+      await getDb().update(vocabItems).set({ primaryMeaningAr: "كتبتها بنفسي" }).where(eq(vocabItems.id, "legacy-1"));
+      return { text: JSON.stringify({ ...answer, contextMeaningAr: "معنى تاني" }) };
+    });
+    // Another sentence, so the answer doesn't come from ai_cache.
+    await getDb().update(vocabItems)
+      .set({ sourceContexts: [{ sentence: "An edited throat.", sourceType: "manual", capturedAt: "" }] })
+      .where(eq(vocabItems.id, "legacy-1"));
+    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 0 });
+    expect((await read("legacy-1")).primaryMeaningAr).toBe("كتبتها بنفسي");
+  });
+
+  it("stops after two failures in a row instead of spending the day's requests", async () => {
+    for (const n of [1, 2, 3, 4]) await insertLegacy(`legacy-${n}`, { term: `unheard${n}` });
+    generateForTask.mockRejectedValue(new Error("bad request"));
+    expect(await fillPendingExplanations(soon())).toEqual({ pending: 4, filled: 0, failed: 2 });
+    expect(generateForTask).toHaveBeenCalledTimes(2);
+  });
+
+  it("only runs for the scheduler", async () => {
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    const call = (token: string) =>
+      GET(new Request("http://localhost/api/cron/pending-words", { headers: { authorization: `Bearer ${token}` } }));
+    expect((await call("wrong")).status).toBe(401);
+    expect((await call("s3cret")).status).toBe(200);
+  });
+});

@@ -7,7 +7,7 @@ import type {
   VocabMeaning,
   VocabType,
 } from "@/lib/types/domain";
-import { hasSavedMeaning, savedAnalysis } from "@/lib/ai/placeholder";
+import { hasSavedMeaning, withoutPlaceholders } from "@/lib/ai/placeholder";
 import { inferVocabType } from "@/lib/utils";
 
 /**
@@ -91,7 +91,7 @@ function mergeUniqueStrings(existing: string[], incoming: string[] = []): string
 }
 
 /** Saved examples first, then new ones whose English sentence is not already there. */
-function mergeExamples(saved: VocabExample[], incoming: VocabExample[]): VocabExample[] {
+export function mergeExamples(saved: VocabExample[], incoming: VocabExample[]): VocabExample[] {
   const seen = new Set(saved.map((example) => example.sentenceEn.trim().toLowerCase()));
   const merged = [...saved];
   for (const example of incoming) {
@@ -106,26 +106,29 @@ function mergeExamples(saved: VocabExample[], incoming: VocabExample[]): VocabEx
 /**
  * Deduplicates incoming vocabulary captures against existing vault items by `normalizedLemma`.
  * Existing items get `lookupStruggleCount + 1` and unique `sourceContexts` appended without duplicating identical sentences.
- * Text saved while the AI was unavailable is replaced when the new capture has a real explanation.
+ * A meaning or explanation that is missing, because the AI did not answer when the word was saved, is filled
+ * from the new capture; one that is there is never replaced.
  */
 export async function mergeOrCreateVocabItem({
   existingItems,
-  incoming,
+  incoming: received,
   userId,
   now = new Date(),
 }: MergeOrCreateVocabParams): Promise<MergeOrCreateVocabResult> {
+  const incoming = withoutPlaceholders(received);
   const normalized = normalizeLemma(incoming.term);
   const cleanedTerm = incoming.term.trim().replace(/\s+/g, " ");
   const nowIso = now.toISOString();
   const newContext = buildSourceContext(incoming, now);
 
-  const existing = existingItems.find(
+  const found = existingItems.find(
     (item) =>
       item.normalizedLemma === normalized &&
       (!item.userId || item.userId === userId),
   );
 
-  if (existing) {
+  if (found) {
+    const existing = withoutPlaceholders(found);
     const existingSentences = new Set(
       existing.sourceContexts.map((ctx) => ctx.sentence.trim().toLowerCase()),
     );
@@ -135,23 +138,22 @@ export async function mergeOrCreateVocabItem({
     }
 
     const nextStruggleCount = existing.lookupStruggleCount + 1;
-    const incomingAnalysis = savedAnalysis({
-      nuanceAr: incoming.nuanceAr ?? null,
-      allMeanings: incoming.allMeanings ?? [],
-    });
-    const replaceMeaning =
-      !hasSavedMeaning(existing) && hasSavedMeaning({ primaryMeaningAr: incoming.primaryMeaningAr });
-    const replaceAnalysis =
-      Boolean(existing.nuanceAr) &&
-      savedAnalysis(existing).nuanceAr === null &&
-      incomingAnalysis.nuanceAr !== null;
+    const fillMeaning = !hasSavedMeaning(existing) && hasSavedMeaning(incoming);
+    const fillAnalysis =
+      !existing.nuanceAr && existing.allMeanings.length === 0 && Boolean(incoming.nuanceAr);
     const updatedItem: VocabItemDto = {
       ...existing,
-      ...(replaceMeaning ? { primaryMeaningAr: incoming.primaryMeaningAr } : {}),
-      ...(replaceAnalysis
+      ipa: existing.ipa || (incoming.ipa ?? null),
+      ...(fillMeaning
         ? {
-            nuanceAr: incomingAnalysis.nuanceAr,
-            allMeanings: incomingAnalysis.allMeanings,
+            primaryMeaningAr: incoming.primaryMeaningAr,
+            cefrLevel: incoming.cefrLevel ?? existing.cefrLevel,
+          }
+        : {}),
+      ...(fillAnalysis
+        ? {
+            nuanceAr: incoming.nuanceAr ?? null,
+            allMeanings: incoming.allMeanings ?? [],
             examples: mergeExamples(existing.examples, incoming.examples ?? []),
           }
         : {}),
@@ -182,7 +184,8 @@ export async function mergeOrCreateVocabItem({
     nuanceAr: incoming.nuanceAr ?? null,
     mnemonicAr: incoming.mnemonicAr ?? null,
     examples: incoming.examples ?? [],
-    cefrLevel: incoming.cefrLevel ?? "B2",
+    // `null` is a word nobody has levelled yet.
+    cefrLevel: incoming.cefrLevel === undefined ? "B2" : incoming.cefrLevel,
     tags: mergeUniqueStrings([], incoming.tags),
     sourceType: incoming.sourceType,
     sourceUrl: incoming.sourceUrl ?? null,

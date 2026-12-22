@@ -41,10 +41,13 @@ function createFluencyMcpServer(userId: string): McpServer {
         meaningArOverride: args.meaningAr,
       });
 
+      const meaningAr = result.item.primaryMeaningAr
+        ? `المعنى بالمصري: ${result.item.primaryMeaningAr}`
+        : "الشرح لسه مش جاهز وهيتضاف لوحده أول ما الـ AI يرد.";
       const summaryAr =
         result.status === "deduplicated"
-          ? `الكلمة "${result.item.term}" موجودة أصلاً في خزنتك (اتسجلت ${result.item.lookupStruggleCount} مرات)، فرفعنا أولوية مراجعتها في الـ FSRS. المعنى بالمصري: ${result.item.primaryMeaningAr}`
-          : `تم حفظ "${result.item.term}" في خزنتك وجدولتها للمراجعة بالـ FSRS! المعنى بالمصري: ${result.item.primaryMeaningAr}`;
+          ? `الكلمة "${result.item.term}" موجودة أصلاً في خزنتك (اتسجلت ${result.item.lookupStruggleCount} مرات)، فرفعنا أولوية مراجعتها في الـ FSRS. ${meaningAr}`
+          : `تم حفظ "${result.item.term}" في خزنتك وجدولتها للمراجعة بالـ FSRS! ${meaningAr}`;
 
       return {
         content: [

@@ -1,0 +1,107 @@
+import "server-only";
+import { and, eq, notLike, or, sql } from "drizzle-orm";
+import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
+import { generateEmbedding768 } from "@/lib/ai/embeddings";
+import {
+  hasSavedMeaning,
+  PLACEHOLDER_MEANING,
+  PLACEHOLDER_NUANCE,
+  withoutPlaceholders,
+} from "@/lib/ai/placeholder";
+import { AiQuotaExceededError } from "@/lib/ai/quota";
+import { getDb, schema } from "@/lib/db";
+import { mergeExamples } from "@/lib/fsrs/dedup";
+
+/** Few enough to leave most of Gemini's free daily requests to the learner. */
+const WORDS_PER_RUN = 10;
+/** Two failures in a row mean the AI is down, not that one word is odd: wait for the next run. */
+const MAX_FAILURES_IN_A_ROW = 2;
+
+export interface FillResult {
+  pending: number;
+  filled: number;
+  failed: number;
+}
+
+/**
+ * Explains words that were saved while the AI did not answer. Replaces only what is
+ * missing or filler: a learner's own meaning and the review schedule stay as they are, and
+ * a word edited while the AI was thinking is left alone.
+ */
+export async function fillPendingExplanations(deadline: number): Promise<FillResult> {
+  const result: FillResult = { pending: 0, filled: 0, failed: 0 };
+  if (!isGeminiConfigured()) return result;
+
+  const db = getDb();
+  const { vocabItems } = schema;
+  const rows = await db
+    .select()
+    .from(vocabItems)
+    .where(
+      and(
+        or(
+          eq(vocabItems.primaryMeaningAr, ""),
+          sql`${vocabItems.primaryMeaningAr} ~ ${PLACEHOLDER_MEANING.source}`,
+          sql`${vocabItems.nuanceAr} ~ ${PLACEHOLDER_NUANCE.source}`,
+        ),
+        // A saved link has no word to explain.
+        notLike(vocabItems.term, "Note from %"),
+      ),
+    )
+    // Random, so a word the AI keeps failing on can't block the others.
+    .orderBy(sql`random()`)
+    .limit(WORDS_PER_RUN);
+  result.pending = rows.length;
+
+  let failuresInARow = 0;
+  for (const row of rows) {
+    if (Date.now() >= deadline || failuresInARow >= MAX_FAILURES_IN_A_ROW) break;
+    try {
+      const { data } = await analyzeWordWithAi({
+        userId: row.userId,
+        word: row.term,
+        sentence: row.sourceContexts[0]?.sentence || row.term,
+      });
+      if (!data.contextMeaningAr?.trim()) throw new Error("The AI answered without a meaning.");
+
+      const primaryMeaningAr = hasSavedMeaning(row) ? row.primaryMeaningAr : data.contextMeaningAr;
+      const allMeanings = Array.isArray(data.allMeanings) ? data.allMeanings : [];
+      const saved = withoutPlaceholders({ ...row, examples: row.examples ?? [] });
+      const embedding = await generateEmbedding768(`${row.term} — ${primaryMeaningAr}`);
+      const updated = await db
+        .update(vocabItems)
+        .set({
+          primaryMeaningAr,
+          nuanceAr: data.contextExplanationAr || null,
+          ipa: data.ipa || saved.ipa,
+          allMeanings,
+          examples: mergeExamples(
+            saved.examples,
+            allMeanings.slice(0, 2).map((meaning) => ({
+              sentenceEn: meaning.exampleEn ?? "",
+              meaningAr: meaning.exampleAr ?? meaning.meaningAr,
+              contextTag: "everyday" as const,
+            })),
+          ),
+          cefrLevel: data.cefrLevel ?? row.cefrLevel,
+          ...(embedding ? { embedding } : {}),
+        })
+        .where(
+          and(
+            eq(vocabItems.id, row.id),
+            eq(vocabItems.primaryMeaningAr, row.primaryMeaningAr),
+            sql`${vocabItems.nuanceAr} is not distinct from ${row.nuanceAr}`,
+          ),
+        )
+        .returning({ id: vocabItems.id });
+      result.filled += updated.length;
+      failuresInARow = 0;
+    } catch (error) {
+      result.failed += 1;
+      // One learner's daily limit says nothing about the next learner's word.
+      if (!(error instanceof AiQuotaExceededError)) failuresInARow += 1;
+      console.warn("[pending-words] skipped:", error instanceof Error ? error.message : error);
+    }
+  }
+  return result;
+}

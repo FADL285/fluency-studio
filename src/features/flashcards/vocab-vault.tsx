@@ -6,6 +6,7 @@ import { Flame, RefreshCw, Search, Tag } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
+import { PendingExplanation } from "@/components/layout/pending-explanation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -187,9 +188,11 @@ export function VocabVault() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                       {item.ipa ? (
-                        <EnText className="font-mono">{item.ipa}</EnText>
+                        <>
+                          <EnText className="font-mono">{item.ipa}</EnText>
+                          <span>·</span>
+                        </>
                       ) : null}
-                      <span>·</span>
                       <span>{item.type.replace("_", " ")}</span>
                       <span>·</span>
                       <span className="font-mono">{item.sourceType}</span>
@@ -216,9 +219,13 @@ export function VocabVault() {
 
               <CardContent className="space-y-4">
                 <div className="rounded-xl border border-primary/20 bg-primary-soft/45 p-3.5">
-                  <ArText as="p" className="text-base font-bold text-ink">
-                    {item.primaryMeaningAr}
-                  </ArText>
+                  {item.primaryMeaningAr ? (
+                    <ArText as="p" className="text-base font-bold text-ink">
+                      {item.primaryMeaningAr}
+                    </ArText>
+                  ) : (
+                    <PendingExplanation />
+                  )}
                   {item.nuanceAr ? (
                     <ArText as="p" className="mt-1 text-xs text-ink-muted">
                       {item.nuanceAr}

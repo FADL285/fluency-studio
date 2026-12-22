@@ -26,7 +26,8 @@ unavailable.
 - Most features have a deterministic fallback (the saved meaning from the
   vault, rule-based scoring, templates) for when AI is off, out of quota or over
   the learner's limit. Lesson import has none: it answers 503 without a key and
-  429 over the limit. Certificate import answers 429 over the limit and saves
+  429 over the limit. A new word gets no made-up explanation: it is saved with an
+  empty meaning and an hourly job asks the AI again. Certificate import answers 429 over the limit and saves
   nothing.
 
 See [Request flows](../flows.md#asking-the-ai) for the full path.

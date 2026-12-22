@@ -7,6 +7,7 @@ import { ArrowLeft, BookOpen, Layers, Library, Loader2, Plus, Trash2 } from "luc
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { ArText, EnText } from "@/components/layout/bidi-text";
+import { PendingExplanation } from "@/components/layout/pending-explanation";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -185,9 +186,13 @@ export function LessonView({ lessonId }: { lessonId: string }) {
                       <span className="font-mono text-xs text-ink-muted">{word.ipa}</span>
                     ) : null}
                   </p>
-                  <ArText as="p" className="text-sm text-ink-muted">
-                    {word.primaryMeaningAr}
-                  </ArText>
+                  {word.primaryMeaningAr ? (
+                    <ArText as="p" className="text-sm text-ink-muted">
+                      {word.primaryMeaningAr}
+                    </ArText>
+                  ) : (
+                    <PendingExplanation />
+                  )}
                 </div>
                 <AudioButton text={word.term} accent="US" label="" size="sm" variant="ghost" />
               </li>

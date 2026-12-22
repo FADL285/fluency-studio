@@ -140,6 +140,12 @@ flowchart LR
 If the learner already has the word, the new context sentence and tags are
 merged into the existing item, and no second card is made.
 
+If the AI does not answer, the word is saved with an empty meaning, never with
+made-up text, and the app shows that its explanation is not ready yet. Every
+hour `GET /api/cron/pending-words` (`lib/capture/pending-explanations.ts`) asks
+the AI again for up to 10 such words. It fills only what is missing, skips a
+word the learner edited meanwhile, and does not touch the review schedule.
+
 ## Importing a lesson
 
 Import is two steps, so the learner sees what will be saved before anything is

@@ -1,28 +1,16 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { isCronRequest } from "@/lib/auth/cron";
 import { runReminderSweep } from "@/lib/reminders/send";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
-
-function digest(value: string): Buffer {
-  return createHash("sha256").update(value).digest();
-}
-
-/** Only the scheduler, which holds CRON_SECRET, may run the sweep. */
-function isAuthorized(request: Request): boolean {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) return false;
-  const header = request.headers.get("authorization") ?? "";
-  return timingSafeEqual(digest(header), digest(`Bearer ${secret}`));
-}
 
 /**
  * GET /api/cron/reminders
  * Called once an hour (the next run retries what an interrupted run left unfinished). Sends today's review reminder to each learner whose chosen hour has come.
  */
 export async function GET(request: Request) {
-  if (!isAuthorized(request)) {
+  if (!isCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   // Vercel Schedules and the GitHub backup both call this; the user agent (self-reported) hints which.

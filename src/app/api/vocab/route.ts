@@ -297,6 +297,8 @@ export async function POST(request: Request) {
     await db
       .update(schema.vocabItems)
       .set({
+        ipa: merged.item.ipa,
+        cefrLevel: merged.item.cefrLevel,
         primaryMeaningAr: merged.item.primaryMeaningAr,
         nuanceAr: merged.item.nuanceAr,
         allMeanings: merged.item.allMeanings,

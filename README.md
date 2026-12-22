@@ -144,7 +144,7 @@ All supported variables are listed in `.env.example`:
 | `R2_PUBLIC_URL` | Optional | Public base URL for the Cloudflare R2 bucket. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Optional (daily reminder) | Web Push keys. Generate once with `npx web-push generate-vapid-keys`. |
 | `VAPID_SUBJECT` | Optional | Push contact (`mailto:` or `https://` URL). Defaults to the `BETTER_AUTH_URL` origin. |
-| `CRON_SECRET` | Optional (daily reminder) | Bearer secret for `GET /api/cron/reminders`, called hourly by Vercel Schedules (`vercel.json`). |
+| `CRON_SECRET` | Optional (daily reminder) | Bearer secret for `GET /api/cron/reminders`, called hourly by Vercel Schedules (`vercel.json`). `GET /api/cron/pending-words`, which explains words saved while the AI did not answer, uses it too. |
 
 ---
 
