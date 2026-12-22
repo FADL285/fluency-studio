@@ -72,3 +72,13 @@ it("remembers which persona a speaking session was with", async () => {
     personaId: "ielts_examiner",
   });
 });
+
+it("reports a drill on a sound that no longer exists instead of a silent success", async () => {
+  const { getWeakSoundsForUser, practiceWeakSoundForUser } = await import("@/lib/speaking/store");
+  const sounds = await getWeakSoundsForUser(USER);
+
+  // The page still holds the id of a copy that migration 0003 merged away.
+  await expect(practiceWeakSoundForUser(USER, "merged-away-copy", 80)).resolves.toBeNull();
+  const saved = await practiceWeakSoundForUser(USER, sounds[0].id, 80);
+  expect(saved?.find((item) => item.id === sounds[0].id)?.lastPracticedAt).not.toBeNull();
+});

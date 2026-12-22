@@ -468,16 +468,20 @@ async function logWeakSoundHitForUser(
   if (matched) {
     const existed = current.some((item) => item.id === matched.id);
     const now = new Date();
+    let writeMeta = true;
     if (existed) {
-      await db
+      // Add the hit in SQL: two saves at once must both count.
+      const [saved] = await db
         .update(schema.pronunciationWeaknesses)
         .set({
-          errorCount: matched.errorCount,
+          errorCount: sql`${schema.pronunciationWeaknesses.errorCount} + 1`,
           exampleWord: matched.exampleWord,
           tipAr: matched.tipAr,
           updatedAt: now,
         })
-        .where(eq(schema.pronunciationWeaknesses.id, matched.id));
+        .where(eq(schema.pronunciationWeaknesses.id, matched.id))
+        .returning({ errorCount: schema.pronunciationWeaknesses.errorCount });
+      if (saved) matched.errorCount = saved.errorCount;
     } else {
       // A new sound, unless another request saved it meanwhile: then add this hit to that row.
       const [saved] = await db
@@ -502,14 +506,29 @@ async function logWeakSoundHitForUser(
             updatedAt: now,
           },
         })
-        .returning({ id: schema.pronunciationWeaknesses.id });
-      if (saved) matched.id = saved.id;
+        .returning({
+          id: schema.pronunciationWeaknesses.id,
+          errorCount: schema.pronunciationWeaknesses.errorCount,
+        });
+      if (saved && saved.id !== matched.id) {
+        // Another request saved this sound first: report that row, and keep its saved
+        // mastery rather than this request's starting value.
+        matched.id = saved.id;
+        matched.errorCount = saved.errorCount;
+        const meta = await getWeakSoundMeta(userId, saved.id);
+        if (meta) {
+          matched.masteryScore = meta.masteryScore;
+          writeMeta = false;
+        }
+      }
     }
-    await setWeakSoundMeta(userId, matched.id, {
-      label: matched.label,
-      masteryScore: matched.masteryScore,
-      drillSentences: matched.drillSentences,
-    });
+    if (writeMeta) {
+      await setWeakSoundMeta(userId, matched.id, {
+        label: matched.label,
+        masteryScore: matched.masteryScore,
+        drillSentences: matched.drillSentences,
+      });
+    }
   }
 
   return updated;
@@ -522,9 +541,12 @@ export async function practiceWeakSoundForUser(
   userId: string,
   id: string,
   score: number,
-): Promise<WeakSoundRecordDto[]> {
+): Promise<WeakSoundRecordDto[] | null> {
   const db = getDb();
   const current = await getWeakSoundsForUser(userId);
+  // An unknown id (for example a copy merged away by migration 0003 while the page was open):
+  // report it instead of a silent success, so the page keeps the attempt.
+  if (!current.some((item) => item.id === id)) return null;
   const updated = recordWeakSoundPractice(current, id, score);
   const target = updated.find((item) => item.id === id);
 

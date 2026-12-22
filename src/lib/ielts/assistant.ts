@@ -427,7 +427,7 @@ export async function getAssistantStateForUser(userId: string): Promise<{
         suggestedVocab: welcome.suggestedVocab,
       },
       createdAt: now,
-    });
+    }).onConflictDoNothing();
     return {
       threadId,
       messages: [welcome],
@@ -457,8 +457,23 @@ export async function getAssistantStateForUser(userId: string): Promise<{
       createdAt: row.createdAt.toISOString(),
     };
   });
-  // Lost a first-visit race: the other request may still be writing the welcome message.
-  if (messages.length === 0) messages.push(welcomeMessage(thread.id));
+  // Lost a first-visit race (the other request may still be writing the welcome message), or
+  // that write failed: save the welcome under its stable id, so either way it is stored once.
+  if (messages.length === 0) {
+    const welcome = welcomeMessage(thread.id);
+    await db
+      .insert(schema.assistantMessages)
+      .values({
+        id: welcome.id,
+        threadId: thread.id,
+        role: welcome.role,
+        content: welcome.content,
+        metadata: { citations: welcome.citations, suggestedVocab: welcome.suggestedVocab },
+        createdAt: new Date(),
+      })
+      .onConflictDoNothing();
+    messages.push(welcome);
+  }
 
   return {
     threadId: thread.id,
