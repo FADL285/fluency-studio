@@ -2,7 +2,7 @@ import type { VocabItemDto } from "@/lib/types/domain";
 
 /** Text the app writes when the AI was unavailable while saving: not a real meaning. */
 const PLACEHOLDER_MEANING = /تعبير إنجليزي مهم في السياق ده|تعبير محفوظ (من السياق|للمراجعة):/;
-const PLACEHOLDER_NUANCE = /GEMINI_API_KEY|تقدر تراجعه في الفلاش كاردز/;
+const PLACEHOLDER_NUANCE = /GEMINI_API_KEY|خلصت طلبات الـ AI|تقدر تراجعه في الفلاش كاردز/;
 
 /** Whether a saved word holds a real meaning, not text written while the AI was down. */
 export function hasSavedMeaning(item: Pick<VocabItemDto, "primaryMeaningAr">): boolean {

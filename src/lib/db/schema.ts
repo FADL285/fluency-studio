@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -893,4 +894,27 @@ export const studyReminders = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [index("study_reminders_enabled_hour_idx").on(t.enabled, t.reminderHour)],
+);
+
+// ============================================================================
+// Per-learner daily AI budget
+// ============================================================================
+
+/**
+ * Gemini requests each learner made on a study day (Cairo time). Every model call counts,
+ * cache hits do not. `lib/ai/quota.ts` claims a request with one conditional upsert, so
+ * parallel calls cannot pass the limit.
+ */
+export const aiUsageDaily = pgTable(
+  "ai_usage_daily",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** YYYY-MM-DD in the study time zone. */
+    day: text("day").notNull(),
+    requests: integer("requests").notNull().default(0),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] })],
 );

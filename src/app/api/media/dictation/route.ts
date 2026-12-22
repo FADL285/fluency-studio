@@ -88,7 +88,7 @@ export async function POST(request: Request) {
               'Return ONLY JSON: { "coachTipAr": "..." }',
             ].join("\n");
 
-            const response = await generateForTask(ai, "media_dictation_coach", {
+            const response = await generateForTask(ai, user.id, "media_dictation_coach", {
               model,
               contents: prompt,
               config: {

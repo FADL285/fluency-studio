@@ -198,6 +198,7 @@ function buildDeterministicRagReply(
 }
 
 async function generateRagReplyWithGemini(
+  userId: string,
   query: string,
   history: AssistantMessageDto[],
   ctx: LearnerRagContext,
@@ -263,7 +264,7 @@ async function generateRagReplyWithGemini(
     .join("\n\n");
 
   const callModel = async (model: string) => {
-    const response = await generateForTask(ai, "assistant_chat", {
+    const response = await generateForTask(ai, userId, "assistant_chat", {
       model,
       contents: prompt,
       config: {
@@ -374,7 +375,7 @@ export async function POST(request: Request) {
   let reply: z.infer<typeof assistantAiResponseSchema>;
   if (isGeminiConfigured()) {
     try {
-      reply = await generateRagReplyWithGemini(message, state.messages, ragCtx);
+      reply = await generateRagReplyWithGemini(user.id, message, state.messages, ragCtx);
     } catch {
       reply = buildDeterministicRagReply(message, ragCtx);
     }

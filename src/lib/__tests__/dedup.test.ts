@@ -47,6 +47,50 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
   });
 
   describe("mergeOrCreateVocabItem", () => {
+    it("replaces text saved while the AI was unavailable with a later real explanation", async () => {
+      const existing = makeExistingItem({
+        primaryMeaningAr: 'تعبير إنجليزي مهم في السياق ده ("figure out")',
+        nuanceAr: "خلصت طلبات الـ AI بتاعة النهارده، فده شرح مبدئي.",
+        allMeanings: [{ partOfSpeech: "phrasal verb", meaningAr: "حشو", nuanceAr: "", exampleEn: "x" }],
+      });
+      const realMeanings = [{ partOfSpeech: "phrasal verb", meaningAr: "يفهم", nuanceAr: "", exampleEn: "I figured it out." }];
+      const result = await mergeOrCreateVocabItem({
+        existingItems: [existing],
+        userId: "user-1",
+        now: fixedNow,
+        incoming: {
+          term: "figure out",
+          primaryMeaningAr: "يفهم أو يحل مشكلة",
+          nuanceAr: "بتتقال كتير في الشغل لما توصل لسبب مشكلة.",
+          allMeanings: realMeanings,
+          sourceType: "manual",
+        },
+      });
+      expect(result.status).toBe("deduplicated");
+      expect(result.item).toMatchObject({
+        primaryMeaningAr: "يفهم أو يحل مشكلة",
+        nuanceAr: "بتتقال كتير في الشغل لما توصل لسبب مشكلة.",
+        allMeanings: realMeanings,
+      });
+    });
+
+    it("never replaces a real saved meaning, by a placeholder or by another meaning", async () => {
+      const existing = makeExistingItem({ nuanceAr: "الفرق بينها وبين understand." });
+      for (const incoming of [
+        { primaryMeaningAr: 'تعبير إنجليزي مهم في السياق ده ("figure out")', nuanceAr: "ضيف GEMINI_API_KEY لو حابب" },
+        { primaryMeaningAr: "معنى تاني", nuanceAr: "شرح تاني" },
+      ]) {
+        const result = await mergeOrCreateVocabItem({
+          existingItems: [existing],
+          userId: "user-1",
+          now: fixedNow,
+          incoming: { term: "figure out", sourceType: "manual", ...incoming },
+        });
+        expect(result.item.primaryMeaningAr).toBe("يفهم أو يلاقي حل");
+        expect(result.item.nuanceAr).toBe("الفرق بينها وبين understand.");
+      }
+    });
+
     it("creates a new vocab item when normalizedLemma does not exist in existingItems", async () => {
       const existingItems = [makeExistingItem()];
 

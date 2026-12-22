@@ -314,7 +314,7 @@ export async function POST(request: Request) {
       primaryModel: PRIMARY_GEMINI_MODEL,
       fallbackModel: FALLBACK_GEMINI_MODEL,
       runModel: async (model) => {
-        const response = await generateForTask(ai, "business_rewrite", {
+        const response = await generateForTask(ai, user.id, "business_rewrite", {
           model,
           contents: prompt,
           config: {

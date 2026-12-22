@@ -123,6 +123,10 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
       db
         .update(schema.vocabItems)
         .set({
+          primaryMeaningAr: item.primaryMeaningAr,
+          nuanceAr: item.nuanceAr,
+          allMeanings: item.allMeanings,
+          examples: item.examples,
           sourceContexts: item.sourceContexts,
           tags: item.tags,
           lookupStruggleCount: sql`${schema.vocabItems.lookupStruggleCount} + 1`,
@@ -287,6 +291,7 @@ export async function enrichSavedWords(
     try {
       const [{ data }, embedding] = await Promise.all([
         analyzeWordWithAi({
+          userId,
           word: row.term,
           sentence: row.sourceContexts[0]?.sentence || row.term,
         }),

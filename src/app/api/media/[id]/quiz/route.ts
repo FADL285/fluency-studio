@@ -21,7 +21,7 @@ export async function POST(
     return NextResponse.json({ error: "Media item not found." }, { status: 404 });
   }
 
-  const quiz = await generateOrGetMediaQuiz({ mediaItem });
+  const quiz = await generateOrGetMediaQuiz({ userId: user.id, mediaItem });
   return NextResponse.json(
     {
       mediaId: mediaItem.id,

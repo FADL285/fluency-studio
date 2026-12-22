@@ -7,6 +7,7 @@ import type {
   VocabMeaning,
   VocabType,
 } from "@/lib/types/domain";
+import { hasSavedMeaning, savedAnalysis } from "@/lib/ai/placeholder";
 import { inferVocabType } from "@/lib/utils";
 
 /**
@@ -92,6 +93,7 @@ function mergeUniqueStrings(existing: string[], incoming: string[] = []): string
 /**
  * Deduplicates incoming vocabulary captures against existing vault items by `normalizedLemma`.
  * Existing items get `lookupStruggleCount + 1` and unique `sourceContexts` appended without duplicating identical sentences.
+ * Text saved while the AI was unavailable is replaced when the new capture has a real explanation.
  */
 export async function mergeOrCreateVocabItem({
   existingItems,
@@ -120,8 +122,26 @@ export async function mergeOrCreateVocabItem({
     }
 
     const nextStruggleCount = existing.lookupStruggleCount + 1;
+    const incomingAnalysis = savedAnalysis({
+      nuanceAr: incoming.nuanceAr ?? null,
+      allMeanings: incoming.allMeanings ?? [],
+    });
+    const replaceMeaning =
+      !hasSavedMeaning(existing) && hasSavedMeaning({ primaryMeaningAr: incoming.primaryMeaningAr });
+    const replaceAnalysis =
+      Boolean(existing.nuanceAr) &&
+      savedAnalysis(existing).nuanceAr === null &&
+      incomingAnalysis.nuanceAr !== null;
     const updatedItem: VocabItemDto = {
       ...existing,
+      ...(replaceMeaning ? { primaryMeaningAr: incoming.primaryMeaningAr } : {}),
+      ...(replaceAnalysis
+        ? {
+            nuanceAr: incomingAnalysis.nuanceAr,
+            allMeanings: incomingAnalysis.allMeanings,
+            examples: incoming.examples?.length ? incoming.examples : existing.examples,
+          }
+        : {}),
       sourceContexts: updatedContexts,
       tags: mergeUniqueStrings(existing.tags, incoming.tags),
       lookupStruggleCount: nextStruggleCount,

@@ -85,6 +85,24 @@ no page policy (`sw.js` has its own in `next.config.ts`).
 Because the nonce changes per request, every page renders dynamically. The
 pages were already dynamic because they read the session.
 
+## Daily AI limit
+
+Every Gemini text call goes through `generateForTask` (`lib/ai/generate.ts`), and
+each call names the learner it is for. Before calling Gemini it claims one request
+from that learner's daily budget in `ai_usage_daily` (`lib/ai/quota.ts`). The day
+is counted in Cairo time. The default is 50 requests a day, set with
+`AI_DAILY_REQUEST_LIMIT` (`0` turns it off). One conditional upsert both checks
+and counts, so requests that arrive together cannot pass the limit. Cached
+answers never reach Gemini, so they do not count. The owner (`OWNER_EMAIL`) pays
+with their own key and has no limit. Embeddings and Live Voice sessions are not
+counted. If the app is deployed before `pnpm db:migrate` creates the table, the
+limit is skipped with a warning in the logs rather than blocking AI.
+
+Past the limit, a feature behaves as it does when Gemini itself is out of quota:
+it uses its built-in fallback, such as the saved meaning from the vault. Lesson
+import has no fallback, so it answers 429 with a message to try again after
+midnight.
+
 ## Enforced rules
 
 `pnpm lint` runs ESLint and then [dependency-cruiser](https://github.com/sverweij/dependency-cruiser)

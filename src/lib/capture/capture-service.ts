@@ -125,6 +125,10 @@ async function persistVocabWithFsrs(params: {
     await db
       .update(schema.vocabItems)
       .set({
+        primaryMeaningAr: merged.item.primaryMeaningAr,
+        nuanceAr: merged.item.nuanceAr,
+        allMeanings: merged.item.allMeanings,
+        examples: merged.item.examples,
         sourceContexts: merged.item.sourceContexts,
         tags: merged.item.tags,
         lookupStruggleCount: merged.item.lookupStruggleCount,
@@ -206,6 +210,7 @@ export async function captureAndSchedule(params: {
 }): Promise<CaptureResponse> {
   const sourceType = params.sourceType?.trim() || "manual";
   const enriched = await classifyCapturedContent({
+    userId: params.userId,
     text: params.text,
     url: params.url,
     contextSentence: params.contextSentence,

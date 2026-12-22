@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AiUnavailableError, extractSessionContent } from "@/lib/ai/client";
+import { AiQuotaExceededError, aiQuotaMessage } from "@/lib/ai/quota";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { BodyTooLargeError, readLimitedBody, readLimitedJson } from "@/lib/http/limited-body";
 import { MAX_SLIDE_TEXT_CHARS, isImportFileType } from "@/lib/courses/extract";
@@ -77,6 +78,7 @@ export async function POST(request: Request) {
       source.kind === "file"
         ? { file: { mimeType: source.mimeType, base64: source.base64 } }
         : { slideText: source.text },
+      user.id,
     );
     if (!preview.isLessonMaterial) {
       return NextResponse.json(
@@ -100,6 +102,12 @@ export async function POST(request: Request) {
     }
     if (error instanceof SlideImportError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    if (error instanceof AiQuotaExceededError) {
+      return NextResponse.json(
+        { error: aiQuotaMessage(error) },
+        { status: 429 },
+      );
     }
     if (error instanceof AiUnavailableError) {
       return NextResponse.json(
