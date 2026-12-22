@@ -17,9 +17,13 @@ connection must never lose a review.
 - The review player caches due cards in IndexedDB and, when a review cannot be
   sent, queues it there (`lib/fsrs/offline-db.ts`). On the browser's `online`
   event it replays the queue to `/api/fsrs/sync`.
-- The sync route sorts reviews by time and skips any that `review_logs` already
-  has, so a replay is idempotent. The client clears only the reviews the server
-  acknowledged.
+- The sync route sorts reviews by time and skips any whose exact timestamp
+  `review_logs` already has, so replaying the same queued review twice is safe.
+  The client clears only the reviews the server acknowledged.
+- Known gap: an online review that the server saved but whose response was lost
+  is queued again with a new client timestamp, so sync can apply that rating a
+  second time. Closing it (a client review id sent online and offline) is part
+  of the offline work in the portfolio plan.
 - New cards per day and session length are capped per learner
   (`review_settings`).
 

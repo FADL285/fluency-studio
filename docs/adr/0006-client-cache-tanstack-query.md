@@ -17,7 +17,10 @@ worse.
   then refreshes.
 - Profile and daily plan come from one endpoint, `/api/me`.
 - Writes (a review, a capture, an import) invalidate the queries they change.
-  Signing out, or any 401, wipes the saved cache.
+  Signing out wipes the saved cache, and so does a 401 from any TanStack query
+  (the query cache's error handler in `lib/query/query-provider.tsx`). Direct
+  `fetch` calls outside TanStack Query, such as the flashcard player's, handle
+  their own 401.
 - Next's client router keeps dynamic pages for 5 minutes (`staleTimes.dynamic`).
 - Better Auth's cookie cache stays **off**: it would let API-key and OAuth
   requests trust a session that had been revoked.

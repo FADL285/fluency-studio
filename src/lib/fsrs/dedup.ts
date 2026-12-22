@@ -93,10 +93,14 @@ function mergeUniqueStrings(existing: string[], incoming: string[] = []): string
 /** Saved examples first, then new ones whose English sentence is not already there. */
 function mergeExamples(saved: VocabExample[], incoming: VocabExample[]): VocabExample[] {
   const seen = new Set(saved.map((example) => example.sentenceEn.trim().toLowerCase()));
-  return [
-    ...saved,
-    ...incoming.filter((example) => !seen.has(example.sentenceEn.trim().toLowerCase())),
-  ];
+  const merged = [...saved];
+  for (const example of incoming) {
+    const key = example.sentenceEn.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(example);
+  }
+  return merged;
 }
 
 /**

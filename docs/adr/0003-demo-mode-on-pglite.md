@@ -19,7 +19,8 @@ store has one code path.
 
 Demo mode also means nobody signs in, and Gemini is never called even when
 `GEMINI_API_KEY` is set, so a public demo cannot spend the owner's key. AI
-features use their deterministic fallbacks.
+features use their deterministic fallbacks, except lesson import, which needs
+the AI and asks the visitor to add words by hand.
 
 ## Alternatives considered
 

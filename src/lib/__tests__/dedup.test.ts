@@ -67,6 +67,7 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
           examples: [
             { sentenceEn: "I can't figure out this bug.", meaningAr: "تكرار", contextTag: "tech" },
             { sentenceEn: "We figured it out together.", meaningAr: "فهمناها سوا.", contextTag: "everyday" },
+            { sentenceEn: " we figured it out together. ", meaningAr: "تكرار جوه نفس الرد", contextTag: "everyday" },
           ],
           sourceType: "manual",
         },
@@ -77,7 +78,7 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
         nuanceAr: "بتتقال كتير في الشغل لما توصل لسبب مشكلة.",
         allMeanings: realMeanings,
       });
-      // The learner's saved example stays; only a new sentence is added.
+      // The learner's saved example stays; a new sentence is added once.
       expect(result.item.examples.map((e) => e.meaningAr)).toEqual(["مش عارف أحل البج ده.", "فهمناها سوا."]);
     });
 

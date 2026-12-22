@@ -34,9 +34,10 @@ sequenceDiagram
   Q-->>B: fresh data, cache written back to IndexedDB
 ```
 
-The proxy only checks that a session cookie exists. Each API route checks the
-session itself with `resolveRequestUser`, which also accepts personal API keys
-and OAuth tokens for the REST and MCP endpoints. Client data lives in TanStack
+The proxy only checks that a session cookie exists. Each REST API route checks
+the caller itself with `resolveRequestUser`, which accepts a session or a
+personal API key. The MCP endpoint (`/api/mcp`) validates its OAuth access
+tokens separately. Client data lives in TanStack
 Query (`lib/query/`) and is kept in IndexedDB between visits, keyed by user, so
 pages paint from cache and then refresh. Writes such as a review or a capture
 invalidate the queries they change.
@@ -65,8 +66,11 @@ flowchart TD
   one `[ai-usage]` line, without content.
 - Chat, speaking turns and certificate import are personal, so they skip the
   cache.
-- Lesson import has no useful fallback. When the learner is over the limit it
-  answers 429 instead.
+- Two features do not take the fallback branch. Lesson import
+  (`/api/import/preview`) answers 503 without a Gemini key, demo mode included,
+  and asks the learner to add the lesson and paste words by hand; over the
+  limit it answers 429. Certificate import answers 429 over the limit and saves
+  nothing. Without a key it still uses its deterministic reader.
 - Live Voice is separate: the server mints a short-lived token
   (`/api/live/token`) and the browser talks to Gemini directly.
 
@@ -86,7 +90,7 @@ sequenceDiagram
   participant DB as Postgres
 
   U->>F: rate card (Again / Hard / Good / Easy)
-  F->>R: cardId, rating, reviewedAt
+  F->>R: cardId, rating, durationMs
   alt online
     R->>R: ts-fsrs computes the next due date (lib/fsrs/scheduler.ts)
     R->>DB: update fsrs_cards, insert review_logs
@@ -104,7 +108,9 @@ sequenceDiagram
 ```
 
 The sync route matches each queued review against `review_logs` by card and
-time, so replaying the same queue twice never counts a review twice.
+exact time, so replaying the same queue twice never counts a review twice. One
+gap remains: if an online review is saved but its response is lost, the player
+queues it again with a new time, and sync can apply that rating once more.
 
 ## Capturing a word
 
@@ -150,8 +156,11 @@ sequenceDiagram
   P-->>UI: preview with new / existing per item
   U->>UI: untick items, pick a course
   UI->>I: chosen items
-  I->>DB: one batch: lesson, new items, links, FSRS cards
-  I-->>UI: saved lesson
+  I->>DB: create (or reuse) the lesson
+  I->>DB: link words and grammar the learner already has
+  I->>DB: save new words and grammar with their FSRS cards
+  I-->>UI: lesson + counts + any failed items
+  Note over I,DB: Not one transaction. A failed item is reported, the lesson<br/>and the other items stay, and a retry fills the same lesson.
 ```
 
 ## Daily reminder

@@ -22,9 +22,11 @@ unavailable.
 - Each learner may make `AI_DAILY_REQUEST_LIMIT` requests per Cairo day
   (default 50). One conditional upsert in `ai_usage_daily` both checks and
   counts, so parallel requests cannot pass the limit. The owner has no limit.
-- Every feature has a deterministic fallback (the saved meaning from the vault,
-  rule-based scoring, templates) for when AI is off, out of quota or over the
-  learner's limit.
+- Most features have a deterministic fallback (the saved meaning from the
+  vault, rule-based scoring, templates) for when AI is off, out of quota or over
+  the learner's limit. Lesson import has none: it answers 503 without a key and
+  429 over the limit. Certificate import answers 429 over the limit and saves
+  nothing.
 
 See [Request flows](../flows.md#asking-the-ai) for the full path.
 
