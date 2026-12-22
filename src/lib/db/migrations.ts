@@ -33,7 +33,7 @@ interface JournalEntry {
  * literals, deferrability, ON UPDATE / ON DELETE, NOT VALID, referenced schema, CHECK expressions
  * and column defaults.
  */
-interface Catalog {
+export interface Catalog {
   columns: Map<string, Map<string, { type: string; notNull: boolean; default: string }>>;
   /** Keyed "<table>.<name>" (names are only unique per table); a primary key is "<table>.<pk>". */
   objects: Map<string, { kind: "index" | "constraint"; definition: string }>;
@@ -44,6 +44,11 @@ export interface SchemaDrift {
   missingColumns: string[];
   typeMismatches: string[];
   nullabilityMismatches: string[];
+  /**
+   * Columns the baseline does not create that are NOT NULL without a default: the app's
+   * inserts do not set them, so every insert into that table would fail.
+   */
+  blockingExtraColumns: string[];
   /** Columns whose DEFAULT, identity or generated expression differs from the baseline. */
   defaultMismatches: string[];
   /** Baseline indexes the database lacks, has defined differently, or has left invalid. */
@@ -55,6 +60,11 @@ export interface SchemaDrift {
 function rowsOf<T>(result: unknown): T[] {
   if (Array.isArray(result)) return result as T[];
   return ((result as { rows?: T[] } | null)?.rows ?? []) as T[];
+}
+
+/** The hash Drizzle's migrator records for a migration: sha256 of its SQL file. */
+function migrationHash(folder: string, tag: string): string {
+  return createHash("sha256").update(readFileSync(path.join(folder, `${tag}.sql`)).toString()).digest("hex");
 }
 
 function readJournal(folder: string): JournalEntry[] {
@@ -73,8 +83,7 @@ export function countMigrations(folder = MIGRATIONS_FOLDER): number {
 export function readBaseline(folder = MIGRATIONS_FOLDER): { tag: string; when: number; hash: string } {
   const [first] = readJournal(folder);
   if (!first) throw new Error(`No migrations found in ${folder}.`);
-  const query = readFileSync(path.join(folder, `${first.tag}.sql`)).toString();
-  return { tag: first.tag, when: first.when, hash: createHash("sha256").update(query).digest("hex") };
+  return { tag: first.tag, when: first.when, hash: migrationHash(folder, first.tag) };
 }
 
 /** Table names the baseline creates, from its snapshot. */
@@ -87,7 +96,8 @@ function baselineTables(folder: string): string[] {
   return Object.values(snapshot.tables).map((table) => table.name);
 }
 
-async function readCatalog(db: SqlExecutor): Promise<Catalog> {
+/** Reads columns, indexes and constraints of the public schema (exported for tests). */
+export async function readCatalog(db: SqlExecutor): Promise<Catalog> {
   const columns = rowsOf<{
     table_name: string;
     column_name: string;
@@ -96,15 +106,22 @@ async function readCatalog(db: SqlExecutor): Promise<Catalog> {
     default_expr: string | null;
     identity: string | null;
     generated: string | null;
+    domain_default: string | null;
   }>(
     await db.execute(sql`
       select c.relname as table_name, a.attname as column_name,
-        format_type(a.atttypid, a.atttypmod) as type, a.attnotnull as not_null,
+        format_type(a.atttypid, a.atttypmod)
+          || case when a.attcollation <> 0 and a.attcollation <> t.typcollation
+               then ' collate ' || coll.collname else '' end as type,
+        a.attnotnull as not_null,
         pg_get_expr(d.adbin, d.adrelid) as default_expr,
-        a.attidentity::text as identity, a.attgenerated::text as generated
+        a.attidentity::text as identity, a.attgenerated::text as generated,
+        case when t.typtype = 'd' then pg_get_expr(t.typdefaultbin, 0) end as domain_default
       from pg_catalog.pg_attribute a
       join pg_catalog.pg_class c on c.oid = a.attrelid
       join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+      join pg_catalog.pg_type t on t.oid = a.atttypid
+      left join pg_catalog.pg_collation coll on coll.oid = a.attcollation
       left join pg_catalog.pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
       where n.nspname = 'public' and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
     `),
@@ -152,6 +169,8 @@ async function readCatalog(db: SqlExecutor): Promise<Catalog> {
     const extras = [
       row.identity ? `identity ${row.identity}` : "",
       row.generated ? `generated ${row.generated}` : "",
+      // A column of a domain with a DEFAULT gets that value when an insert omits it.
+      row.default_expr || !row.domain_default ? "" : `domain default ${row.domain_default}`,
     ].filter(Boolean);
     table.set(row.column_name, {
       type: row.type,
@@ -210,7 +229,8 @@ function referenceCatalog(folder: string): Promise<Catalog> {
 /**
  * Everything the baseline creates that the database lacks or has differently: tables,
  * columns, column types (incl. vector dimensions), NOT NULL rules, defaults, indexes and
- * constraints. Extra objects the baseline does not create are not reported.
+ * constraints. Extra objects the baseline does not create are not reported, except columns that
+ * are NOT NULL without a default (they would make every insert into the table fail).
  */
 export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDER): Promise<SchemaDrift> {
   const [want, have] = await Promise.all([referenceCatalog(folder), readCatalog(db)]);
@@ -219,6 +239,7 @@ export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDE
     missingColumns: [],
     typeMismatches: [],
     nullabilityMismatches: [],
+    blockingExtraColumns: [],
     defaultMismatches: [],
     missingIndexes: [],
     missingConstraints: [],
@@ -228,6 +249,11 @@ export async function findSchemaDrift(db: SqlExecutor, folder = MIGRATIONS_FOLDE
     if (!actual) {
       drift.missingTables.push(table);
       continue;
+    }
+    for (const [name, found] of actual) {
+      if (!columns.has(name) && found.notNull && found.default === "none") {
+        drift.blockingExtraColumns.push(`${table}.${name} (not null, no default)`);
+      }
     }
     for (const [name, column] of columns) {
       const found = actual.get(name);
@@ -261,6 +287,7 @@ export function hasDrift(drift: SchemaDrift): boolean {
       drift.missingColumns.length +
       drift.typeMismatches.length +
       drift.nullabilityMismatches.length +
+      drift.blockingExtraColumns.length +
       drift.defaultMismatches.length +
       drift.missingIndexes.length +
       drift.missingConstraints.length >
@@ -273,13 +300,26 @@ export function hasDrift(drift: SchemaDrift): boolean {
  * - "empty": none of the baseline's tables exist, so `db:migrate` builds everything;
  * - "needs-baseline": tables exist (made by `db:push`) but no migration is recorded, so
  *   `db:migrate` would replay CREATE TABLE and fail; run `db:baseline` first;
- * - "migrated": migrations are recorded and `db:migrate` only runs newer ones.
+ * - "migrated": migrations are recorded and `db:migrate` only runs newer ones;
+ * - "foreign-ledger": the recorded rows are not this repo's journal in order (another
+ *   project's ledger, a different baseline, or an applied migration whose SQL file changed),
+ *   so nothing should run.
  */
 export async function migrationState(
   db: SqlExecutor,
   folder = MIGRATIONS_FOLDER,
-): Promise<"empty" | "needs-baseline" | "migrated"> {
-  if ((await appliedMigrations(db)).length > 0) return "migrated";
+): Promise<"empty" | "needs-baseline" | "migrated" | "foreign-ledger"> {
+  const applied = await appliedMigrations(db);
+  if (applied.length > 0) {
+    // Drizzle skips every migration older than the newest recorded row, so a ledger written by
+    // another project would make `db:migrate` silently do nothing. Every recorded row must be
+    // the journal entry at the same position, so a foreign row after our baseline is caught too.
+    const journal = readJournal(folder);
+    const isJournalPrefix =
+      applied.length <= journal.length &&
+      applied.every((row, i) => row.createdAt === journal[i].when && row.hash === migrationHash(folder, journal[i].tag));
+    return isJournalPrefix ? "migrated" : "foreign-ledger";
+  }
   const { columns } = await readCatalog(db);
   const hasAnyBaselineTable = baselineTables(folder).some((table) => columns.has(table));
   return hasAnyBaselineTable ? "needs-baseline" : "empty";
@@ -319,8 +359,25 @@ export async function markBaselineApplied(db: SqlExecutor, folder = MIGRATIONS_F
       created_at bigint
     )
   `);
-  await db.execute(
-    sql`insert into ${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(MIGRATIONS_TABLE)} ("hash", "created_at") values (${baseline.hash}, ${baseline.when})`,
+  const ledger = sql`${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(MIGRATIONS_TABLE)}`;
+  // Every migration has its own journal timestamp, so created_at is unique in a healthy ledger.
+  // The index makes a second, concurrent baseline run conflict and insert nothing.
+  try {
+    await db.execute(
+      sql`create unique index if not exists ${sql.identifier(`${MIGRATIONS_TABLE}_created_at_uidx`)} on ${ledger} (created_at)`,
+    );
+  } catch (error) {
+    // A concurrent run can create the same index first (unique violation on the catalog).
+    if ((error as { code?: string }).code !== "23505") throw error;
+  }
+  const inserted = rowsOf<{ id: number }>(
+    await db.execute(sql`
+      insert into ${ledger} ("hash", "created_at")
+      select ${baseline.hash}, ${baseline.when}
+      where not exists (select 1 from ${ledger})
+      on conflict (created_at) do nothing
+      returning id
+    `),
   );
-  return true;
+  return inserted.length > 0;
 }

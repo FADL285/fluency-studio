@@ -10,11 +10,13 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   appliedMigrations,
+  countMigrations,
   findSchemaDrift,
   hasDrift,
   markBaselineApplied,
   migrationState,
   MIGRATIONS_FOLDER,
+  readCatalog,
 } from "@/lib/db/migrations";
 import * as schema from "@/lib/db/schema";
 
@@ -67,7 +69,18 @@ describe("migrations", () => {
 
     expect(await migrationState(db)).toBe("migrated");
     expect(hasDrift(await findSchemaDrift(db))).toBe(false);
-    expect(await appliedMigrations(db)).toHaveLength(1);
+    expect(await appliedMigrations(db)).toHaveLength(countMigrations());
+  }, 60_000);
+
+  it("build the same schema as schema.ts when every migration runs", async () => {
+    // Catches a migration SQL file edited by hand so it no longer matches schema.ts.
+    const migrated = await freshDb();
+    await migrate(migrated, { migrationsFolder: MIGRATIONS_FOLDER });
+    const pushed = await pushedDb();
+
+    const [fromMigrations, fromSchema] = await Promise.all([readCatalog(migrated), readCatalog(pushed)]);
+
+    expect(fromMigrations).toEqual(fromSchema);
   }, 60_000);
 
   it("baseline a pushed database so migrate has nothing to redo", async () => {
@@ -81,8 +94,13 @@ describe("migrations", () => {
     expect(await migrationState(db)).toBe("migrated");
     await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
 
-    expect(await appliedMigrations(db)).toHaveLength(1);
+    expect(await appliedMigrations(db)).toHaveLength(countMigrations());
     expect(await markBaselineApplied(db)).toBe(false);
+    // A racing run that got past the empty-ledger check still cannot add a second baseline row.
+    await expect(
+      db.execute(sql`insert into drizzle.__drizzle_migrations (hash, created_at)
+        select hash, created_at from drizzle.__drizzle_migrations order by id limit 1`),
+    ).rejects.toThrow();
     const users = await db.execute(sql`select count(*)::int as n from users`);
     expect(users.rows[0]).toEqual({ n: 1 });
   }, 60_000);
@@ -220,6 +238,41 @@ describe("migrations", () => {
     expect(hasDrift(drift)).toBe(true);
   }, 60_000);
 
+  it("report an extra NOT NULL column without a default, and a different collation", async () => {
+    const db = await pushedDb();
+    await db.execute(sql`alter table review_settings add column legacy_flag text not null default 'x'`);
+    await db.execute(sql`alter table review_settings alter column legacy_flag drop default`);
+    await db.execute(sql`alter table review_settings add column harmless_note text`);
+    // A domain DEFAULT fills the column when an insert omits it, so it does not block.
+    await db.execute(sql`create domain defaulted_text as text default 'x'`);
+    await db.execute(sql`alter table review_settings add column domain_flag defaulted_text not null`);
+    await db.execute(sql`alter table users alter column email type text collate "C"`);
+
+    const drift = await findSchemaDrift(db);
+
+    expect(drift.blockingExtraColumns).toEqual(["review_settings.legacy_flag (not null, no default)"]);
+    expect(drift.typeMismatches).toEqual(["users.email (expected text, found text collate C)"]);
+  }, 60_000);
+
+  it("treat a ledger that does not start with this repo's baseline as foreign", async () => {
+    const db = await freshDb();
+    await db.execute(sql`create schema drizzle`);
+    await db.execute(sql`create table drizzle.__drizzle_migrations (id serial primary key, hash text not null, created_at bigint)`);
+    await db.execute(sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('other-project', 9999999999999)`);
+
+    expect(await migrationState(db)).toBe("foreign-ledger");
+    expect(await markBaselineApplied(db)).toBe(false);
+  }, 60_000);
+
+  it("treat a ledger with a foreign row after this repo's baseline as foreign", async () => {
+    const db = await freshDb();
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    expect(await migrationState(db)).toBe("migrated");
+    await db.execute(sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('other-project', 9999999999999)`);
+
+    expect(await migrationState(db)).toBe("foreign-ledger");
+  }, 60_000);
+
   // `pnpm db:migrate` runs Drizzle's transactional migrator over Neon's WebSocket driver. It
   // shares `PgDialect.migrate` (one transaction for pending migrations and journal rows) with
   // the PGlite migrator used here, so this pins the rollback behaviour the script relies on.
@@ -229,9 +282,12 @@ describe("migrations", () => {
       cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
       const journalPath = path.join(folder, "meta/_journal.json");
       const journal = JSON.parse(readFileSync(journalPath, "utf8"));
-      journal.entries.push({ idx: 1, version: "7", when: journal.entries[0].when + 1, tag: "0001_probe", breakpoints: true });
+      const last = journal.entries.at(-1);
+      const idx = journal.entries.length;
+      const tag = `${String(idx).padStart(4, "0")}_probe`;
+      journal.entries.push({ idx, version: last.version, when: last.when + 1, tag, breakpoints: true });
       writeFileSync(journalPath, JSON.stringify(journal));
-      const probe = path.join(folder, "0001_probe.sql");
+      const probe = path.join(folder, `${tag}.sql`);
       writeFileSync(
         probe,
         "CREATE TABLE migration_probe (id integer);--> statement-breakpoint\nSELECT * FROM table_that_does_not_exist;",
@@ -243,12 +299,12 @@ describe("migrations", () => {
 
       const probeTable = await db.execute(sql`select to_regclass('public.migration_probe') as t`);
       expect(probeTable.rows[0]).toEqual({ t: null });
-      expect(await appliedMigrations(db)).toHaveLength(1);
+      expect(await appliedMigrations(db)).toHaveLength(idx);
 
       writeFileSync(probe, "CREATE TABLE migration_probe (id integer);");
       await migrate(db, { migrationsFolder: folder });
 
-      expect(await appliedMigrations(db)).toHaveLength(2);
+      expect(await appliedMigrations(db)).toHaveLength(idx + 1);
       const retried = await db.execute(sql`select to_regclass('public.migration_probe')::text as t`);
       expect(retried.rows[0]).toEqual({ t: "migration_probe" });
     } finally {
