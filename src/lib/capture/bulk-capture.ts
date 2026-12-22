@@ -273,7 +273,8 @@ const ENRICH_CONCURRENCY = 4;
  * Adds IPA, nuance, other meanings, examples, CEFR level and an embedding to
  * words pasted with only a meaning. Runs after the response, so it stops starting new
  * words once `deadline` (epoch ms) passes and skips a word whose AI call fails: that word
- * keeps its meaning and card. The learner's own meaning is never replaced.
+ * keeps its meaning and card. Only empty details are filled: these words were saved without
+ * any, so text found there was written by the learner since.
  */
 export async function enrichSavedWords(
   userId: string,
@@ -303,13 +304,15 @@ export async function enrichSavedWords(
         .update(schema.vocabItems)
         .set({
           ipa: data.ipa || null,
-          nuanceAr: data.contextExplanationAr || null,
-          allMeanings,
-          examples: allMeanings.slice(0, 2).map((meaning) => ({
-            sentenceEn: meaning.exampleEn,
-            meaningAr: meaning.exampleAr ?? meaning.meaningAr,
-            contextTag: "everyday" as const,
-          })),
+          nuanceAr: row.nuanceAr || data.contextExplanationAr || null,
+          allMeanings: row.allMeanings?.length ? row.allMeanings : allMeanings,
+          examples: row.examples?.length
+            ? row.examples
+            : allMeanings.slice(0, 2).map((meaning) => ({
+                sentenceEn: meaning.exampleEn,
+                meaningAr: meaning.exampleAr ?? meaning.meaningAr,
+                contextTag: "everyday" as const,
+              })),
           cefrLevel: data.cefrLevel ?? row.cefrLevel,
           embedding,
         })
