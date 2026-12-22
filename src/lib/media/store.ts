@@ -266,8 +266,21 @@ export async function listMediaLibrary(params: {
     items: filterMediaItems(merged, params),
     podcastFeeds: CURATED_PODCAST_FEEDS,
     youtubeChannels: CURATED_YOUTUBE_CHANNELS,
-    subscribedFeedIds: [],
+    subscribedFeedIds: followedFeedIds(
+      dbItems.filter((_, index) => rows[index].userId === params.userId),
+    ),
   };
+}
+
+/**
+ * Curated feeds the learner has pulled an episode from. Ingesting a feed episode stores the
+ * feed title as the item's creator, so that is the record of which feeds they follow.
+ */
+function followedFeedIds(ownItems: MediaItemDto[]): string[] {
+  const creators = new Set(
+    ownItems.filter((item) => item.sourceType === "podcast").map((item) => item.creatorName),
+  );
+  return CURATED_PODCAST_FEEDS.filter((feed) => creators.has(feed.title)).map((feed) => feed.id);
 }
 
 /**
