@@ -110,7 +110,9 @@ export function usePracticeDrills(shared: IeltsShared) {
       const results = event.results;
       if (!results) return;
       const chunks: string[] = [];
-      for (let i = 0; i < results.length; i += 1) {
+      // In continuous mode `results` holds the whole session, so only read the
+      // entries this event added; earlier ones were appended already.
+      for (let i = event.resultIndex ?? 0; i < results.length; i += 1) {
         const transcript = results[i]?.[0]?.transcript;
         if (transcript) chunks.push(transcript);
       }

@@ -28,6 +28,8 @@ interface SpeechRecognitionResultLike {
 }
 
 interface SpeechRecognitionEventLike {
+  /** Index of the first result that changed in this event. */
+  resultIndex?: number;
   results?: ArrayLike<SpeechRecognitionResultLike>;
 }
 
