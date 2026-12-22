@@ -7,8 +7,8 @@ import {
   loadUserVaultSnapshot,
   logGrammarMistakeWithFsrs,
   searchStudyNotesForUser,
-} from "@/features/capture/capture-service";
-import { mcpToolSchemas } from "@/features/capture/schemas";
+} from "@/lib/capture/capture-service";
+import { mcpToolSchemas } from "@/lib/capture/schemas";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
 import { activeUser, DEMO_USER, extractApiKeyToken, verifyApiKeyHeader } from "@/lib/auth/session";

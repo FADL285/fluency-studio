@@ -1,3 +1,4 @@
+import "server-only";
 import { and, eq, gte, lt, lte, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/lib/db";
 import { schema } from "@/lib/db";

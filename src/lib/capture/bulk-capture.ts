@@ -1,3 +1,4 @@
+import "server-only";
 import { type SQL, and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
 import { generateEmbedding768, generateEmbeddings768 } from "@/lib/ai/embeddings";

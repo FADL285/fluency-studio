@@ -1,3 +1,4 @@
+import "server-only";
 import { and, count, eq, gte, inArray, lte, notInArray, sql } from "drizzle-orm";
 import { STUDY_TIME_ZONE, getStudyActivity, studyDayKey } from "@/lib/daily-plan/activity";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";

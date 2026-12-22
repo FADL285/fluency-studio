@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { isDatabaseConfigured } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth/session";
 import * as React from "react";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/app/(app)/_components/app-shell";
 
 export const dynamic = "force-dynamic";
 

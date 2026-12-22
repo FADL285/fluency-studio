@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { wordLookupRequestSchema } from "@/features/capture/schemas";
-import { lookupFromVault } from "@/features/capture/vault-lookup";
+import { wordLookupRequestSchema } from "@/lib/capture/schemas";
+import { lookupFromVault } from "@/lib/capture/vault-lookup";
 import { lookupWordInContext } from "@/lib/ai/client";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {

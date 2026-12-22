@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash } from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
 import {

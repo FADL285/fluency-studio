@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isLiveIdle, LIVE_IDLE_LIMIT_MS } from "@/features/speaking/live-idle";
-import { lookupFromVault } from "@/features/capture/vault-lookup";
+import { lookupFromVault } from "@/lib/capture/vault-lookup";
 import { getDemoStore } from "@/lib/demo/store";
 
 const { generateForTask } = vi.hoisted(() => ({ generateForTask: vi.fn() }));

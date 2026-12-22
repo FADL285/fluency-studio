@@ -388,8 +388,8 @@ _run_pnpm db:baseline
 step "Applying database migrations (pnpm db:migrate)..."
 _run_pnpm db:migrate
 
-step "Seeding public curriculum & starter vault (pnpm tsx src/lib/db/seed.ts)..."
-_run_pnpm tsx src/lib/db/seed.ts
+step "Seeding public curriculum & starter vault (pnpm db:seed)..."
+_run_pnpm db:seed
 
 step "Verifying live Neon Postgres + pgvector connection..."
 if _run_pnpm tsx -e '

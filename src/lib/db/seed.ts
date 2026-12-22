@@ -1,3 +1,4 @@
+import "server-only";
 import { config } from "dotenv";
 import { getDb, isDatabaseConfigured } from "@/lib/db";
 import { curriculumUnits } from "@/lib/db/schema";

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { ArText, EnText } from "@/components/layout/bidi-text";
-import { useStudioSession } from "@/components/layout/app-shell";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

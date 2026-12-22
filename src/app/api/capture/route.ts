@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { captureAndSchedule } from "@/features/capture/capture-service";
-import { captureRequestSchema } from "@/features/capture/schemas";
+import { captureAndSchedule } from "@/lib/capture/capture-service";
+import { captureRequestSchema } from "@/lib/capture/schemas";
 import {
   DEMO_USER,
   extractApiKeyToken,

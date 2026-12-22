@@ -1,3 +1,4 @@
+import "server-only";
 import { buildSiblingCards } from "@/lib/fsrs/siblings";
 import type {
   FsrsCardDto,

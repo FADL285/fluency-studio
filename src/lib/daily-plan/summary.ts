@@ -1,3 +1,4 @@
+import "server-only";
 import { and, count, eq, lte } from "drizzle-orm";
 import { countDueWithLimit, NEW_CARD_STATE } from "@/lib/fsrs/daily-limit";
 import { getDailyPacing } from "@/lib/fsrs/review-settings";
@@ -8,7 +9,7 @@ import {
   isDatabaseConfigured,
   schema,
 } from "@/lib/db";
-import { getCourseHomeForUser } from "@/features/courses/store";
+import { getCourseHomeForUser } from "@/lib/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
 import { getStudyActivity } from "@/lib/daily-plan/activity";
 import {

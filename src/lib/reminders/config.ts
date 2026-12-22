@@ -1,3 +1,4 @@
+import "server-only";
 /** Server-side Web Push settings. Both VAPID keys are needed; the public one is also sent to the browser. */
 export interface PushConfig {
   publicKey: string;

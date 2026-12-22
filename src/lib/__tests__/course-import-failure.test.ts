@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Simulate the word step failing as a whole (graph lookup or the final activity update).
-vi.mock("@/features/courses/store", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/features/courses/store")>();
+vi.mock("@/lib/courses/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/courses/store")>();
   return {
     ...actual,
     addWordsForUser: vi.fn().mockRejectedValue(new Error("activity update failed")),
   };
 });
 
-const { importSessionForUser } = await import("@/features/courses/import");
-const { createCourseForUser, getLessonDetailForUser } = await import("@/features/courses/store");
+const { importSessionForUser } = await import("@/lib/courses/import");
+const { createCourseForUser, getLessonDetailForUser } = await import("@/lib/courses/store");
 
 describe("importSessionForUser when the word step throws", () => {
   beforeEach(() => {

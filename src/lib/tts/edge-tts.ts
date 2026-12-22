@@ -1,3 +1,4 @@
+import "server-only";
 import { Communicate } from "@travisvn/edge-tts";
 import type { AccentPreference } from "@/lib/types/domain";
 
