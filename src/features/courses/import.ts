@@ -26,6 +26,7 @@ import {
   findLesson,
   linkExistingItemsToLesson,
 } from "@/features/courses/store";
+import { mapWithConcurrency } from "@/lib/concurrency";
 import { isSameGrammarTopic, isSameTerm } from "@/lib/courses/dedup";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 
@@ -337,6 +338,10 @@ export async function importForUser(
     words: ImportedWord[];
     grammar: ImportedGrammar[];
   },
+  options: {
+    /** Gets the ids of what was saved, for the route to pass to `indexImportedItems`. */
+    onSaved?: (ids: { vocabIds: string[]; grammarIds: string[] }) => void;
+  } = {},
 ): Promise<SessionImportResult> {
   const { destination } = input;
   let lessonId: string | null = null;
@@ -398,6 +403,8 @@ export async function importForUser(
     }
   }
 
+  const vocabIds: string[] = [];
+  const grammarIds: string[] = [];
   let words: AddWordsResult = { added: 0, alreadySaved: 0, failed: [] };
   if (newWords.length) {
     try {
@@ -408,8 +415,14 @@ export async function importForUser(
           term: word.term,
           ...(word.meaningAr ? { meaning: word.meaningAr } : {}),
           ...(word.exampleEn ? { example: word.exampleEn } : {}),
+          ipa: word.ipa,
+          cefrLevel: word.cefrLevel,
         })),
-        { sourceUrl: input.sourceUrl, tags: lessonId ? [] : [input.title].filter(Boolean) },
+        {
+          sourceUrl: input.sourceUrl,
+          tags: lessonId ? [] : [input.title].filter(Boolean),
+          onSavedWithoutDetails: (ids) => vocabIds.push(...ids),
+        },
       );
     } catch {
       const terms = newWords.map((word) => word.term);
@@ -421,18 +434,21 @@ export async function importForUser(
   failedWords.push(...newWords.filter((word) => failedTermSet.has(word.term)));
 
   let grammarAdded = 0;
-  for (const rule of newGrammar) {
+  await mapWithConcurrency(newGrammar, 4, async (rule) => {
     try {
-      await addGrammarForUser(userId, lessonId, {
-        title: rule.title,
-        explanation: rule.explanationAr,
-        examples: rule.examples,
-      });
+      const note = await addGrammarForUser(
+        userId,
+        lessonId,
+        { title: rule.title, explanation: rule.explanationAr, examples: rule.examples },
+        { skipEmbedding: true },
+      );
+      grammarIds.push(note.id);
       grammarAdded += 1;
     } catch {
       failedGrammar.push(rule);
     }
-  }
+  });
+  if (vocabIds.length + grammarIds.length > 0) options.onSaved?.({ vocabIds, grammarIds });
 
   return {
     lessonId,

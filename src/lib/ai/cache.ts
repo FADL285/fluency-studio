@@ -92,9 +92,18 @@ export function isRateLimitError(error: unknown): boolean {
   );
 }
 
+/** Detects a model that is overloaded (500/503/504) or that ran out of its time limit. */
+function isModelUnavailableError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { status, name, message } = error as { status?: unknown; name?: unknown; message?: unknown };
+  if (status === 500 || status === 503 || status === 504) return true;
+  if (name === "TimeoutError" || name === "AbortError") return true;
+  return typeof message === "string" && /UNAVAILABLE|overloaded|DEADLINE_EXCEEDED|aborted|timed? ?out/i.test(message);
+}
+
 /**
  * Checks AI cache before invoking `primaryModel`, transparently falling back to `fallbackModel`
- * on 429 quota errors and persisting fresh results into `cacheStore`.
+ * when the primary is out of quota, overloaded or too slow, and persisting fresh results into `cacheStore`.
  */
 export async function executeWithCacheAndFallback<T>({
   cacheKey,
@@ -121,7 +130,8 @@ export async function executeWithCacheAndFallback<T>({
   try {
     data = await runModel(primaryModel);
   } catch (error) {
-    if (!isRateLimitError(error) || fallbackModel === primaryModel) {
+    const canFallBack = isRateLimitError(error) || isModelUnavailableError(error);
+    if (!canFallBack || fallbackModel === primaryModel) {
       throw error;
     }
     selectedModel = fallbackModel;
