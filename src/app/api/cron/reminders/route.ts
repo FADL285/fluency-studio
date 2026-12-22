@@ -25,6 +25,8 @@ export async function GET(request: Request) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Vercel Schedules and the GitHub backup both call this; the user agent (self-reported) hints which.
+  console.info("[reminders] started by", request.headers.get("user-agent") ?? "unknown");
   const result = await runReminderSweep();
   if (!result) {
     return NextResponse.json(
@@ -32,8 +34,7 @@ export async function GET(request: Request) {
       { status: 503 },
     );
   }
-  // Names the caller, because Vercel Schedules and the GitHub backup both call this.
-  console.info("[reminders]", request.headers.get("user-agent") ?? "unknown", JSON.stringify(result));
+  console.info("[reminders] finished", JSON.stringify(result));
   // Sends were attempted and none got through: fail the run so the scheduler shows it.
   const status = result.failed > 0 && result.sent === 0 ? 502 : 200;
   return NextResponse.json(result, { status });

@@ -204,6 +204,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
           throw new Error(`HTTP ${res.status}`);
         }
         const data = (await res.json()) as {
+          userId?: string;
           dueCards?: FsrsDueCardView[];
           totalCards?: number;
           scopeLabel?: string;
@@ -216,7 +217,8 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
         const totalCards =
           typeof data.totalCards === "number" ? data.totalCards : null;
         // The offline cache holds the full due queue, so scoped sessions skip it.
-        if (!includeAll && !isScoped) {
+        // If another account signed in from a second tab, these cards aren't this user's.
+        if (!includeAll && !isScoped && data.userId === userScopeId) {
           await cacheDueCards(cards, userScopeId);
         }
         const pacing: CardsPacing = {
