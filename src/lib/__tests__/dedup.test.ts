@@ -52,6 +52,7 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
         primaryMeaningAr: 'تعبير إنجليزي مهم في السياق ده ("figure out")',
         nuanceAr: "خلصت طلبات الـ AI بتاعة النهارده، فده شرح مبدئي.",
         allMeanings: [{ partOfSpeech: "phrasal verb", meaningAr: "حشو", nuanceAr: "", exampleEn: "x" }],
+        examples: [{ sentenceEn: "I can't figure out this bug.", meaningAr: "مش عارف أحل البج ده.", contextTag: "tech" }],
       });
       const realMeanings = [{ partOfSpeech: "phrasal verb", meaningAr: "يفهم", nuanceAr: "", exampleEn: "I figured it out." }];
       const result = await mergeOrCreateVocabItem({
@@ -63,6 +64,10 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
           primaryMeaningAr: "يفهم أو يحل مشكلة",
           nuanceAr: "بتتقال كتير في الشغل لما توصل لسبب مشكلة.",
           allMeanings: realMeanings,
+          examples: [
+            { sentenceEn: "I can't figure out this bug.", meaningAr: "تكرار", contextTag: "tech" },
+            { sentenceEn: "We figured it out together.", meaningAr: "فهمناها سوا.", contextTag: "everyday" },
+          ],
           sourceType: "manual",
         },
       });
@@ -72,6 +77,8 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
         nuanceAr: "بتتقال كتير في الشغل لما توصل لسبب مشكلة.",
         allMeanings: realMeanings,
       });
+      // The learner's saved example stays; only a new sentence is added.
+      expect(result.item.examples.map((e) => e.meaningAr)).toEqual(["مش عارف أحل البج ده.", "فهمناها سوا."]);
     });
 
     it("never replaces a real saved meaning, by a placeholder or by another meaning", async () => {
