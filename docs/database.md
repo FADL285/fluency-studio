@@ -61,6 +61,8 @@ migrations without an error.
 
 The baseline step only writes one row to `drizzle.__drizzle_migrations`; it never changes app
 tables.
+Run it from one terminal, with nothing else writing migrations to the same database, since it
+checks the ledger and inserts the row in separate statements.
 
 ### Bringing an older database up to date
 
