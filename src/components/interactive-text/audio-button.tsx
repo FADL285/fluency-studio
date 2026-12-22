@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Loader2, Volume2 } from "lucide-react";
+import { Volume2 } from "lucide-react";
 import { speak, stopSpeaking } from "@/lib/speech/device-voice";
 import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
@@ -95,9 +95,7 @@ export function AudioButton({
         className,
       )}
     >
-      {status === "loading" ? (
-        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-      ) : playing ? (
+      {playing ? (
         <span className="inline-flex h-3.5 items-end gap-0.5" aria-hidden="true">
           <span
             data-playing="true"
