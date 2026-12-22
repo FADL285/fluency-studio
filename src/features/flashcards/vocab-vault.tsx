@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Flame, RefreshCw, Search, Tag } from "lucide-react";
+import { Flame, Pencil, RefreshCw, Search, Tag } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
@@ -14,6 +14,7 @@ import { fetchJson } from "@/lib/query/fetch-json";
 import { queryKeys } from "@/lib/query/keys";
 import type { VocabExample, VocabItemDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
+import { EditWordSheet } from "./edit-word-sheet";
 
 const CEFR_FILTERS = ["All", "A1", "A2", "B1", "B2", "C1", "C2"] as const;
 const SOURCE_FILTERS = [
@@ -28,6 +29,7 @@ export function VocabVault() {
   const [query, setQuery] = React.useState("");
   const [cefr, setCefr] = React.useState<string>("All");
   const [source, setSource] = React.useState<string>("All");
+  const [editing, setEditing] = React.useState<VocabItemDto | null>(null);
   const [debouncedQuery, setDebouncedQuery] = React.useState("");
 
   React.useEffect(() => {
@@ -216,9 +218,20 @@ export function VocabVault() {
 
               <CardContent className="space-y-4">
                 <div className="rounded-xl border border-primary/20 bg-primary-soft/45 p-3.5">
-                  <ArText as="p" className="text-base font-bold text-ink">
-                    {item.primaryMeaningAr}
-                  </ArText>
+                  <div className="flex flex-row-reverse items-start justify-between gap-2">
+                    <ArText as="p" className="min-w-0 text-base font-bold text-ink">
+                      {item.primaryMeaningAr}
+                    </ArText>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="-mt-2 -ml-2 shrink-0 text-ink-muted"
+                      aria-label={`Edit ${item.term}`}
+                      onClick={() => setEditing(item)}
+                    >
+                      <Pencil className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
                   {item.nuanceAr ? (
                     <ArText as="p" className="mt-1 text-xs text-ink-muted">
                       {item.nuanceAr}
@@ -279,6 +292,12 @@ export function VocabVault() {
           ))}
         </div>
       )}
+
+      <EditWordSheet
+        item={editing}
+        onClose={() => setEditing(null)}
+        onSaved={() => window.dispatchEvent(new CustomEvent("fluency:vocab-updated"))}
+      />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { FsrsDueCardView, FsrsRatingKey } from "@/lib/types/domain";
+import type { FsrsDueCardView, FsrsRatingKey, VocabItemDto } from "@/lib/types/domain";
 
 interface CachedDueCardRecord {
   id: string;
@@ -65,6 +65,21 @@ function normalizeUserScope(userId?: string): string {
 /**
  * Caches the latest due FSRS deck in IndexedDB scoped by user so offline reviews never leak across accounts.
  */
+/** Puts a corrected word into the saved due cards, so an offline review shows the new text. */
+export async function updateCachedVocab(item: VocabItemDto, userId?: string): Promise<void> {
+  const db = await getOfflineDb();
+  if (!db) return;
+
+  const scope = normalizeUserScope(userId);
+  const tx = db.transaction("dueCards", "readwrite");
+  for (const record of await tx.store.getAll()) {
+    if ((record.userId ?? DEFAULT_USER_SCOPE) === scope && record.view.vocab?.id === item.id) {
+      await tx.store.put({ ...record, view: { ...record.view, vocab: item } });
+    }
+  }
+  await tx.done;
+}
+
 export async function cacheDueCards(
   cards: FsrsDueCardView[],
   userId?: string,

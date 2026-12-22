@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { and, arrayContains, desc, eq, lte } from "drizzle-orm";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { indexImportedItems } from "@/lib/capture/bulk-capture";
 import {
   captureAndSchedule,
   loadUserVaultSnapshot,
@@ -9,6 +10,7 @@ import {
   searchStudyNotesForUser,
 } from "@/lib/capture/capture-service";
 import { mcpToolSchemas } from "@/lib/capture/schemas";
+import { updateVocabForUser } from "@/lib/capture/update-vocab";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
 import { activeUser, DEMO_USER, extractApiKeyToken, verifyApiKeyHeader } from "@/lib/auth/session";
@@ -27,7 +29,7 @@ function createFluencyMcpServer(userId: string): McpServer {
     {
       title: "Save Vocabulary Item",
       description:
-        "Save an English word, idiom, or phrasal verb with optional context sentence and Egyptian Arabic meaning into Fluency Studio's FSRS vault (automatically deduplicating and boosting struggle priority).",
+        "Save an English word, idiom, or phrasal verb with optional context sentence and Egyptian Arabic meaning into Fluency Studio's FSRS vault (automatically deduplicating and boosting struggle priority). To correct the text of a saved word, use update_vocabulary_item instead.",
       inputSchema: mcpToolSchemas.save_vocabulary_item,
     },
     async (args) => {
@@ -64,6 +66,60 @@ function createFluencyMcpServer(userId: string): McpServer {
                   lookupStruggleCount: result.item.lookupStruggleCount,
                 },
                 nextReviewDue: result.card.due,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
+    "update_vocabulary_item",
+    {
+      title: "Correct Saved Vocabulary Item",
+      description:
+        "Correct the Egyptian Arabic meaning, explanation, memory tip or example translations of a word already saved in Fluency Studio. Use search_study_notes first to read the saved text. Fields you leave out stay as they are, and the review schedule does not change.",
+      inputSchema: mcpToolSchemas.update_vocabulary_item,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ term, meaningAr, explanationAr, memoryTipAr, examples }) => {
+      const fail = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
+      if ([meaningAr, explanationAr, memoryTipAr, examples].every((field) => field === undefined)) {
+        return fail("Nothing to change. Send meaningAr, explanationAr, memoryTipAr or examples.");
+      }
+
+      const result = await updateVocabForUser(
+        userId,
+        { term },
+        { primaryMeaningAr: meaningAr, nuanceAr: explanationAr, mnemonicAr: memoryTipAr, examples },
+      );
+      if (!result) {
+        return fail(`"${term}" is not saved in the vault. Use search_study_notes to find the saved term.`);
+      }
+
+      const { item, needsIndexing } = result;
+      if (needsIndexing) {
+        after(() => indexImportedItems(userId, { vocabIds: [item.id], grammarIds: [] }));
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                status: "updated",
+                summaryAr: `تم تعديل "${item.term}" في خزنتك.`,
+                item: {
+                  id: item.id,
+                  term: item.term,
+                  primaryMeaningAr: item.primaryMeaningAr,
+                  nuanceAr: item.nuanceAr,
+                  mnemonicAr: item.mnemonicAr,
+                  examples: item.examples,
+                },
               },
               null,
               2,
@@ -145,6 +201,8 @@ function createFluencyMcpServer(userId: string): McpServer {
                   cefrLevel: item.cefrLevel,
                   primaryMeaningAr: item.primaryMeaningAr,
                   nuanceAr: item.nuanceAr,
+                  mnemonicAr: item.mnemonicAr,
+                  examples: item.examples,
                   lookupStruggleCount: item.lookupStruggleCount,
                 })),
                 grammar: grammarMatches.map((note) => ({

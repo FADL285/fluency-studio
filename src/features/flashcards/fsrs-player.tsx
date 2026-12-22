@@ -9,6 +9,7 @@ import {
   Coffee,
   Flame,
   Layers,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCw,
@@ -31,9 +32,11 @@ import {
   getPendingOfflineReviews,
   removeCachedDueCard,
   syncPendingReviews,
+  updateCachedVocab,
 } from "@/lib/fsrs/offline-db";
 import { containsArabic } from "@/lib/courses/parse";
 import { isVocabSiblingType } from "@/lib/fsrs/siblings";
+import { EditWordSheet } from "./edit-word-sheet";
 import {
   RECALL_FLIP_LABEL,
   RECALL_KIND_LABEL,
@@ -43,7 +46,7 @@ import {
   DEFAULT_REVIEW_SETTINGS,
   rememberDeviceTimeZone,
 } from "@/lib/fsrs/daily-limit";
-import type { FsrsDueCardView, FsrsRatingKey } from "@/lib/types/domain";
+import type { FsrsDueCardView, FsrsRatingKey, VocabItemDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
 const RATING_BUTTONS: Array<{
@@ -143,6 +146,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
   const [queue, setQueue] = React.useState<FsrsDueCardView[]>([]);
   const [completedCount, setCompletedCount] = React.useState(0);
   const [flipped, setFlipped] = React.useState(false);
+  const [editing, setEditing] = React.useState<VocabItemDto | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
   const [usingOfflineCache, setUsingOfflineCache] = React.useState(false);
@@ -548,6 +552,17 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [current, flipped, handleRate, submitting]);
+
+  // Correct the word in place: reloading the queue would flip the card and restart the session.
+  const handleWordEdited = (item: VocabItemDto) => {
+    setQueue((prev) =>
+      prev.map((view) => (view.vocab?.id === item.id ? { ...view, vocab: item } : view)),
+    );
+    void updateCachedVocab(item, userScopeId).catch(() => undefined);
+    window.dispatchEvent(
+      new CustomEvent("fluency:vocab-updated", { detail: { source: "fsrs-player" } }),
+    );
+  };
 
   const handleCardSurfaceClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement | null;
@@ -998,9 +1013,20 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                       <>
                         {/* Primary Egyptian Arabic Meaning */}
                         <div className="rounded-2xl border border-primary/25 bg-primary-soft/55 p-4">
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                            المعنى الأساسي بالمصري
-                          </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                              المعنى الأساسي بالمصري
+                            </span>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="-my-2 -mr-2 shrink-0 text-ink-muted"
+                              aria-label={`Edit ${current.vocab.term}`}
+                              onClick={() => setEditing(current.vocab ?? null)}
+                            >
+                              <Pencil className="size-4" aria-hidden="true" />
+                            </Button>
+                          </div>
                           <ArText
                             as="p"
                             className="mt-1 text-xl font-bold text-ink sm:text-2xl"
@@ -1250,6 +1276,8 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
           </Card>
         </div>
       )}
+
+      <EditWordSheet item={editing} onClose={() => setEditing(null)} onSaved={handleWordEdited} />
     </div>
   );
 }
