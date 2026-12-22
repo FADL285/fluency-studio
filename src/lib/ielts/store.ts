@@ -1,3 +1,4 @@
+import "server-only";
 import { and, cosineDistance, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import {
   buildAiCacheKey,

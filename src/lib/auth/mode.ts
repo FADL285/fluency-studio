@@ -1,3 +1,4 @@
+import "server-only";
 import { isDatabaseConfigured } from "@/lib/db";
 import { isInviteOnlyMode } from "./invitations";
 

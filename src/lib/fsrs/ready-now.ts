@@ -1,3 +1,4 @@
+import "server-only";
 import { and, eq, lte, sql } from "drizzle-orm";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";

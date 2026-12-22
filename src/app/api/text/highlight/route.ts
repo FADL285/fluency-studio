@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { highlightActionRequestSchema } from "@/features/capture/schemas";
+import { highlightActionRequestSchema } from "@/lib/capture/schemas";
 import { runHighlightAction } from "@/lib/ai/client";
 import { resolveRequestUser } from "@/lib/auth/session";
 

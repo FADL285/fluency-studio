@@ -12,7 +12,7 @@ import {
   getLessonDetailForUser,
   getScopedCardKeys,
   listCoursesForUser,
-} from "@/features/courses/store";
+} from "@/lib/courses/store";
 
 const USER = "course-test-user";
 

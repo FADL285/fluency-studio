@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";

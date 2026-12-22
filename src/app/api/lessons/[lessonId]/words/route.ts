@@ -1,10 +1,10 @@
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { enrichSavedWords } from "@/features/capture/bulk-capture";
-import { courseErrorResponse } from "@/features/courses/http";
+import { enrichSavedWords } from "@/lib/capture/bulk-capture";
+import { courseErrorResponse } from "@/lib/courses/http";
 import { MAX_WORDS_PER_PASTE, parseWordLines } from "@/lib/courses/parse";
-import { addWordsToLessonForUser } from "@/features/courses/store";
+import { addWordsToLessonForUser } from "@/lib/courses/store";
 
 export const runtime = "nodejs";
 /** Words pasted without a meaning wait for the AI, a few at a time. */

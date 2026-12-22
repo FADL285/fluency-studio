@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { captureRequestSchema, mcpToolSchemas } from "@/features/capture/schemas";
+import { captureRequestSchema, mcpToolSchemas } from "@/lib/capture/schemas";
 
-describe("Capture & MCP Zod schemas (@/features/capture/schemas)", () => {
+describe("Capture & MCP Zod schemas (@/lib/capture/schemas)", () => {
   describe("captureRequestSchema", () => {
     it("accepts a text capture payload with sourceType and contextSentence", () => {
       const parsed = captureRequestSchema.safeParse({

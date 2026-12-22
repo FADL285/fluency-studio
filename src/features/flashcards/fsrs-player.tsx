@@ -19,7 +19,7 @@ import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
-import { useStudioSession } from "@/components/layout/app-shell";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";

@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { cefrLevelSchema } from "@/features/capture/schemas";
+import { cefrLevelSchema } from "@/lib/capture/schemas";
 import { classifyCapturedContent } from "@/lib/ai/client";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import { resolveRequestUser } from "@/lib/auth/session";

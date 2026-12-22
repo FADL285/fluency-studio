@@ -4,13 +4,13 @@ import { AiUnavailableError, extractSessionContent } from "@/lib/ai/client";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { BodyTooLargeError, readLimitedBody, readLimitedJson } from "@/lib/http/limited-body";
 import { MAX_SLIDE_TEXT_CHARS, isImportFileType } from "@/lib/courses/extract";
-import { courseErrorResponse } from "@/features/courses/http";
+import { courseErrorResponse } from "@/lib/courses/http";
 import {
   type ImportSource,
   SlideImportError,
   annotatePreview,
   fetchImportSource,
-} from "@/features/courses/import";
+} from "@/lib/courses/import";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;

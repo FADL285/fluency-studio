@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { fsrsReviewRequestSchema } from "@/features/capture/schemas";
+import { fsrsReviewRequestSchema } from "@/lib/capture/schemas";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   getDb,

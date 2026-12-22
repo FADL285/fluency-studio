@@ -5,11 +5,11 @@ import {
   annotatePreview,
   importForUser,
   importSessionForUser,
-} from "@/features/courses/import";
+} from "@/lib/courses/import";
 import {
   createCourseForUser,
   getLessonDetailForUser,
-} from "@/features/courses/store";
+} from "@/lib/courses/store";
 
 const deck = `<html><head><title>Level 8 · Session 7</title></head><body>
   <h2>Vocabulary</h2><p>worry about</p><p>look on the bright side</p>

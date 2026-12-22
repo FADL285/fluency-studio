@@ -1,5 +1,6 @@
+import "server-only";
 import { NextResponse } from "next/server";
-import { CourseNotFoundError } from "@/features/courses/store";
+import { CourseNotFoundError } from "@/lib/courses/store";
 
 /** Maps course store errors to JSON responses shared by the course routes. */
 export function courseErrorResponse(error: unknown): NextResponse {

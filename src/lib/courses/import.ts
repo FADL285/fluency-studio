@@ -1,3 +1,4 @@
+import "server-only";
 import { lookup } from "node:dns/promises";
 import { isIP, type LookupFunction } from "node:net";
 import { Agent } from "undici";
@@ -17,7 +18,7 @@ import type {
   SessionImportPreview,
   SessionImportResult,
 } from "@/lib/courses/types";
-import { loadUserVaultSnapshot } from "@/features/capture/capture-service";
+import { loadUserVaultSnapshot } from "@/lib/capture/capture-service";
 import {
   CourseNotFoundError,
   addGrammarForUser,
@@ -25,7 +26,7 @@ import {
   createLessonForUser,
   findLesson,
   linkExistingItemsToLesson,
-} from "@/features/courses/store";
+} from "@/lib/courses/store";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { isSameGrammarTopic, isSameTerm } from "@/lib/courses/dedup";
 import { normalizeLemma } from "@/lib/fsrs/dedup";

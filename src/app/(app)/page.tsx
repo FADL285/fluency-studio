@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
-import { useStudioSession } from "@/components/layout/app-shell";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { ArText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";

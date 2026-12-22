@@ -41,7 +41,7 @@ Full product & phase specifications live in `../english-platform-specs.md`. Cons
 2. **Three Learning Pillars:** Every feature reinforces FSRS repetition, active quizzes, and pronunciation/ear training.
 3. **Zero Duplicate Cards + Struggle Signal:** Normalize incoming terms to `normalizedLemma` (`vocab_user_lemma_uidx`). Re-saving an existing term appends unique context to `sourceContextsJson`, increments `lookupStruggleCount`, pulls the FSRS due date closer via `applyStruggleBoost`, and surfaces a toast without creating a duplicate row.
 4. **Local Demo Mode:** When `DATABASE_URL` or `GEMINI_API_KEY` is unset, gracefully serve the in-memory seeded store (`src/lib/demo/store.ts`) and deterministic Egyptian Arabic AI fallbacks so local dev, builds, and Playwright E2E checks run end-to-end without live secrets.
-5. **Vertical Slice Boundaries:** Place feature logic under `src/features/<module>/`, shared contracts in `src/lib/types/domain.ts`, and core infrastructure in `src/lib/{db,auth,ai,fsrs,tts,export}/`.
+5. **Layer Boundaries:** Screens and widgets live under `src/features/<module>/`; server-side domain logic and data access (stores, import, capture) live under `src/lib/<module>/`; shared contracts in `src/lib/types/domain.ts`. The layers, bottom up, are `lib`, `components`, `features` and `app`; a layer never imports one above it. Modules that touch the database, secrets or Gemini start with `import "server-only"`. `pnpm lint` runs dependency-cruiser (`.dependency-cruiser.cjs`) to enforce this; see `docs/architecture.md`.
 
 ## Owner and invitation access
 

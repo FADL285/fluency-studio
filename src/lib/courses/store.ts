@@ -1,6 +1,7 @@
+import "server-only";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { saveWordsWithMeaning } from "@/features/capture/bulk-capture";
-import { captureAndSchedule } from "@/features/capture/capture-service";
+import { saveWordsWithMeaning } from "@/lib/capture/bulk-capture";
+import { captureAndSchedule } from "@/lib/capture/capture-service";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import {

@@ -1,3 +1,4 @@
+import "server-only";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import {
@@ -11,7 +12,7 @@ import {
 import { getDb, isDatabaseConfigured, schema, type AppDatabase } from "@/lib/db";
 import { getDemoStore } from "@/lib/demo/store";
 import { countReadyNow } from "@/lib/fsrs/ready-now";
-import { listCoursesForUser } from "@/features/courses/store";
+import { listCoursesForUser } from "@/lib/courses/store";
 import {
   CARD_STATE,
   FORECAST_DAYS,

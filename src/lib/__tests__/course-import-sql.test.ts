@@ -107,7 +107,7 @@ async function newCourse(userId: string) {
     createdAt: new Date(),
     updatedAt: new Date(),
   });
-  const { createCourseForUser } = await import("@/features/courses/store");
+  const { createCourseForUser } = await import("@/lib/courses/store");
   return createCourseForUser(userId, { title: "Business English", provider: null });
 }
 
@@ -158,7 +158,7 @@ describe("saving an imported lesson", () => {
     // Must not grow with the number of words.
     expect(holder.queries).toBeLessThan(45);
 
-    const { getLessonDetailForUser } = await import("@/features/courses/store");
+    const { getLessonDetailForUser } = await import("@/lib/courses/store");
     const lesson = await getLessonDetailForUser("import-24", result.lessonId);
     expect(lesson.words).toHaveLength(24);
     expect(lesson.grammar).toHaveLength(2);
@@ -181,8 +181,8 @@ describe("saving an imported lesson", () => {
 
   it("keeps the lesson when indexing for search fails", async () => {
     const course = await newCourse("import-no-index");
-    const { importForUser } = await import("@/features/courses/import");
-    const { indexImportedItems } = await import("@/features/capture/bulk-capture");
+    const { importForUser } = await import("@/lib/courses/import");
+    const { indexImportedItems } = await import("@/lib/capture/bulk-capture");
     ai.embedMany.mockResolvedValue(null);
     let ids = { vocabIds: [] as string[], grammarIds: [] as string[] };
     await importForUser(
@@ -202,8 +202,8 @@ describe("saving an imported lesson", () => {
 
   it("fills in pasted words, keeps one whose details fail, and stops when the time budget is over", async () => {
     const course = await newCourse("import-ai-down");
-    const { addWordsToLessonForUser, createLessonForUser } = await import("@/features/courses/store");
-    const { enrichSavedWords } = await import("@/features/capture/bulk-capture");
+    const { addWordsToLessonForUser, createLessonForUser } = await import("@/lib/courses/store");
+    const { enrichSavedWords } = await import("@/lib/capture/bulk-capture");
     const lesson = await createLessonForUser("import-ai-down", course.id, "L1");
     let ids: string[] = [];
     await addWordsToLessonForUser(
@@ -222,7 +222,7 @@ describe("saving an imported lesson", () => {
 
   it("does not duplicate a word another tab saved between the read and the write", async () => {
     const course = await newCourse("import-race");
-    const { addWordsForUser, createLessonForUser, getLessonDetailForUser } = await import("@/features/courses/store");
+    const { addWordsForUser, createLessonForUser, getLessonDetailForUser } = await import("@/lib/courses/store");
     const lesson = await createLessonForUser("import-race", course.id, "L1");
     holder.beforeBatch = async () => {
       await testDb().insert(schema.vocabItems).values({
@@ -248,11 +248,11 @@ describe("saving an imported lesson", () => {
 
   it("reports every word as failed, and writes none, when the save fails", async () => {
     const course = await newCourse("import-fail");
-    const { importForUser } = await import("@/features/courses/import");
+    const { importForUser } = await import("@/lib/courses/import");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const db = holder.db as { batch: unknown };
     const original = db.batch;
-    const { createLessonForUser } = await import("@/features/courses/store");
+    const { createLessonForUser } = await import("@/lib/courses/store");
     const lesson = await createLessonForUser("import-fail", course.id, "L1");
     const failingBatch = vi.fn().mockRejectedValue(new Error("connection lost"));
     db.batch = failingBatch;
@@ -275,7 +275,7 @@ describe("saving an imported lesson", () => {
 
   it("rolls back words and cards when a later statement in the save fails", async () => {
     await newCourse("import-rollback");
-    const { saveWordsWithMeaning } = await import("@/features/capture/bulk-capture");
+    const { saveWordsWithMeaning } = await import("@/lib/capture/bulk-capture");
     const words = lessonWords(2).map(({ term, meaningAr }) => ({ term, meaning: meaningAr }));
 
     // The lesson links are written last and point to a lesson that doesn't exist.
@@ -292,7 +292,7 @@ describe("saving an imported lesson", () => {
 
   it("keeps the new due date and count when another tab reviews and looks up the word mid-save", async () => {
     await newCourse("import-review-race");
-    const { saveWordsWithMeaning } = await import("@/features/capture/bulk-capture");
+    const { saveWordsWithMeaning } = await import("@/lib/capture/bulk-capture");
     const input = {
       userId: "import-review-race",
       words: [{ term: "bottleneck", meaning: "اختناق" }],
@@ -327,7 +327,7 @@ describe("saving an imported lesson", () => {
       primaryMeaningAr: "معنى من الـ AI",
       sourceType: "course",
     }));
-    const { addWordsToLessonForUser, createLessonForUser } = await import("@/features/courses/store");
+    const { addWordsToLessonForUser, createLessonForUser } = await import("@/lib/courses/store");
     const lesson = await createLessonForUser("paste-mixed", course.id, "L1");
 
     const result = await addWordsToLessonForUser("paste-mixed", lesson.id, [

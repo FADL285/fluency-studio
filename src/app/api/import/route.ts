@@ -4,9 +4,9 @@ import { resolveRequestUser } from "@/lib/auth/session";
 import { BodyTooLargeError, readLimitedJson } from "@/lib/http/limited-body";
 import { CEFR_LEVELS, MAX_GRAMMAR_PER_SESSION, MAX_IMPORT_SAVE_BYTES, isPublicWebUrl } from "@/lib/courses/extract";
 import { MAX_WORDS_PER_PASTE } from "@/lib/courses/parse";
-import { indexImportedItems } from "@/features/capture/bulk-capture";
-import { courseErrorResponse } from "@/features/courses/http";
-import { importForUser } from "@/features/courses/import";
+import { indexImportedItems } from "@/lib/capture/bulk-capture";
+import { courseErrorResponse } from "@/lib/courses/http";
+import { importForUser } from "@/lib/courses/import";
 
 export const runtime = "nodejs";
 /** The save is database work only, except for a word the preview gave no meaning: that one waits for the AI. */

@@ -9,7 +9,7 @@ import {
   rowToVocabDto,
   schema,
 } from "@/lib/db";
-import { courseCardKey, getScopedCardKeys } from "@/features/courses/store";
+import { courseCardKey, getScopedCardKeys } from "@/lib/courses/store";
 import { getDemoStore } from "@/lib/demo/store";
 import {
   DEFAULT_REVIEW_SETTINGS,

@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getDb, isDatabaseConfigured, schema } from "@/lib/db";
