@@ -24,3 +24,18 @@ export function hourLabel(hour: number): string {
   const h = hour % 12 === 0 ? 12 : hour % 12;
   return `${h} ${suffix}`;
 }
+
+/** "Africa/Cairo" as "Cairo time", "America/New_York" as "New York time". */
+export function timeZoneLabel(timeZone: string): string {
+  const city = timeZone.split("/").pop()?.replace(/_/g, " ");
+  return city ? `${city} time` : timeZone;
+}
+
+/** The device's IANA time zone, or undefined when the browser won't say. */
+export function deviceTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}

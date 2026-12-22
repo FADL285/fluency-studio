@@ -20,7 +20,7 @@ import {
   unsubscribeThisDevice,
   type PushSupport,
 } from "@/lib/reminders/client";
-import { hourLabel } from "./format";
+import { deviceTimeZone, hourLabel, timeZoneLabel } from "./format";
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
@@ -90,7 +90,14 @@ export function ReminderCard() {
         const subscription = await subscribeThisDevice(data!.publicKey!);
         try {
           // No hour here: enrolling a device keeps whatever hour the account already has.
-          store(await send("PUT", "/api/reminders", { enabled: true, subscription }));
+          // The hour is then read in this device's time zone.
+          store(
+            await send("PUT", "/api/reminders", {
+              enabled: true,
+              subscription,
+              timeZone: deviceTimeZone(),
+            }),
+          );
         } catch (err) {
           // The server may not have saved it: don't leave a browser subscription nobody can
           // reach. If even that fails, show what is really there instead of guessing.
@@ -133,7 +140,7 @@ export function ReminderCard() {
   const changeHour = async (hour: number) => {
     setBusy("hour");
     try {
-      store(await send("PUT", "/api/reminders", { hour }));
+      store(await send("PUT", "/api/reminders", { hour, timeZone: deviceTimeZone() }));
       toast.success(`You'll be reminded at ${hourLabel(hour)}.`);
     } catch (err) {
       toast.error(errorMessage(err, "Could not change the time."));
@@ -227,7 +234,7 @@ export function ReminderCard() {
                 </option>
               ))}
             </select>
-            <span className="text-xs text-ink-muted">Cairo time</span>
+            <span className="text-xs text-ink-muted">{timeZoneLabel(data.timeZone)}</span>
             {enabledHere ? (
               <Button
                 variant="outline"

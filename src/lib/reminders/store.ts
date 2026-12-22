@@ -4,13 +4,16 @@ import { STUDY_TIME_ZONE, getStudyActivity, studyDayKey } from "@/lib/daily-plan
 import { getDb, schema } from "@/lib/db";
 import { countReadyNow } from "@/lib/fsrs/ready-now";
 import type { ReminderFacts } from "./message";
+import { reminderTimeZone } from "./time-zone";
 
 const DEFAULT_REMINDER_HOUR = 20;
 
 export interface ReminderSettings {
   enabled: boolean;
-  /** Local hour (0-23) in the study time zone. */
+  /** Local hour (0-23) in `timeZone`. */
   hour: number;
+  /** The time zone the reminder follows: the learner's device, or Cairo until one is saved. */
+  timeZone: string;
   /** Browsers/devices that will receive the reminder. */
   devices: number;
   /** Push endpoints saved for this user, so a browser can tell whether it is enrolled. */
@@ -27,7 +30,11 @@ export async function getReminderSettings(userId: string): Promise<ReminderSetti
   const db = getDb();
   const [[row], devices] = await Promise.all([
     db
-      .select({ enabled: schema.studyReminders.enabled, hour: schema.studyReminders.reminderHour })
+      .select({
+        enabled: schema.studyReminders.enabled,
+        hour: schema.studyReminders.reminderHour,
+        timeZone: schema.studyReminders.timeZone,
+      })
       .from(schema.studyReminders)
       .where(eq(schema.studyReminders.userId, userId))
       .limit(1),
@@ -39,6 +46,7 @@ export async function getReminderSettings(userId: string): Promise<ReminderSetti
   return {
     enabled: row?.enabled ?? false,
     hour: row?.hour ?? DEFAULT_REMINDER_HOUR,
+    timeZone: reminderTimeZone(row?.timeZone),
     devices: devices.length,
     endpoints: devices.map((d) => d.endpoint),
   };
@@ -46,19 +54,23 @@ export async function getReminderSettings(userId: string): Promise<ReminderSetti
 
 export async function saveReminderSettings(
   userId: string,
-  update: { enabled?: boolean; hour?: number },
+  update: { enabled?: boolean; hour?: number; timeZone?: string },
 ): Promise<void> {
   const now = new Date();
   const set: Partial<typeof schema.studyReminders.$inferInsert> = { updatedAt: now };
   if (update.enabled !== undefined) set.enabled = update.enabled;
   // lastSentDay is kept: moving the hour never sends a second reminder on the same day.
   if (update.hour !== undefined) set.reminderHour = update.hour;
+  // Moving to another zone can make today's reminder due again in the new local day;
+  // deliveredToday() still stops a second reminder for a device that already got one.
+  if (update.timeZone !== undefined) set.timeZone = update.timeZone;
   await getDb()
     .insert(schema.studyReminders)
     .values({
       userId,
       enabled: update.enabled ?? false,
       reminderHour: update.hour ?? DEFAULT_REMINDER_HOUR,
+      timeZone: update.timeZone ?? null,
       createdAt: now,
       updatedAt: now,
     })
@@ -159,15 +171,19 @@ export async function listSubscriptions(userId: string): Promise<StoredSubscript
 }
 
 /** What the reminder text needs: cards ready now, reviews done today, and the streak. */
-export async function getReminderFacts(userId: string, now = new Date()): Promise<ReminderFacts> {
-  const todayKey = studyDayKey(now);
+export async function getReminderFacts(
+  userId: string,
+  now = new Date(),
+  timeZone = STUDY_TIME_ZONE,
+): Promise<ReminderFacts> {
+  const todayKey = studyDayKey(now, timeZone);
 
   const db = getDb();
   const rl = schema.reviewLogs;
   // A local day is at most ~26h long; read a little more and keep only today's rows.
   const since = new Date(now.getTime() - 30 * 3_600_000);
   const [due, [today], activity] = await Promise.all([
-    countReadyNow(userId, STUDY_TIME_ZONE, now, "throw"),
+    countReadyNow(userId, timeZone, now, "throw"),
     db
       .select({ n: count() })
       .from(rl)
@@ -176,7 +192,7 @@ export async function getReminderFacts(userId: string, now = new Date()): Promis
           eq(rl.userId, userId),
           gte(rl.reviewedAt, since),
           lte(rl.reviewedAt, now),
-          sql`to_char(${rl.reviewedAt} at time zone 'UTC' at time zone ${STUDY_TIME_ZONE}, 'YYYY-MM-DD') = ${todayKey}`,
+          sql`to_char(${rl.reviewedAt} at time zone 'UTC' at time zone ${timeZone}, 'YYYY-MM-DD') = ${todayKey}`,
         ),
       ),
     getStudyActivity(db, userId, now),
@@ -191,36 +207,45 @@ export async function getReminderFacts(userId: string, now = new Date()): Promis
 /** How long a claim holds before a run that died mid-batch lets the next run retry it. */
 const CLAIM_LEASE_MS = 10 * 60_000;
 
+/** The learner's local date (YYYY-MM-DD) at `now`, computed per row in SQL. */
+function localDay(now: Date) {
+  const sr = schema.studyReminders;
+  return sql<string>`to_char((${now.toISOString()}::timestamptz at time zone coalesce(${sr.timeZone}, ${STUDY_TIME_ZONE})), 'YYYY-MM-DD')`;
+}
+
+/** The learner's local hour (0-23) at `now`, computed per row in SQL. */
+function localHour(now: Date) {
+  const sr = schema.studyReminders;
+  return sql<number>`extract(hour from (${now.toISOString()}::timestamptz at time zone coalesce(${sr.timeZone}, ${STUDY_TIME_ZONE})))`;
+}
+
 /** lastSentDay while a run is working on today's reminder; plain `YYYY-MM-DD` once handled. */
-function pendingKey(todayKey: string): string {
-  return `${todayKey}~pending`;
+function pendingDay(now: Date) {
+  return sql<string>`(${localDay(now)} || '~pending')`;
 }
 
 /**
- * Claims up to `limit` users whose reminder time has come today and who have not been
- * handled yet. The claim is a conditional update, so overlapping cron runs never take the
- * same user. A claim is a lease: until `finishClaim` marks the day handled, a run that died
- * (timeout, crash) leaves it to expire and the next hourly run tries again. Users left
- * unclaimed stay eligible too.
+ * Claims up to `limit` users whose reminder hour has come today in their own time zone and
+ * who have not been handled yet. The claim is a conditional update, so overlapping cron
+ * runs never take the same user. A claim is a lease: until `finishClaim` marks the day
+ * handled, a run that died (timeout, crash) leaves it to expire and the next hourly run
+ * tries again. Users left unclaimed stay eligible too.
  */
 export async function claimDueReminders(
   now: Date,
-  hour: number,
   limit: number,
   /** Users this run already handled (and maybe gave back for a later retry). */
   exclude: string[] = [],
 ): Promise<string[]> {
-  const todayKey = studyDayKey(now);
-  const pending = pendingKey(todayKey);
   const leaseStart = new Date(now.getTime() - CLAIM_LEASE_MS);
   const sr = schema.studyReminders;
   const db = getDb();
   const eligible = and(
     eq(sr.enabled, true),
-    lte(sr.reminderHour, hour),
-    sql`${sr.lastSentDay} is distinct from ${todayKey}`,
+    sql`${sr.reminderHour} <= ${localHour(now)}`,
+    sql`${sr.lastSentDay} is distinct from ${localDay(now)}`,
     // Someone else's live claim is left alone; an expired one is taken over.
-    sql`(${sr.lastSentDay} is distinct from ${pending} or ${sr.updatedAt} < ${leaseStart})`,
+    sql`(${sr.lastSentDay} is distinct from ${pendingDay(now)} or ${sr.updatedAt} < ${leaseStart})`,
     // Suspended accounts get nothing.
     sql`exists (select 1 from ${schema.users} where ${schema.users.id} = ${sr.userId} and ${schema.users.accessStatus} = 'active')`,
     exclude.length > 0 ? notInArray(sr.userId, exclude) : undefined,
@@ -233,10 +258,20 @@ export async function claimDueReminders(
     .limit(limit);
   const rows = await db
     .update(sr)
-    .set({ lastSentDay: pending, updatedAt: now })
+    .set({ lastSentDay: pendingDay(now), updatedAt: now })
     .where(and(inArray(sr.userId, batch), eligible))
     .returning({ userId: sr.userId });
   return rows.map((r) => r.userId);
+}
+
+/** The time zone a user's reminder follows (Cairo when none is saved). */
+export async function getReminderTimeZone(userId: string): Promise<string> {
+  const [row] = await getDb()
+    .select({ timeZone: schema.studyReminders.timeZone })
+    .from(schema.studyReminders)
+    .where(eq(schema.studyReminders.userId, userId))
+    .limit(1);
+  return reminderTimeZone(row?.timeZone);
 }
 
 /**
@@ -244,14 +279,13 @@ export async function claimDueReminders(
  * few times, since a lost write would let the claim expire and the reminder go out twice.
  */
 export async function finishClaim(userId: string, now: Date): Promise<void> {
-  const todayKey = studyDayKey(now);
   const sr = schema.studyReminders;
   for (let attempt = 1; ; attempt++) {
     try {
       await getDb()
         .update(sr)
-        .set({ lastSentDay: todayKey, updatedAt: now })
-        .where(and(eq(sr.userId, userId), eq(sr.lastSentDay, pendingKey(todayKey))));
+        .set({ lastSentDay: localDay(now), updatedAt: now })
+        .where(and(eq(sr.userId, userId), sql`${sr.lastSentDay} = ${pendingDay(now)}`));
       return;
     } catch (err) {
       if (attempt >= 3) throw err;
@@ -261,11 +295,15 @@ export async function finishClaim(userId: string, now: Date): Promise<void> {
 }
 
 /**
- * Whether the daily reminder already reached one of this user's devices today (Cairo day).
- * A run that takes over an expired claim checks this first, so a reminder delivered by a
- * run that died before finishing is not sent again.
+ * Whether the daily reminder already reached one of this user's devices today, in the
+ * learner's time zone. A run that takes over an expired claim checks this first, so a
+ * reminder delivered by a run that died before finishing is not sent again.
  */
-export async function deliveredToday(userId: string, now: Date): Promise<boolean> {
+export async function deliveredToday(
+  userId: string,
+  now: Date,
+  timeZone = STUDY_TIME_ZONE,
+): Promise<boolean> {
   const ps = schema.pushSubscriptions;
   const since = new Date(now.getTime() - 30 * 3_600_000);
   const [row] = await getDb()
@@ -275,7 +313,7 @@ export async function deliveredToday(userId: string, now: Date): Promise<boolean
       and(
         eq(ps.userId, userId),
         gte(ps.lastSuccessAt, since),
-        sql`to_char(${ps.lastSuccessAt} at time zone 'UTC' at time zone ${STUDY_TIME_ZONE}, 'YYYY-MM-DD') = ${studyDayKey(now)}`,
+        sql`to_char(${ps.lastSuccessAt} at time zone 'UTC' at time zone ${timeZone}, 'YYYY-MM-DD') = ${studyDayKey(now, timeZone)}`,
       ),
     );
   return Number(row?.n ?? 0) > 0;
@@ -287,5 +325,5 @@ export async function releaseClaim(userId: string, now: Date): Promise<void> {
   await getDb()
     .update(sr)
     .set({ lastSentDay: null, updatedAt: now })
-    .where(and(eq(sr.userId, userId), eq(sr.lastSentDay, pendingKey(studyDayKey(now)))));
+    .where(and(eq(sr.userId, userId), sql`${sr.lastSentDay} = ${pendingDay(now)}`));
 }

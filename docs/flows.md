@@ -180,7 +180,7 @@ sequenceDiagram
   participant D as Learner's device
 
   GH->>C: Authorization: Bearer CRON_SECRET
-  C->>DB: learners whose hour (Cairo) has come and who have cards due
+  C->>DB: learners whose hour has come in their own time zone
   loop each learner
     C->>DB: claim today's send (10-minute lease)
     C->>WP: push to each saved subscription
@@ -191,5 +191,5 @@ sequenceDiagram
 ```
 
 A claim that never finishes expires after 10 minutes, so a later run the same
-Cairo day sends it. One left by the day's last run is dropped, because claims
+local day sends it. One left by the day's last run is dropped, because claims
 are per day. A learner gets at most one reminder a day.

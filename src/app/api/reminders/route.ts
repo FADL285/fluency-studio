@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { type AuthenticatedUser } from "@/lib/auth/session";
 import { browserSessionUser } from "@/lib/reminders/auth";
-import { STUDY_TIME_ZONE } from "@/lib/daily-plan/activity";
 import { getPushConfig, isAllowedPushEndpoint } from "@/lib/reminders/config";
 import {
   endpointOwner,
@@ -11,6 +10,7 @@ import {
   saveReminderSettings,
   saveSubscription,
 } from "@/lib/reminders/store";
+import { acceptedTimeZone } from "@/lib/reminders/time-zone";
 
 const subscriptionSchema = z.object({
   endpoint: z
@@ -26,6 +26,8 @@ const subscriptionSchema = z.object({
 const putSchema = z.object({
   enabled: z.boolean().optional(),
   hour: z.number().int().min(0).max(23).optional(),
+  /** The device's IANA time zone; the reminder hour is read in it. */
+  timeZone: z.string().max(64).optional(),
   subscription: subscriptionSchema.optional(),
   /** The endpoint this subscription replaces after the browser rotated it. */
   replaces: z.string().max(2048).optional(),
@@ -39,7 +41,6 @@ async function settingsResponse(user: AuthenticatedUser) {
   return NextResponse.json(
     {
       ...settings,
-      timeZone: STUDY_TIME_ZONE,
       pushAvailable: Boolean(push),
       publicKey: push?.publicKey ?? null,
     },
@@ -78,6 +79,8 @@ export async function PUT(request: Request) {
     );
   }
   const { enabled, hour, subscription, replaces } = parsed.data;
+  // An unknown zone is ignored (the saved one stays), so a stale browser can't break the sweep.
+  const timeZone = (await acceptedTimeZone(parsed.data.timeZone)) ?? undefined;
   if (subscription) {
     if (!getPushConfig()) {
       return NextResponse.json(
@@ -110,8 +113,8 @@ export async function PUT(request: Request) {
       await removeSubscription(user.id, replaces);
     }
   }
-  if (enabled !== undefined || hour !== undefined) {
-    await saveReminderSettings(user.id, { enabled, hour });
+  if (enabled !== undefined || hour !== undefined || timeZone !== undefined) {
+    await saveReminderSettings(user.id, { enabled, hour, timeZone });
   }
   return settingsResponse(user);
 }

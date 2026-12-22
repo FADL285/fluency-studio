@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { buildProgress, shiftDayKey } from "@/lib/progress/compute";
 import { isAllowedPushEndpoint } from "@/lib/reminders/config";
 import { buildReminderMessage } from "@/lib/reminders/message";
-import { studyHour } from "@/lib/reminders/send";
 
 const base = {
   timeZone: "Africa/Cairo",
@@ -122,9 +121,3 @@ describe("isAllowedPushEndpoint", () => {
   });
 });
 
-describe("studyHour", () => {
-  it("reads the hour in Cairo", () => {
-    expect(studyHour(new Date("2026-12-19T18:30:00Z"))).toBe(20);
-    expect(studyHour(new Date("2026-12-19T22:10:00Z"))).toBe(0);
-  });
-});
