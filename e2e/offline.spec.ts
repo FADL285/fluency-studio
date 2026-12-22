@@ -1,0 +1,63 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** Waits until the service worker controls the page, so navigations go through it. */
+async function waitForServiceWorker(page: Page) {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (navigator.serviceWorker.controller) return;
+    await new Promise<void>((resolve) =>
+      navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), {
+        once: true,
+      }),
+    );
+  });
+}
+
+test.describe("offline", () => {
+  test("pages opened before still open offline, and reviews keep working", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    await waitForServiceWorker(page);
+    // Open the pages once while the service worker is in control, so it saves them.
+    for (const path of ["/", "/vault"]) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+    }
+
+    await context.setOffline(true);
+
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Good (morning|afternoon|evening)/);
+
+    // The bottom navigation still works: the app falls back to the saved page.
+    const nav = page.getByRole("navigation").filter({ visible: true }).first();
+    await nav.getByRole("link", { name: /^Review/ }).click();
+    await expect(page).toHaveURL(/\/vault$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+    await expect(page.getByText("Saved offline copy")).toBeVisible();
+    await page.getByRole("button", { name: /^Flip/ }).first().click();
+    await page.getByRole("button", { name: /^Good/ }).click();
+    await expect(page.getByText(/Offline · 1 Queued/)).toBeVisible();
+
+    await context.setOffline(false);
+    await expect(page.getByText("Synced 1 offline review.")).toBeVisible();
+  });
+
+  test("a page never opened on this device shows an offline notice", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    await waitForServiceWorker(page);
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+
+    await context.setOffline(true);
+    const response = await page.goto("/media");
+    expect(response?.status()).toBe(503);
+    await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open Review" })).toHaveAttribute("href", "/vault");
+  });
+});
