@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Flame, Pencil, RefreshCw, Search, Tag } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
@@ -47,6 +47,7 @@ export function VocabVault() {
   }, [cefr, debouncedQuery, source]);
 
   // Cached per filter set; saving or reviewing a word invalidates it app-wide.
+  const queryClient = useQueryClient();
   const vocabQuery = useQuery({
     queryKey: queryKeys.vocab(filters),
     queryFn: async ({ signal }) => {
@@ -66,6 +67,14 @@ export function VocabVault() {
       ? "Could not load vocabulary items right now."
       : null;
   const loadVocab = () => vocabQuery.refetch();
+
+  const handleSaved = (saved: VocabItemDto) => {
+    // Show the correction even if the refresh below fails.
+    queryClient.setQueriesData<VocabItemDto[]>({ queryKey: ["vocab"] }, (list) =>
+      list?.map((item) => (item.id === saved.id ? saved : item)),
+    );
+    window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -303,7 +312,7 @@ export function VocabVault() {
       <EditWordSheet
         item={editing}
         onClose={(closed) => setEditing((open) => (open?.id === closed.id ? null : open))}
-        onSaved={() => window.dispatchEvent(new CustomEvent("fluency:vocab-updated"))}
+        onSaved={handleSaved}
       />
     </div>
   );

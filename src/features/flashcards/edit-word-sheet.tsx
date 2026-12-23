@@ -141,7 +141,8 @@ function EditWordForm({
         <DrawerDescription>Fix the Arabic text. Your review schedule stays the same.</DrawerDescription>
       </DrawerHeader>
 
-      <div className="space-y-4">
+      {/* Locked while saving: the sheet closes after it, so text typed meanwhile would be lost. */}
+      <fieldset disabled={saving} className="min-w-0 space-y-4">
         <ArabicField label="Meaning" value={meaning} onChange={setMeaning} maxLength={500} required={item.primaryMeaningAr !== ""} />
         <ArabicField
           label="Explanation"
@@ -189,7 +190,7 @@ function EditWordForm({
             </div>
           </details>
         ) : null}
-      </div>
+      </fieldset>
 
       <DrawerFooter className="flex-row">
         <Button type="button" variant="outline" className="flex-1" disabled={saving} onClick={() => onClose(item)}>

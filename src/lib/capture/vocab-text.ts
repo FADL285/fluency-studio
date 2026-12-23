@@ -20,6 +20,10 @@ export function vocabTextUnchanged(row: VocabText): SQL | undefined {
   );
 }
 
+/** The `updatedAt` to `set`: always later than the version it replaces, because the offline cache keeps the newest one. */
+export const nextUpdatedAt = (now: Date): SQL =>
+  sql`greatest(${sql.param(now, vocabItems.updatedAt)}::timestamp, ${vocabItems.updatedAt} + interval '1 millisecond')`;
+
 /**
  * The explanation columns to `set` when a word is saved again: what the save filled in, or
  * whatever the word holds by now if its text was corrected since `rows` were read. The rest

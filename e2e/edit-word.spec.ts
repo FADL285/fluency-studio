@@ -11,7 +11,16 @@ test("a wrong explanation can be corrected from the vault", async ({ page }) => 
   const fixed = `شرح متعدل ${Date.now().toString(36)}`;
   const sheet = page.getByRole("dialog");
   await sheet.getByLabel("Explanation").fill(fixed);
+  let sendSave = () => {};
+  const held = new Promise<void>((resolve) => (sendSave = resolve));
+  await page.route("**/api/vocab/*", async (route) => {
+    await held;
+    await route.continue();
+  });
   await sheet.getByRole("button", { name: "Save" }).click();
+  // Text typed during the save would be lost when the sheet closes.
+  await expect(sheet.getByLabel("Explanation")).toBeDisabled();
+  sendSave();
 
   await expect(sheet).toBeHidden();
   await expect(main.getByText(fixed)).toBeVisible();

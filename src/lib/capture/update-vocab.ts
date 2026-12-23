@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { vocabEditSchema } from "@/lib/capture/schemas";
-import { vocabTextUnchanged } from "@/lib/capture/vocab-text";
+import { nextUpdatedAt, vocabTextUnchanged } from "@/lib/capture/vocab-text";
 import { getDb, rowToVocabDto, schema } from "@/lib/db";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type { VocabItemDto } from "@/lib/types/domain";
@@ -75,6 +75,25 @@ function missingParts(item: VocabItemDto, edit: VocabEdit): string[] {
   ];
 }
 
+/** The parts an edit corrects twice in different ways: only one of the texts could be saved. */
+function repeatedParts(edit: VocabEdit): string[] {
+  const translations = new Map<string, string>();
+  const indexes = new Set<number>();
+  return [
+    ...(edit.examples ?? [])
+      .filter(({ sentenceEn, meaningAr }) => {
+        const key = sentenceKey(sentenceEn);
+        const first = translations.get(key) ?? meaningAr;
+        translations.set(key, first);
+        return first !== meaningAr;
+      })
+      .map((example) => `example "${example.sentenceEn}"`),
+    ...(edit.meanings ?? [])
+      .filter(({ index }) => indexes.size === indexes.add(index).size)
+      .map((meaning) => `meaning ${meaning.index}`),
+  ];
+}
+
 /** An edit that could not be applied as sent. Nothing was written. */
 export class VocabEditConflictError extends Error {}
 
@@ -89,6 +108,11 @@ export async function updateVocabForUser(
   target: { id: string } | { term: string },
   edit: VocabEdit,
 ): Promise<VocabEditResult | null> {
+  const repeated = repeatedParts(edit);
+  if (repeated.length > 0) {
+    throw new VocabEditConflictError(`Nothing was changed. Sent more than once: ${repeated.join(", ")}.`);
+  }
+
   const db = getDb();
   const { vocabItems } = schema;
   const owned = and(
@@ -121,8 +145,7 @@ export async function updateVocabForUser(
         examples: next.examples,
         allMeanings: next.allMeanings,
         ...(needsIndexing ? { embedding: null } : {}),
-        // Always later than the version it replaces: the offline cache keeps the newest one.
-        updatedAt: sql`greatest(${sql.param(new Date(), vocabItems.updatedAt)}::timestamp, ${vocabItems.updatedAt} + interval '1 millisecond')`,
+        updatedAt: nextUpdatedAt(new Date()),
       })
       .where(and(owned, vocabTextUnchanged(row)))
       .returning();

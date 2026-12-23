@@ -163,6 +163,28 @@ describe("updateVocabForUser", () => {
     expect((await readWord(id)).nuanceAr).toBe(WRONG);
   });
 
+  it("writes nothing when the edit corrects the same part twice", async () => {
+    const user = await addDemoUser("vocab-edit-repeated");
+    const id = await saveAisle(user);
+
+    await expect(
+      updateVocabForUser(user, { id }, { meanings: [{ index: 0, meaningAr: "ممر" }, { index: 0, nuanceAr: RIGHT }] }),
+    ).rejects.toThrow("meaning 0");
+    await expect(
+      updateVocabForUser(
+        user,
+        { id },
+        {
+          examples: [
+            { sentenceEn: SENTENCE, meaningAr: "ترجمة" },
+            { sentenceEn: SENTENCE.toUpperCase(), meaningAr: "ترجمة تانية" },
+          ],
+        },
+      ),
+    ).rejects.toThrow("example");
+    expect((await readWord(id)).nuanceAr).toBe(WRONG);
+  });
+
   it("corrects a translation that only the meanings list has, and dates the edit after the saved version", async () => {
     const user = await addDemoUser("vocab-edit-user");
     const id = await saveAisle(user);

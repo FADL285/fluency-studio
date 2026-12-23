@@ -15,7 +15,7 @@ import {
   type IncomingVocabPayload,
 } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
-import { filledVocabText } from "@/lib/capture/vocab-text";
+import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
 import type {
   CaptureResponse,
   CefrLevel,
@@ -130,7 +130,7 @@ async function persistVocabWithFsrs(params: {
         sourceContexts: merged.item.sourceContexts,
         tags: merged.item.tags,
         lookupStruggleCount: merged.item.lookupStruggleCount,
-        updatedAt: now,
+        updatedAt: nextUpdatedAt(now),
       })
       .where(
         and(
