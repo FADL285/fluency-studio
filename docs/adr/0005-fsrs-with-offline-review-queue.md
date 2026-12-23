@@ -30,7 +30,8 @@ connection must never lose a review.
   racing requests for one rating save it once.
 - The service worker (`public/sw.js`) saves each app page the browser loads in
   full, network first, so the app still opens offline and the review player can work
-  from its IndexedDB copy. A page with no saved copy gets a short offline notice. The
+  from its IndexedDB copy. A page reached through a link inside the app is saved by
+  the app shell on its first visit, because the worker never sees its HTML. A page with no saved copy gets a short offline notice. The
   saved pages are kept per account and served only for the account the app has
   confirmed as signed in. They are deleted with the rest of the device's study
   data on sign-out or a 401, and when the sign-in page is opened.
@@ -50,7 +51,5 @@ connection must never lose a review.
   due date appears only after reconnecting.
 - Streaks and minutes are derived from `review_logs` rather than stored
   counters, so they cannot drift.
-- A page has an offline copy only after a full load on that device (opening the
-  app on it, or a reload). Tapping a link inside the app fetches the page's data
-  without its HTML, so it saves no copy: a learner who only reaches Review
-  through the bottom navigation cannot reload it offline.
+- Only pages the learner has already opened on that device are available offline.
+- The first visit to a page through a link costs one extra request for its HTML.
