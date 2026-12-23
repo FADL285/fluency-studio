@@ -15,7 +15,8 @@ decision changes. A new record replaces it and the old one is marked
 | [0006](0006-client-cache-tanstack-query.md) | Client cache with TanStack Query kept in IndexedDB | Accepted |
 | [0007](0007-layered-code-enforced-by-lint.md) | Four code layers, enforced in lint | Accepted |
 | [0008](0008-nonce-content-security-policy.md) | A nonce-based Content-Security-Policy | Accepted |
-| [0009](0009-reminders-from-github-actions.md) | Daily reminders by Web Push, scheduled from GitHub Actions | Accepted |
+| [0009](0009-reminders-from-github-actions.md) | Daily reminders by Web Push, scheduled from GitHub Actions | Superseded in part by 0010 |
+| [0010](0010-reminders-on-vercel-schedules.md) | Hourly jobs run on Vercel Schedules, with GitHub Actions as a backup | Accepted |
 
 To add one, copy the shape of an existing record, take the next number, and add
 it to this table in the same pull request as the change.

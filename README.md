@@ -2,6 +2,14 @@
 
 A personal, mobile-first Progressive Web App (PWA) for mastering English speaking fluency and preparing for IELTS (General Training default + Academic toggle).
 
+**Live app:** [fluency-studio.fadl.info](https://fluency-studio.fadl.info/) (sign-in required). To try it without an account, [run it locally in Demo Mode](#1-run-locally-in-demo-mode-zero-setup): no database or API keys needed.
+
+| Today | Review | Speak | Progress |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/today.webp" width="200" alt="Today page with the next step, the daily goal and the learner's level"> | <img src="docs/images/vault.webp" width="200" alt="Review page showing a flashcard for the word swamped"> | <img src="docs/images/speak.webp" width="200" alt="Speaking coach in push-to-talk mode"> | <img src="docs/images/progress.webp" width="200" alt="Progress page with the streak and the cards coming up"> |
+
+<sub>Screenshots are from Demo Mode, with sample data.</sub>
+
 - **Interface language:** Clean English UI.
 - **Coaching & explanations:** Conversational Egyptian Arabic (العامية المصرية) with strict RTL/LTR BiDi isolation (`<ArText>` / `<EnText>`).
 - **Zero-secret Local Demo Mode:** Runs out of the box without a database or API keys on an in-process Postgres (PGlite) seeded with demo data, with deterministic Egyptian Arabic AI fallbacks. Add `DATABASE_URL` and `GEMINI_API_KEY` to `.env.local` to enable live Neon Postgres, `pgvector` semantic search, Better Auth, and Gemini AI + Live Voice.
@@ -14,6 +22,9 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | :--- | :--- | :--- |
 | `/` | **Today's Plan Dashboard** | Daily streak, weekly study minutes, CEFR & target IELTS progress, top Weakness-First insights, 30-day EF SET benchmark alert, and an interactive reading passage. |
 | `/learn` & `/learn/[unitId]` | **Structured Curriculum, Business Tech & Slang** | 43 seeded units: 30 A1–C2 units (Oxford 3000/5000, British Council, BBC Learning English, Cambridge CEFR), 7 Business English units for Software Engineers + Async Writing Coach, and 6 US/UK Native Slang units (`work_safe` vs. `casual_only`). |
+| `/courses/[courseId]` & `/lessons/[lessonId]` | **Your Own Courses** | Add a course you take elsewhere, then open each lesson to see its words and grammar rules. `/courses` opens the **My course** tab of `/learn`. |
+| `/import` | **Lesson Import** | Paste a link or text, or upload a PDF or photo. Gemini picks out the words and grammar, marks what you already review, and adds only the new ones. |
+| `/progress` | **Progress & Reminders** | Daily goal, streak, cards coming up, how much you remember, and the daily reminder hour. |
 | `/media` & `/media/[id]` | **Media Hub & Shadowing Studio** | YouTube URL import, 9 seeded podcast RSS feeds + custom RSS subscribe, Article Reader, 3-Step No-Subtitle Listening Ladder, DP word-aligned Dictation Mode, 1-tap Auto-Quizzes, and A–B Shadowing Studio (`0.75x`–`1.15x` + voice recording). |
 | `/speak` | **AI Speaking Coach & 1-Min Journal** | Gemini Multimodal Live API (`v1alpha` ephemeral token) + Push-to-Talk fallback across 4 personas, post-session Native Upgrade Error Log, Accent & Weak-Sounds Tracker, and 1-Minute Daily Journal. |
 | `/vault` | **FSRS Flashcards & Grammar Vault** | `ts-fsrs@6` spaced repetition review player with IndexedDB (`idb`) offline sync queue, lemma-deduplicated Vocab Vault with Struggle Signal priority boosting, and example-rich Grammar Notes with audio, YouTube embeds, and mini-quizzes. |
@@ -51,7 +62,7 @@ flowchart LR
   db[("Neon Postgres + pgvector<br/>(PGlite in demo mode)")]
   gemini(["Gemini<br/>cache, fallbacks, daily limit"])
   ext["REST capture API<br/>MCP server for AI apps"]
-  cron["GitHub Actions<br/>hourly reminder sweep"]
+  cron["Vercel Schedules<br/>hourly reminders and waiting words"]
 
   browser --> proxy --> app --> lib
   ext --> app
@@ -137,11 +148,6 @@ All supported variables are listed in `.env.example`:
 | `OWNER_BOOTSTRAP_SECRET` | Optional headless/CI fallback | Server-only bootstrap secret. Remove after creating the owner. |
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth client ID for social sign-in. |
 | `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth client secret for social sign-in. |
-| `R2_ACCOUNT_ID` | Optional | Cloudflare R2 account ID for optional media/certificate storage. |
-| `R2_ACCESS_KEY_ID` | Optional | Cloudflare R2 access key ID. |
-| `R2_SECRET_ACCESS_KEY` | Optional | Cloudflare R2 secret access key. |
-| `R2_BUCKET_NAME` | Optional | Cloudflare R2 bucket name. |
-| `R2_PUBLIC_URL` | Optional | Public base URL for the Cloudflare R2 bucket. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Optional (daily reminder) | Web Push keys. Generate once with `npx web-push generate-vapid-keys`. |
 | `VAPID_SUBJECT` | Optional | Push contact (`mailto:` or `https://` URL). Defaults to the `BETTER_AUTH_URL` origin. |
 | `CRON_SECRET` | Optional (daily reminder, explanation retries) | Bearer secret for `GET /api/cron/reminders`, called hourly by Vercel Schedules (`vercel.json`). `GET /api/cron/pending-words`, which explains words saved while the AI did not answer, uses it too. |
@@ -155,7 +161,8 @@ All supported variables are listed in `.env.example`:
 | `pnpm dev` | Start Next.js development server (`next dev`) |
 | `pnpm build` | Create production build (`next build`) |
 | `pnpm start` | Serve production build (`next start`) |
-| `pnpm lint` | Run ESLint (`eslint`) |
+| `pnpm lint` | Run ESLint, then the import rules (`eslint && depcruise src`) |
+| `pnpm deps` | Check only the import rules between code layers (`depcruise src`) |
 | `pnpm typecheck` | Run TypeScript type check (`tsc --noEmit`) |
 | `pnpm knip` | Find unused files, exports and dependencies (`knip`) |
 | `pnpm test` | Run Vitest suite once (`vitest run`) |
@@ -165,6 +172,8 @@ All supported variables are listed in `.env.example`:
 | `pnpm db:generate` | Write a new SQL migration from changes in `schema.ts` (`drizzle-kit generate`) |
 | `pnpm db:migrate` | Apply pending migrations from `migrations/` |
 | `pnpm db:baseline` | One-time: mark a database created with `db:push` as up to date (`--dry-run` to only check) |
+| `pnpm db:seed` | Add or update the 43 curriculum units in the database |
+| `pnpm owner:link` | Print a one-time password setup link for the owner, valid for 30 minutes |
 | `pnpm db:push` | Local experiments only. Never run against production (see [docs/database.md](docs/database.md)) |
 
 ### Continuous integration
@@ -178,7 +187,7 @@ All supported variables are listed in `.env.example`:
 - every main page loads with no Content-Security-Policy violation, the bottom navigation works, and unknown pages answer 404
 - a captured phrase is saved and can be found in the vault
 - rating a flashcard moves the session forward, and a review made offline is queued and synced when the connection returns
-- pages opened before still open offline through the service worker, the navigation still works, and a page never opened shows an offline notice
+- pages loaded before still open offline through the service worker, the navigation still works, and a page with no saved copy shows an offline notice
 
 ```bash
 pnpm build
@@ -323,4 +332,4 @@ Removing `OWNER_EMAIL` reopens signup. Only an active account can administer the
 
 ## License
 
-MIT
+[MIT](LICENSE)
