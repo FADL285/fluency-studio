@@ -2,6 +2,7 @@ import "server-only";
 import { type SQL, and, asc, eq, notExists, sql } from "drizzle-orm";
 import { isSameGrammarTopic } from "@/lib/courses/dedup";
 import { annotatePreview, importForUser } from "@/lib/courses/import";
+import { CourseNotFoundError, findLesson } from "@/lib/courses/store";
 import type { ImportedGrammar, ImportedWord, SessionImportResult } from "@/lib/courses/types";
 import { getDb, schema } from "@/lib/db";
 
@@ -25,11 +26,11 @@ function lockLearner(userId: string) {
 const now = () => sql<Date>`(now() at time zone 'utc')`;
 
 /** The oldest one when several share the title, so that a repeated call always finds the same. */
-async function findCourse(userId: string, title: string) {
+async function findCourse(userId: string, by: { id: string } | { title: string }) {
   const [course] = await getDb()
     .select({ id: courses.id, title: courses.title })
     .from(courses)
-    .where(and(eq(courses.userId, userId), sameTitle(courses.title, title)))
+    .where(and(eq(courses.userId, userId), "id" in by ? eq(courses.id, by.id) : sameTitle(courses.title, by.title)))
     .orderBy(asc(courses.createdAt))
     .limit(1);
   return course;
@@ -109,6 +110,9 @@ async function findOrCreateLesson(userId: string, courseId: string, title: strin
 }
 
 interface AddLessonInput {
+  /** This exact course or lesson, whatever the titles say. For courses or lessons that share a title. */
+  courseId?: string;
+  lessonId?: string;
   courseTitle: string;
   /** Create the course when the learner has none with this title. */
   createCourse?: boolean;
@@ -128,22 +132,30 @@ interface AddLessonResult {
 /**
  * Saves a whole lesson into a course found by its title. Calling it again with the same titles
  * adds to the same lesson, and what the learner already has is linked, never duplicated, so a
- * repeated call changes nothing. Null when the course doesn't exist and may not be created.
+ * repeated call changes nothing. Null when no course has the title and none may be created.
+ * Throws CourseNotFoundError when `courseId` or `lessonId` is given and no longer exists.
  */
 export async function addLessonForUser(
   userId: string,
   input: AddLessonInput,
   options: Pick<NonNullable<Parameters<typeof importForUser>[2]>, "onSaved"> = {},
 ): Promise<AddLessonResult | null> {
-  let course = await findCourse(userId, input.courseTitle);
+  const exactLesson = input.lessonId ? await findLesson(userId, input.lessonId) : null;
+  const courseId = exactLesson?.courseId ?? input.courseId;
+  if (input.courseId && courseId !== input.courseId) throw new CourseNotFoundError("lesson");
+
+  let course = await findCourse(userId, courseId ? { id: courseId } : { title: input.courseTitle });
+  if (!course && courseId) throw new CourseNotFoundError("course");
   let courseCreated = false;
   if (!course && input.createCourse) {
     courseCreated = await createCourseOnce(userId, input.courseTitle, input.provider);
-    course = await findCourse(userId, input.courseTitle);
+    course = await findCourse(userId, { title: input.courseTitle });
   }
   if (!course) return null;
 
-  const lesson = await findOrCreateLesson(userId, course.id, input.lessonTitle);
+  const lesson = exactLesson
+    ? { id: exactLesson.id, title: exactLesson.title, created: false }
+    : await findOrCreateLesson(userId, course.id, input.lessonTitle);
   // The course was deleted a moment ago.
   if (!lesson) return null;
 

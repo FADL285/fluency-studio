@@ -77,10 +77,16 @@ function isGenericLabel(label: string): boolean {
   return tokens.length > 0 && tokens.every((token) => GENERIC_LABEL_WORDS.has(token) || /^\d+$/.test(token));
 }
 
+/** A title without the differences in letter case and spacing. */
+export function titleKey(title: string): string {
+  return title.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 /**
  * True when two grammar rule titles name the same rule ("First conditional"
  * and "The first conditional (real future)"). Every meaningful word must match,
  * so "Present perfect" and "Present perfect continuous" stay different rules.
+ * "in / on" has no such word, so it only matches itself; "Grammar rules" names no rule at all.
  */
 export function isSameGrammarTopic(a: string, b: string): boolean {
   // "Modals: must / have to" names the same rule as "must and have to": a label
@@ -96,7 +102,8 @@ export function isSameGrammarTopic(a: string, b: string): boolean {
 function sameTitleTokens(a: string, b: string): boolean {
   const left = titleTokens(a);
   const right = titleTokens(b);
-  if (left.length === 0 || left.length !== right.length) return false;
+  if (left.length === 0 && right.length === 0) return titleKey(a) === titleKey(b) && !isGenericLabel(a);
+  if (left.length !== right.length) return false;
   const unmatched = [...right];
   for (const token of left) {
     const index = unmatched.findIndex((other) => sameWord(token, other));

@@ -36,6 +36,12 @@ describe("isSameTerm", () => {
 });
 
 describe("isSameGrammarTopic", () => {
+  it("matches a title of only small words with itself, but never a bare heading", () => {
+    expect(isSameGrammarTopic("in / on", " In /  on")).toBe(true);
+    expect(isSameGrammarTopic("in / on", "to / for")).toBe(false);
+    expect(isSameGrammarTopic("Grammar rules", "Grammar rules")).toBe(false);
+  });
+
   it("matches the same rule written differently", () => {
     expect(isSameGrammarTopic("First conditional", "The first conditional (real future)")).toBe(true);
     expect(isSameGrammarTopic("Present perfect with just, already, yet", "Present perfect: just / already / yet")).toBe(true);

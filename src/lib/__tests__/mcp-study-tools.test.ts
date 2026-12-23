@@ -138,6 +138,27 @@ describe("MCP add_lesson", () => {
   });
 });
 
+describe("MCP add_lesson with ids", () => {
+  it("saves in exactly that course and lesson when titles repeat, and refuses one that is gone", async () => {
+    const { createCourseForUser } = await import("@/lib/courses/store");
+    const titles = { courseTitle: "Twin Course", lessonTitle: "S1" };
+    const first = await call("add_lesson", { ...titles, createCourse: true, words: [word("twin one")] });
+    const twin = await createCourseForUser(DEMO_USER.id, { title: "Twin Course" });
+    const second = await call("add_lesson", { ...titles, courseId: twin.id, words: [word("twin two")] });
+    expect(second).toMatchObject({ course: { id: twin.id, created: false }, lesson: { created: true } });
+    const ids = { courseId: twin.id, lessonId: second.lesson.id };
+    expect(await call("add_lesson", { ...titles, ...ids, words: [word("twin three")] })).toMatchObject({
+      course: { id: twin.id },
+      lesson: { id: second.lesson.id, created: false },
+    });
+
+    for (const wrong of [{ lessonId: "gone" }, { courseId: "gone" }, { ...ids, courseId: first.course.id }]) {
+      const refused = await raw("add_lesson", { ...titles, createCourse: true, ...wrong, words: [word("twin lost")] });
+      expect(refused).toMatchObject({ isError: true });
+    }
+  });
+});
+
 describe("an item another call saved first", () => {
   it("is linked, without a struggle or a second rule", async () => {
     const { importForUser } = await import("@/lib/courses/import");
@@ -170,19 +191,35 @@ describe("an item another call saved first", () => {
     const options = { skipEmbedding: true, repeatable: true };
     const first = await addGrammarForUser(DEMO_USER.id, lesson.id, input, options);
     const second = await addGrammarForUser(DEMO_USER.id, lesson.id, { ...input, title: "mixed  Conditionals" }, options);
-    expect(second.id).toBe(first.id);
-    const cards = await getDb().select().from(schema.fsrsCards).where(eq(schema.fsrsCards.itemId, first.id));
+    expect(first.created).toBe(true);
+    expect(second).toMatchObject({ created: false, note: { id: first.note.id } });
+    const cards = await getDb().select().from(schema.fsrsCards).where(eq(schema.fsrsCards.itemId, first.note.id));
     expect(cards).toHaveLength(1);
   });
 
-  it("keeps a rule whose title is only small words", async () => {
+  it("keeps a rule whose title is only small words, and links the one saved by hand", async () => {
+    const { addGrammarForUser } = await import("@/lib/courses/store");
+    await addGrammarForUser(DEMO_USER.id, null, { title: "at / by", explanation: "شرح قديم", examples: [] });
     const added = await call("add_lesson", {
       courseTitle: "Prepositions",
       createCourse: true,
       lessonTitle: "S1",
-      grammar: [rule("in / on")],
+      grammar: [rule("in / on"), rule("At / by")],
     });
-    expect(added.grammarAdded).toBe(1);
+    expect(added).toMatchObject({ grammarAdded: 1, alreadyInReview: 1 });
+  });
+
+  it("keeps different rules that share a heading, and counts a repeated one as saved", async () => {
+    const add = (lessonTitle: string, explanationAr: string) =>
+      call("add_lesson", {
+        courseTitle: "Headings",
+        createCourse: true,
+        lessonTitle,
+        grammar: [{ ...rule("Grammar rules"), explanationAr }],
+      });
+    expect(await add("S1", "أول قاعدة")).toMatchObject({ grammarAdded: 1 });
+    expect(await add("S2", "تاني قاعدة")).toMatchObject({ grammarAdded: 1 });
+    expect(await add("S2", "تاني قاعدة")).toMatchObject({ grammarAdded: 0, alreadyInReview: 1 });
   });
 });
 

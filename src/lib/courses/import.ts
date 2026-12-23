@@ -441,16 +441,19 @@ export async function importForUser(
   failedWords.push(...newWords.filter((word) => failedTermSet.has(word.term)));
 
   let grammarAdded = 0;
+  let grammarAlreadySaved = 0;
   await mapWithConcurrency(newGrammar, 4, async (rule) => {
     try {
-      const note = await addGrammarForUser(
+      const { note, created } = await addGrammarForUser(
         userId,
         lessonId,
         { title: rule.title, explanation: rule.explanationAr, examples: rule.examples },
         { skipEmbedding: true, repeatable: options.repeatable },
       );
-      grammarIds.push(note.id);
-      grammarAdded += 1;
+      if (created) {
+        grammarIds.push(note.id);
+        grammarAdded += 1;
+      } else grammarAlreadySaved += 1;
     } catch {
       failedGrammar.push(rule);
     }
@@ -459,11 +462,11 @@ export async function importForUser(
 
   return {
     lessonId,
-    linked,
+    linked: linked + (lessonId ? grammarAlreadySaved : 0),
     wordsAdded: words.added,
     wordsAlreadySaved: words.alreadySaved,
     grammarAdded,
-    skipped: lessonId ? 0 : existingWords.length + existingGrammar.length,
+    skipped: lessonId ? 0 : existingWords.length + existingGrammar.length + grammarAlreadySaved,
     failedWords,
     failedGrammar,
   };

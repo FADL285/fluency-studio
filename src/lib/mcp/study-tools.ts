@@ -21,6 +21,10 @@ import type { FsrsDueCardView, FsrsItemType } from "@/lib/types/domain";
 const id = z.string().trim().min(1).max(100);
 
 const addLessonSchema = z.object({
+  courseId: id.optional().describe("Only to choose between courses with the same title: the course's id from list_courses."),
+  lessonId: id
+    .optional()
+    .describe("To add more to this exact lesson: its id from an earlier add_lesson answer or list_courses."),
   courseTitle: z.string().trim().min(1).max(120).describe("The course's title, as list_courses returns it."),
   createCourse: z
     .boolean()
@@ -192,23 +196,29 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     "add_lesson",
     {
       title: "Add a Lesson to a Course",
-      description: `Save a whole lesson into one of the learner's courses: its words with Egyptian Arabic meanings, and its grammar rules with examples. New items enter the learner's spaced review; items they already have are linked to the lesson, not duplicated. Up to ${MAX_WORDS_PER_PASTE} words and ${MAX_GRAMMAR_PER_SESSION} rules per call: for a bigger lesson, or to retry items that failed, call again with the same titles.`,
+      description: `Save a whole lesson into one of the learner's courses: its words with Egyptian Arabic meanings, and its grammar rules with examples. New items enter the learner's spaced review; items they already have are linked to the lesson, not duplicated. Up to ${MAX_WORDS_PER_PASTE} words and ${MAX_GRAMMAR_PER_SESSION} rules per call: for a bigger lesson, or to retry items that failed, call again with the same titles and the lesson's id.`,
       inputSchema: addLessonSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ words = [], grammar = [], sourceUrl, ...lesson }) => {
       if (words.length + grammar.length === 0) return fail("Nothing to save. Send words, grammar or both.");
 
-      const result = await addLessonForUser(
-        userId,
-        {
-          ...lesson,
-          sourceUrl: sourceUrl && isPublicWebUrl(sourceUrl) ? sourceUrl : undefined,
-          words: words.map((word) => ({ ...word, exampleEn: word.exampleEn ?? "" })),
-          grammar,
-        },
-        { onSaved: (ids) => after(() => indexImportedItems(userId, ids)) },
-      );
+      let result;
+      try {
+        result = await addLessonForUser(
+          userId,
+          {
+            ...lesson,
+            sourceUrl: sourceUrl && isPublicWebUrl(sourceUrl) ? sourceUrl : undefined,
+            words: words.map((word) => ({ ...word, exampleEn: word.exampleEn ?? "" })),
+            grammar,
+          },
+          { onSaved: (ids) => after(() => indexImportedItems(userId, ids)) },
+        );
+      } catch (error) {
+        if (error instanceof CourseNotFoundError) return fail(`${error.message} Use list_courses to find it.`);
+        throw error;
+      }
       if (!result) {
         const titles = (await listCoursesForUser(userId)).map((course) => `"${course.title}"`);
         return fail(
