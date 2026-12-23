@@ -63,9 +63,21 @@ function isModelUnavailableError(error: unknown): boolean {
   return typeof message === "string" && /UNAVAILABLE|overloaded|DEADLINE_EXCEEDED|aborted|timed? ?out/i.test(message);
 }
 
+/** An answer that must not be shown or saved, such as Arabic with stray Chinese letters in it. */
+export class GarbledAnswerError extends Error {}
+
+/** Letters of a script that belongs in neither English, Arabic nor IPA (which borrows Greek letters). */
+const FOREIGN_LETTER =
+  /[^\P{L}\p{Script=Latin}\p{Script=Arabic}\p{Script=Greek}\p{Script=Common}\p{Script=Inherited}]/gu;
+
+/** Whether the answer has foreign letters that the prompt, which quotes the learner's sentence, does not. */
+export function addsForeignLetters(answer: string, prompt: string): boolean {
+  return (answer.match(FOREIGN_LETTER) ?? []).some((letter) => !prompt.includes(letter));
+}
+
 /**
  * Checks AI cache before invoking `primaryModel`, transparently falling back to `fallbackModel`
- * when the primary is out of quota, overloaded or too slow, and persisting fresh results into `cacheStore`.
+ * when the primary is out of quota, overloaded, too slow or gave a garbled answer, and persisting fresh results into `cacheStore`.
  */
 export async function executeWithCacheAndFallback<T>({
   cacheKey,
@@ -92,7 +104,8 @@ export async function executeWithCacheAndFallback<T>({
   try {
     data = await runModel(primaryModel);
   } catch (error) {
-    const canFallBack = isRateLimitError(error) || isModelUnavailableError(error);
+    const canFallBack =
+      isRateLimitError(error) || isModelUnavailableError(error) || error instanceof GarbledAnswerError;
     if (!canFallBack || fallbackModel === primaryModel) {
       throw error;
     }

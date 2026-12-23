@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { cefrLevelSchema } from "@/lib/capture/schemas";
+import { cefrLevelSchema, editableVocabTypes } from "@/lib/capture/schemas";
 import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
 import { classifyCapturedContent } from "@/lib/ai/client";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
@@ -24,9 +24,7 @@ const vocabPostSchema = z
     term: z.string().trim().min(1).optional(),
     text: z.string().trim().min(1).optional(),
     url: z.string().trim().url().optional(),
-    type: z
-      .enum(["word", "idiom", "phrasal_verb", "slang", "correction"])
-      .optional(),
+    type: z.enum([...editableVocabTypes, "correction"]).optional(),
     register: z.enum(["formal", "work_safe", "casual_only"]).nullable().optional(),
     region: z.enum(["US", "UK", "Both"]).optional(),
     ipa: z.string().nullable().optional(),

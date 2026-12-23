@@ -1,5 +1,6 @@
 export type CefrLevel = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
-export type VocabType = "word" | "idiom" | "phrasal_verb" | "slang" | "correction";
+/** `phrase` is any other multi-word expression, such as "scope creep". */
+export type VocabType = "word" | "idiom" | "phrasal_verb" | "phrase" | "slang" | "correction";
 export type RegisterType = "formal" | "work_safe" | "casual_only";
 /**
  * `vocab` is the recognition card (English -> meaning). `vocab_reverse` (meaning -> English)
