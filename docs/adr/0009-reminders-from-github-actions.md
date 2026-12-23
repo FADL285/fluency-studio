@@ -1,6 +1,7 @@
 # 0009. Daily reminders by Web Push, scheduled from GitHub Actions
 
-- Status: Accepted
+- Status: Superseded by [0010](0010-reminders-on-vercel-schedules.md) for what
+  calls the endpoint. The rest still applies.
 - Date: 2026-12
 
 ## Context
