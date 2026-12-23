@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { classifyCapturedContent } from "@/lib/ai/client";
-import { generateEmbedding768 } from "@/lib/ai/embeddings";
+import { saveWord } from "@/lib/capture/save-words";
 import {
   getDb,
   rowToFsrsCardDto,
@@ -10,12 +10,7 @@ import {
   schema,
 } from "@/lib/db";
 import { createStarterGrammarNotes } from "@/lib/demo/seed-data";
-import {
-  mergeOrCreateVocabItem,
-  type IncomingVocabPayload,
-} from "@/lib/fsrs/dedup";
-import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
-import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
+import type { IncomingVocabPayload } from "@/lib/fsrs/dedup";
 import type {
   CaptureResponse,
   CefrLevel,
@@ -24,180 +19,26 @@ import type {
   VocabItemDto,
 } from "@/lib/types/domain";
 
-function mergeTags(base: string[] = [], extra: string[] = []): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const raw of [...base, ...extra]) {
-    const clean = raw.trim();
-    if (!clean) continue;
-    const key = clean.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(clean);
-    }
-  }
-  return result;
-}
+/** Details the caller already knows. They win over what the AI says. */
+export type KnownWordDetails = Partial<
+  Pick<
+    IncomingVocabPayload,
+    | "type"
+    | "register"
+    | "region"
+    | "ipa"
+    | "primaryMeaningAr"
+    | "allMeanings"
+    | "nuanceAr"
+    | "mnemonicAr"
+    | "examples"
+    | "cefrLevel"
+  >
+>;
 
 /**
- * Persists or deduplicates an enriched vocabulary payload and creates/boosts its FSRS card
- * across either Demo Store or Live Neon Postgres.
- */
-async function persistVocabWithFsrs(params: {
-  userId: string;
-  incoming: IncomingVocabPayload;
-  now?: Date;
-}): Promise<CaptureResponse> {
-  const now = params.now ?? new Date();
-  const { userId, incoming } = params;
-
-  const db = getDb();
-  const existingRows = await db
-    .select()
-    .from(schema.vocabItems)
-    .where(eq(schema.vocabItems.userId, userId));
-  const existingItems = existingRows.map(rowToVocabDto);
-
-  const merged = await mergeOrCreateVocabItem({
-    existingItems,
-    incoming,
-    userId,
-    now,
-  });
-
-  let card: FsrsCardDto;
-
-  if (merged.status === "created") {
-    const embedding = await generateEmbedding768(
-      `${merged.item.term} — ${merged.item.primaryMeaningAr}`,
-    );
-
-    await db.insert(schema.vocabItems).values({
-      id: merged.item.id,
-      userId,
-      term: merged.item.term,
-      normalizedLemma: merged.item.normalizedLemma,
-      type: merged.item.type,
-      register: merged.item.register,
-      region: merged.item.region,
-      ipa: merged.item.ipa,
-      primaryMeaningAr: merged.item.primaryMeaningAr,
-      allMeanings: merged.item.allMeanings,
-      nuanceAr: merged.item.nuanceAr,
-      mnemonicAr: merged.item.mnemonicAr,
-      examples: merged.item.examples,
-      cefrLevel: merged.item.cefrLevel,
-      tags: merged.item.tags,
-      sourceType: merged.item.sourceType,
-      sourceUrl: merged.item.sourceUrl,
-      sourceContexts: merged.item.sourceContexts,
-      lookupStruggleCount: merged.item.lookupStruggleCount,
-      embedding,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    card = await createInitialFsrsCard({
-      id: crypto.randomUUID(),
-      userId,
-      itemType: "vocab",
-      itemId: merged.item.id,
-      now,
-    });
-
-    await db.insert(schema.fsrsCards).values({
-      id: card.id,
-      userId,
-      itemType: card.itemType,
-      itemId: card.itemId,
-      state: card.state,
-      due: new Date(card.due),
-      stability: card.stability,
-      difficulty: card.difficulty,
-      elapsedDays: card.elapsedDays,
-      scheduledDays: card.scheduledDays,
-      reps: card.reps,
-      lapses: card.lapses,
-      lastReview: null,
-      createdAt: now,
-      updatedAt: now,
-    });
-  } else {
-    const [saved] = await db
-      .update(schema.vocabItems)
-      .set({
-        ...filledVocabText(existingRows, merged),
-        sourceContexts: merged.item.sourceContexts,
-        tags: merged.item.tags,
-        lookupStruggleCount: merged.item.lookupStruggleCount,
-        updatedAt: nextUpdatedAt(now),
-      })
-      .where(
-        and(
-          eq(schema.vocabItems.id, merged.item.id),
-          eq(schema.vocabItems.userId, userId),
-        ),
-      )
-      .returning();
-    // What was really saved: a correction made meanwhile is kept, so it must be shown too.
-    if (saved) merged.item = rowToVocabDto(saved);
-
-    const [existingCardRow] = await db
-      .select()
-      .from(schema.fsrsCards)
-      .where(
-        and(
-          eq(schema.fsrsCards.userId, userId),
-          eq(schema.fsrsCards.itemType, "vocab"),
-          eq(schema.fsrsCards.itemId, merged.item.id),
-        ),
-      )
-      .limit(1);
-
-    if (existingCardRow) {
-      card = await applyStruggleBoost(rowToFsrsCardDto(existingCardRow), now);
-      await db
-        .update(schema.fsrsCards)
-        .set({ due: new Date(card.due), updatedAt: now })
-        .where(eq(schema.fsrsCards.id, card.id));
-    } else {
-      card = await createInitialFsrsCard({
-        id: crypto.randomUUID(),
-        userId,
-        itemType: "vocab",
-        itemId: merged.item.id,
-        now,
-      });
-      await db.insert(schema.fsrsCards).values({
-        id: card.id,
-        userId,
-        itemType: card.itemType,
-        itemId: card.itemId,
-        state: card.state,
-        due: new Date(card.due),
-        stability: card.stability,
-        difficulty: card.difficulty,
-        elapsedDays: card.elapsedDays,
-        scheduledDays: card.scheduledDays,
-        reps: card.reps,
-        lapses: card.lapses,
-        lastReview: null,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-  }
-
-  return {
-    status: merged.status,
-    item: merged.item,
-    card,
-    toastMessage: merged.toastMessage,
-  };
-}
-
-/**
- * Classifies raw captured content with AI/Egyptian-dict enrichment, then persists and schedules FSRS.
+ * Finds the meaning of captured text, with the AI or the built-in dictionary, and saves it
+ * with a review card. A new word is saved under its dictionary form.
  */
 export async function captureAndSchedule(params: {
   userId: string;
@@ -207,7 +48,9 @@ export async function captureAndSchedule(params: {
   sourceType?: string;
   timestampSec?: number;
   tags?: string[];
-  meaningArOverride?: string;
+  known?: KnownWordDetails;
+  /** Set to link the word to this lesson in the same transaction. */
+  lessonId?: string;
 }): Promise<CaptureResponse> {
   const sourceType = params.sourceType?.trim() || "manual";
   const enriched = await classifyCapturedContent({
@@ -217,23 +60,23 @@ export async function captureAndSchedule(params: {
     contextSentence: params.contextSentence,
     sourceType,
   });
+  const known = Object.fromEntries(
+    Object.entries(params.known ?? {}).filter(([, value]) => value !== undefined),
+  );
 
-  const incoming: IncomingVocabPayload = {
-    ...enriched,
-    ...(params.meaningArOverride
-      ? { primaryMeaningAr: params.meaningArOverride }
-      : {}),
-    sourceType,
-    sourceUrl: params.url ?? enriched.sourceUrl ?? null,
-    contextSentence: params.contextSentence ?? enriched.contextSentence,
-    timestampSec: params.timestampSec,
-    tags: mergeTags(enriched.tags, params.tags),
-  };
-
-  return persistVocabWithFsrs({
-    userId: params.userId,
-    incoming,
-  });
+  return saveWord(
+    {
+      ...enriched,
+      ...known,
+      typedTerm: params.text,
+      sourceType,
+      sourceUrl: params.url ?? enriched.sourceUrl ?? null,
+      contextSentence: params.contextSentence ?? enriched.contextSentence,
+      timestampSec: params.timestampSec,
+      tags: [...(enriched.tags ?? []), ...(params.tags ?? [])],
+    },
+    { userId: params.userId, lessonId: params.lessonId },
+  );
 }
 
 /**
@@ -311,10 +154,8 @@ export async function logGrammarMistakeWithFsrs(params: {
     createdAt: now,
   });
 
-  const capture = await persistVocabWithFsrs({
-    userId: params.userId,
-    now,
-    incoming: {
+  const capture = await saveWord(
+    {
       term: params.correctedSentence,
       type: "correction",
       register: "work_safe",
@@ -333,7 +174,8 @@ export async function logGrammarMistakeWithFsrs(params: {
       sourceType: "speaking",
       contextSentence: `Mistake: "${params.userSentence}" → Better: "${params.correctedSentence}"`,
     },
-  });
+    { userId: params.userId, now },
+  );
 
   return { correctionId, capture };
 }

@@ -27,6 +27,8 @@ export function normalizeLemma(input: string): string {
 export interface IncomingVocabPayload {
   id?: string;
   term: string;
+  /** What the learner typed, when `term` is the dictionary form of it. A word saved under either is the same word. */
+  typedTerm?: string;
   type?: VocabType;
   register?: RegisterType | null;
   region?: "US" | "UK" | "Both";
@@ -131,11 +133,13 @@ export async function mergeOrCreateVocabItem({
   const nowIso = now.toISOString();
   const newContext = buildSourceContext(incoming, now);
 
-  const found = existingItems.find(
-    (item) =>
-      item.normalizedLemma === normalized &&
-      (!item.userId || item.userId === userId),
-  );
+  const findByLemma = (lemma: string) =>
+    existingItems.find(
+      (item) => item.normalizedLemma === lemma && (!item.userId || item.userId === userId),
+    );
+  const found =
+    findByLemma(normalized) ??
+    (incoming.typedTerm ? findByLemma(normalizeLemma(incoming.typedTerm)) : undefined);
 
   if (found) {
     const existing = withoutPlaceholders(found);

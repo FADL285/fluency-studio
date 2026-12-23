@@ -1,23 +1,12 @@
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { cefrLevelSchema, editableVocabTypes } from "@/lib/capture/schemas";
-import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
-import { classifyCapturedContent } from "@/lib/ai/client";
-import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import { resolveRequestUser } from "@/lib/auth/session";
-import {
-  getDb,
-  rowToFsrsCardDto,
-  rowToVocabDto,
-  schema,
-} from "@/lib/db";
-import {
-  mergeOrCreateVocabItem,
-  type IncomingVocabPayload,
-} from "@/lib/fsrs/dedup";
-import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
-import type { CaptureResponse, FsrsCardDto, VocabItemDto } from "@/lib/types/domain";
+import { captureAndSchedule } from "@/lib/capture/capture-service";
+import { saveWord } from "@/lib/capture/save-words";
+import { cefrLevelSchema, editableVocabTypes } from "@/lib/capture/schemas";
+import { getDb, rowToVocabDto, schema } from "@/lib/db";
+import type { CaptureResponse, VocabItemDto } from "@/lib/types/domain";
 
 const vocabPostSchema = z
   .object({
@@ -161,210 +150,39 @@ export async function POST(request: Request) {
     );
   }
 
-  const data = parsed.data;
-  const rawTerm = data.term ?? data.text;
-  const effectiveSourceUrl = data.sourceUrl ?? data.url ?? null;
+  const { term, text, url, sourceUrl, sourceType, tags, contextSentence, timestampSec, ...known } =
+    parsed.data;
+  const { primaryMeaningAr } = known;
+  const savedTerm = term ?? text;
+  const link = sourceUrl ?? url;
 
-  let incoming: IncomingVocabPayload;
-  if (!rawTerm || !data.primaryMeaningAr) {
-    const enriched = await classifyCapturedContent({
-      userId: user.id,
-      text: rawTerm,
-      url: effectiveSourceUrl ?? undefined,
-      contextSentence: data.contextSentence,
-      sourceType: data.sourceType,
-    });
-    incoming = {
-      ...enriched,
-      ...(rawTerm ? { term: rawTerm } : {}),
-      ...(data.type ? { type: data.type } : {}),
-      ...(data.register !== undefined ? { register: data.register } : {}),
-      ...(data.region ? { region: data.region } : {}),
-      ...(data.ipa !== undefined ? { ipa: data.ipa } : {}),
-      ...(data.primaryMeaningAr
-        ? { primaryMeaningAr: data.primaryMeaningAr }
-        : {}),
-      ...(data.allMeanings ? { allMeanings: data.allMeanings } : {}),
-      ...(data.nuanceAr !== undefined ? { nuanceAr: data.nuanceAr } : {}),
-      ...(data.mnemonicAr !== undefined ? { mnemonicAr: data.mnemonicAr } : {}),
-      ...(data.examples ? { examples: data.examples } : {}),
-      ...(data.cefrLevel !== undefined ? { cefrLevel: data.cefrLevel } : {}),
-      ...(data.tags ? { tags: data.tags } : {}),
-      ...(data.timestampSec !== undefined
-        ? { timestampSec: data.timestampSec }
-        : {}),
-      sourceType: data.sourceType,
-      sourceUrl: effectiveSourceUrl,
-      contextSentence: data.contextSentence,
-    };
-  } else {
-    incoming = {
-      term: rawTerm,
-      type: data.type,
-      register: data.register,
-      region: data.region,
-      ipa: data.ipa,
-      primaryMeaningAr: data.primaryMeaningAr,
-      allMeanings: data.allMeanings,
-      nuanceAr: data.nuanceAr,
-      mnemonicAr: data.mnemonicAr,
-      examples: data.examples,
-      cefrLevel: data.cefrLevel,
-      tags: data.tags,
-      sourceType: data.sourceType,
-      sourceUrl: effectiveSourceUrl,
-      contextSentence: data.contextSentence,
-      timestampSec: data.timestampSec,
-    };
-  }
+  const response =
+    savedTerm && primaryMeaningAr
+      ? await saveWord(
+          {
+            ...known,
+            term: savedTerm,
+            primaryMeaningAr,
+            sourceType,
+            sourceUrl: link ?? null,
+            tags,
+            contextSentence,
+            timestampSec,
+          },
+          { userId: user.id },
+        )
+      : await captureAndSchedule({
+          userId: user.id,
+          text: savedTerm,
+          url: link ?? undefined,
+          contextSentence,
+          sourceType,
+          timestampSec,
+          tags,
+          known,
+        });
 
-  const now = new Date();
-
-  // Live Neon Postgres mode
-  const db = getDb();
-  const existingRows = await db
-    .select()
-    .from(schema.vocabItems)
-    .where(eq(schema.vocabItems.userId, user.id));
-  const existingItems = existingRows.map(rowToVocabDto);
-
-  const merged = await mergeOrCreateVocabItem({
-    existingItems,
-    incoming,
-    userId: user.id,
-    now,
-  });
-
-  let card: FsrsCardDto;
-
-  if (merged.status === "created") {
-    const embedding = await generateEmbedding768(
-      `${merged.item.term} — ${merged.item.primaryMeaningAr}`,
-    );
-
-    await db.insert(schema.vocabItems).values({
-      id: merged.item.id,
-      userId: user.id,
-      term: merged.item.term,
-      normalizedLemma: merged.item.normalizedLemma,
-      type: merged.item.type,
-      register: merged.item.register,
-      region: merged.item.region,
-      ipa: merged.item.ipa,
-      primaryMeaningAr: merged.item.primaryMeaningAr,
-      allMeanings: merged.item.allMeanings,
-      nuanceAr: merged.item.nuanceAr,
-      mnemonicAr: merged.item.mnemonicAr,
-      examples: merged.item.examples,
-      cefrLevel: merged.item.cefrLevel,
-      tags: merged.item.tags,
-      sourceType: merged.item.sourceType,
-      sourceUrl: merged.item.sourceUrl,
-      sourceContexts: merged.item.sourceContexts,
-      lookupStruggleCount: merged.item.lookupStruggleCount,
-      embedding,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    card = await createInitialFsrsCard({
-      id: crypto.randomUUID(),
-      userId: user.id,
-      itemType: "vocab",
-      itemId: merged.item.id,
-      now,
-    });
-
-    await db.insert(schema.fsrsCards).values({
-      id: card.id,
-      userId: user.id,
-      itemType: card.itemType,
-      itemId: card.itemId,
-      state: card.state,
-      due: new Date(card.due),
-      stability: card.stability,
-      difficulty: card.difficulty,
-      elapsedDays: card.elapsedDays,
-      scheduledDays: card.scheduledDays,
-      reps: card.reps,
-      lapses: card.lapses,
-      lastReview: null,
-      createdAt: now,
-      updatedAt: now,
-    });
-  } else {
-    const [saved] = await db
-      .update(schema.vocabItems)
-      .set({
-        ...filledVocabText(existingRows, merged),
-        sourceContexts: merged.item.sourceContexts,
-        tags: merged.item.tags,
-        lookupStruggleCount: merged.item.lookupStruggleCount,
-        updatedAt: nextUpdatedAt(now),
-      })
-      .where(
-        and(
-          eq(schema.vocabItems.id, merged.item.id),
-          eq(schema.vocabItems.userId, user.id),
-        ),
-      )
-      .returning();
-    // What was really saved: a correction made meanwhile is kept, so it must be shown too.
-    if (saved) merged.item = rowToVocabDto(saved);
-
-    const [existingCardRow] = await db
-      .select()
-      .from(schema.fsrsCards)
-      .where(
-        and(
-          eq(schema.fsrsCards.userId, user.id),
-          eq(schema.fsrsCards.itemType, "vocab"),
-          eq(schema.fsrsCards.itemId, merged.item.id),
-        ),
-      )
-      .limit(1);
-
-    if (existingCardRow) {
-      card = await applyStruggleBoost(rowToFsrsCardDto(existingCardRow), now);
-      await db
-        .update(schema.fsrsCards)
-        .set({ due: new Date(card.due), updatedAt: now })
-        .where(eq(schema.fsrsCards.id, card.id));
-    } else {
-      card = await createInitialFsrsCard({
-        id: crypto.randomUUID(),
-        userId: user.id,
-        itemType: "vocab",
-        itemId: merged.item.id,
-        now,
-      });
-      await db.insert(schema.fsrsCards).values({
-        id: card.id,
-        userId: user.id,
-        itemType: card.itemType,
-        itemId: card.itemId,
-        state: card.state,
-        due: new Date(card.due),
-        stability: card.stability,
-        difficulty: card.difficulty,
-        elapsedDays: card.elapsedDays,
-        scheduledDays: card.scheduledDays,
-        reps: card.reps,
-        lapses: card.lapses,
-        lastReview: null,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-  }
-
-  const response: CaptureResponse = {
-    status: merged.status,
-    item: merged.item,
-    card,
-    toastMessage: merged.toastMessage,
-  };
-  return NextResponse.json(response, {
-    status: merged.status === "created" ? 201 : 200,
+  return NextResponse.json(response satisfies CaptureResponse, {
+    status: response.status === "created" ? 201 : 200,
   });
 }

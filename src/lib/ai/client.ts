@@ -206,23 +206,20 @@ const DEMO_DICTIONARY: Record<string, BuiltInLookupEntry> = {
   },
 };
 
+/** "figures out", "figured out" and "figuring out" for "figure out". */
+function inflectedForms(term: string): string[] {
+  const [verb, ...rest] = term.split(" ");
+  const stem = verb.replace(/e$/, "");
+  return [`${verb}s`, `${stem}ed`, `${stem}ing`].map((form) => [form, ...rest].join(" "));
+}
+
+/** Only the entry itself or a form of it: a near match would save the wrong meaning. */
 function findDictionaryEntry(word: string): BuiltInLookupEntry | null {
-  const normalized = normalizeLemma(word);
-  if (DEMO_DICTIONARY[normalized]) {
-    return DEMO_DICTIONARY[normalized];
-  }
-  // Simple plural / past-tense stem fallback for demo lookup
-  for (const [key, entry] of Object.entries(DEMO_DICTIONARY)) {
-    if (
-      normalized.startsWith(key) ||
-      key.startsWith(normalized) ||
-      (normalized.endsWith("ed") && key.includes(normalized.slice(0, -2))) ||
-      (normalized.endsWith("s") && key === normalized.slice(0, -1))
-    ) {
-      return entry;
-    }
-  }
-  return null;
+  const lemma = normalizeLemma(word);
+  const key = Object.keys(DEMO_DICTIONARY).find(
+    (term) => term === lemma || inflectedForms(term).includes(lemma),
+  );
+  return key ? DEMO_DICTIONARY[key] : null;
 }
 
 const UNAVAILABLE_AR: Record<NoAnswerReason, string> = {
