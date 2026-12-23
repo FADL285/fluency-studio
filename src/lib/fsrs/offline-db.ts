@@ -1,6 +1,6 @@
 import { withoutPlaceholders } from "@/lib/ai/placeholder";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { FsrsDueCardView, FsrsRatingKey } from "@/lib/types/domain";
+import type { FsrsDueCardView, FsrsRatingKey, VocabItemDto } from "@/lib/types/domain";
 
 interface CachedDueCardRecord {
   id: string;
@@ -61,6 +61,27 @@ const DEFAULT_USER_SCOPE = "demo-learner-local";
 
 function normalizeUserScope(userId?: string): string {
   return userId?.trim() || DEFAULT_USER_SCOPE;
+}
+
+/** Puts a corrected word into the saved due cards, so an offline review shows the new text. */
+export async function updateCachedVocab(item: VocabItemDto, userId?: string): Promise<void> {
+  const db = await getOfflineDb();
+  if (!db) return;
+
+  const scope = normalizeUserScope(userId);
+  const tx = db.transaction("dueCards", "readwrite");
+  for (const record of await tx.store.getAll()) {
+    const cached = record.view.vocab;
+    // Two saves can answer out of order; keep the newer text (ISO dates sort as strings).
+    if (
+      (record.userId ?? DEFAULT_USER_SCOPE) === scope &&
+      cached?.id === item.id &&
+      cached.updatedAt <= item.updatedAt
+    ) {
+      await tx.store.put({ ...record, view: { ...record.view, vocab: item } });
+    }
+  }
+  await tx.done;
 }
 
 /**

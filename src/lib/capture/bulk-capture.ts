@@ -3,6 +3,7 @@ import { type SQL, and, desc, eq, inArray, isNull, notInArray, sql } from "drizz
 import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
 import { generateEmbedding768, generateEmbeddings768 } from "@/lib/ai/embeddings";
 import { mapWithConcurrency } from "@/lib/concurrency";
+import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
 import { getDb, rowToFsrsCardDto, rowToVocabDto, schema } from "@/lib/db";
 import { mergeOrCreateVocabItem, type MergeOrCreateVocabResult } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
@@ -124,11 +125,11 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
       db
         .update(schema.vocabItems)
         .set({
-          ...filled,
+          ...filledVocabText(vocabRows, { item, filled }),
           sourceContexts: item.sourceContexts,
           tags: item.tags,
           lookupStruggleCount: sql`${schema.vocabItems.lookupStruggleCount} + 1`,
-          updatedAt: now,
+          updatedAt: nextUpdatedAt(now),
         })
         .where(and(eq(schema.vocabItems.id, item.id), eq(schema.vocabItems.userId, userId))),
     );
@@ -252,7 +253,10 @@ async function indexItems(wordFilter: SQL | undefined, ruleFilter: SQL | undefin
   if (!vectors) return;
   const updates: BatchQueries[number][] = [
     ...words.map((word, i) =>
-      db.update(vocabItems).set({ embedding: vectors[i] }).where(eq(vocabItems.id, word.id)),
+      db.update(vocabItems).set({ embedding: vectors[i] }).where(
+        // A meaning edited since the read has its own indexing run; this vector is stale.
+        and(eq(vocabItems.id, word.id), eq(vocabItems.primaryMeaningAr, word.meaning)),
+      ),
     ),
     ...rules.map((rule, i) =>
       db
@@ -266,11 +270,20 @@ async function indexItems(wordFilter: SQL | undefined, ruleFilter: SQL | undefin
 
 const ENRICH_CONCURRENCY = 4;
 
+/** `filler` when the saved list is empty, otherwise the saved list. */
+function fillEmptyList(
+  column: typeof schema.vocabItems.allMeanings | typeof schema.vocabItems.examples,
+  filler: unknown[],
+): SQL {
+  return sql`case when jsonb_array_length(${column}) = 0 then ${sql.param(filler, column)} else ${column} end`;
+}
+
 /**
  * Adds IPA, nuance, other meanings, examples, CEFR level and an embedding to
  * words pasted with only a meaning. Runs after the response, so it stops starting new
  * words once `deadline` (epoch ms) passes and skips a word whose AI call fails: that word
- * keeps its meaning and card. The learner's own meaning is never replaced.
+ * keeps its meaning and card. Only empty details are filled: these words were saved without
+ * any, so text found there was written by the learner since.
  */
 export async function enrichSavedWords(
   userId: string,
@@ -296,28 +309,32 @@ export async function enrichSavedWords(
         generateEmbedding768(`${row.term} — ${row.primaryMeaningAr}`),
       ]);
       const allMeanings = Array.isArray(data.allMeanings) ? data.allMeanings : [];
-      await db
-        .update(schema.vocabItems)
+      const { vocabItems } = schema;
+      const examples = allMeanings.slice(0, 2).map((meaning) => ({
+        sentenceEn: meaning.exampleEn,
+        meaningAr: meaning.exampleAr ?? meaning.meaningAr,
+        contextTag: "everyday" as const,
+      }));
+      // Decided per field while writing: text the learner added while the AI was working
+      // stays, and the word still gets the rest of its details.
+      const updated = await db
+        .update(vocabItems)
         .set({
           ipa: data.ipa || null,
-          nuanceAr: data.contextExplanationAr || null,
-          allMeanings,
-          examples: allMeanings.slice(0, 2).map((meaning) => ({
-            sentenceEn: meaning.exampleEn,
-            meaningAr: meaning.exampleAr ?? meaning.meaningAr,
-            contextTag: "everyday" as const,
-          })),
+          nuanceAr: sql`coalesce(nullif(${vocabItems.nuanceAr}, ''), ${data.contextExplanationAr || null})`,
+          allMeanings: fillEmptyList(vocabItems.allMeanings, allMeanings),
+          examples: fillEmptyList(vocabItems.examples, examples),
           cefrLevel: data.cefrLevel ?? row.cefrLevel,
-          embedding,
+          ...(embedding
+            ? {
+                embedding: sql`case when ${vocabItems.primaryMeaningAr} = ${row.primaryMeaningAr}
+                  then ${sql.param(embedding, vocabItems.embedding)} else ${vocabItems.embedding} end`,
+              }
+            : {}),
         })
-        .where(
-          and(
-            eq(schema.vocabItems.id, row.id),
-            eq(schema.vocabItems.userId, userId),
-            isNull(schema.vocabItems.ipa),
-          ),
-        );
-      return true;
+        .where(and(eq(vocabItems.id, row.id), eq(vocabItems.userId, userId), isNull(vocabItems.ipa)))
+        .returning({ id: vocabItems.id });
+      return updated.length > 0;
     } catch (error) {
       console.warn("[import] word details skipped:", error instanceof Error ? error.message : error);
       return false;

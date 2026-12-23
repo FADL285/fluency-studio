@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cefrLevelSchema } from "@/lib/capture/schemas";
+import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
 import { classifyCapturedContent } from "@/lib/ai/client";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import { resolveRequestUser } from "@/lib/auth/session";
@@ -294,21 +295,24 @@ export async function POST(request: Request) {
       updatedAt: now,
     });
   } else {
-    await db
+    const [saved] = await db
       .update(schema.vocabItems)
       .set({
-        ...merged.filled,
+        ...filledVocabText(existingRows, merged),
         sourceContexts: merged.item.sourceContexts,
         tags: merged.item.tags,
         lookupStruggleCount: merged.item.lookupStruggleCount,
-        updatedAt: now,
+        updatedAt: nextUpdatedAt(now),
       })
       .where(
         and(
           eq(schema.vocabItems.id, merged.item.id),
           eq(schema.vocabItems.userId, user.id),
         ),
-      );
+      )
+      .returning();
+    // What was really saved: a correction made meanwhile is kept, so it must be shown too.
+    if (saved) merged.item = rowToVocabDto(saved);
 
     const [existingCardRow] = await db
       .select()

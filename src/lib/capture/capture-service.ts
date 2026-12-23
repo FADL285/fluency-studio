@@ -15,6 +15,7 @@ import {
   type IncomingVocabPayload,
 } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
+import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
 import type {
   CaptureResponse,
   CefrLevel,
@@ -122,21 +123,24 @@ async function persistVocabWithFsrs(params: {
       updatedAt: now,
     });
   } else {
-    await db
+    const [saved] = await db
       .update(schema.vocabItems)
       .set({
-        ...merged.filled,
+        ...filledVocabText(existingRows, merged),
         sourceContexts: merged.item.sourceContexts,
         tags: merged.item.tags,
         lookupStruggleCount: merged.item.lookupStruggleCount,
-        updatedAt: now,
+        updatedAt: nextUpdatedAt(now),
       })
       .where(
         and(
           eq(schema.vocabItems.id, merged.item.id),
           eq(schema.vocabItems.userId, userId),
         ),
-      );
+      )
+      .returning();
+    // What was really saved: a correction made meanwhile is kept, so it must be shown too.
+    if (saved) merged.item = rowToVocabDto(saved);
 
     const [existingCardRow] = await db
       .select()

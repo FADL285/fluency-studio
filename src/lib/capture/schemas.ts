@@ -21,6 +21,31 @@ export const captureRequestSchema = z
     message: "Provide either text or a valid url to capture.",
   });
 
+const arabicText = (max: number) => z.string().trim().max(max);
+
+/** A correction to a saved word's Arabic text. An empty explanation or memory tip removes it. */
+export const vocabEditSchema = z.object({
+  primaryMeaningAr: arabicText(500).min(1).optional(),
+  nuanceAr: arabicText(4000).optional(),
+  mnemonicAr: arabicText(2000).optional(),
+  /** New translations for saved example sentences, matched by the English sentence. */
+  examples: z
+    .array(z.object({ sentenceEn: z.string().trim().min(1), meaningAr: arabicText(2000).min(1) }))
+    .max(100)
+    .optional(),
+  /** New text for entries of the "All meanings" list, by their position in it (from 0). */
+  meanings: z
+    .array(
+      z.object({
+        index: z.number().int().nonnegative(),
+        meaningAr: arabicText(500).min(1).optional(),
+        nuanceAr: arabicText(2000).optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
+});
+
 /**
  * Zod validation schemas for Fluency Studio MCP server tools.
  */
@@ -32,6 +57,21 @@ export const mcpToolSchemas = {
     sourceType: z.string().trim().min(1).optional().default("mcp"),
     sourceUrl: z.string().trim().url().optional(),
     tags: z.array(z.string().trim().min(1)).optional(),
+  }),
+
+  update_vocabulary_item: z.object({
+    term: z.string().trim().min(1).describe("The saved English word or phrase to correct."),
+    meaningAr: vocabEditSchema.shape.primaryMeaningAr.describe("New short Egyptian Arabic meaning."),
+    explanationAr: vocabEditSchema.shape.nuanceAr.describe(
+      "New Egyptian Arabic explanation (nuanceAr in search results). Replaces the whole text.",
+    ),
+    memoryTipAr: vocabEditSchema.shape.mnemonicAr.describe("New Egyptian Arabic memory tip."),
+    examples: vocabEditSchema.shape.examples.describe(
+      "New Arabic translations for saved example sentences. sentenceEn must match the saved sentence.",
+    ),
+    meanings: vocabEditSchema.shape.meanings.describe(
+      "New text for entries of allMeanings in search results. index is the entry's position, from 0.",
+    ),
   }),
 
   log_grammar_mistake: z.object({

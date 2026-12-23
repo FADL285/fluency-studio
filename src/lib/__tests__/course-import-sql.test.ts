@@ -220,6 +220,38 @@ describe("saving an imported lesson", () => {
     expect(await wordsOf("import-ai-down")).toHaveLength(3);
   });
 
+  it("keeps an explanation the learner wrote before or while the details were being filled in", async () => {
+    const userId = "import-own-text";
+    const course = await newCourse(userId);
+    const { addWordsToLessonForUser, createLessonForUser } = await import("@/lib/courses/store");
+    const { enrichSavedWords } = await import("@/lib/capture/bulk-capture");
+    const { updateVocabForUser } = await import("@/lib/capture/update-vocab");
+    const lesson = await createLessonForUser(userId, course.id, "L1");
+    let ids: string[] = [];
+    await addWordsToLessonForUser(
+      userId,
+      lesson.id,
+      [
+        { term: "written before", meaning: "قبل" },
+        { term: "written during", meaning: "أثناء" },
+      ],
+      { onSavedWithoutDetails: (saved) => (ids = saved) },
+    );
+    await updateVocabForUser(userId, { term: "written before" }, { nuanceAr: "شرحي أنا" });
+    const answer = ai.analyze.getMockImplementation();
+    ai.analyze.mockImplementation(async (...args) => {
+      await updateVocabForUser(userId, { term: "written during" }, { nuanceAr: "شرحي أنا" });
+      return answer?.(...args);
+    });
+
+    expect(await enrichSavedWords(userId, ids, Date.now() + 60_000)).toEqual({ enriched: 2, skipped: 0 });
+
+    const saved = (await wordsOf(userId)).filter((word) => ids.includes(word.id));
+    expect(saved.map((word) => word.nuanceAr)).toEqual(["شرحي أنا", "شرحي أنا"]);
+    // Both still get the rest of their details.
+    expect(saved.every((word) => word.ipa && word.allMeanings.length > 0)).toBe(true);
+  });
+
   it("does not duplicate a word another tab saved between the read and the write", async () => {
     const course = await newCourse("import-race");
     const { addWordsForUser, createLessonForUser, getLessonDetailForUser } = await import("@/lib/courses/store");
