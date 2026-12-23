@@ -14,7 +14,7 @@ import ConsentClient from "./consent-client";
 export const dynamic = "force-dynamic";
 
 const permissions: Record<string, string> = {
-  "mcp:tools": "Read, save and correct vocabulary, log grammar mistakes, search study notes and inspect weaknesses.",
+  "mcp:tools": "Read, save and correct vocabulary, log grammar mistakes, search study notes and inspect weaknesses. Read your courses and lessons, add new ones, read the cards you have due and record your review results.",
   openid: "Identify your account.",
   profile: "Read your profile.",
   email: "Read your email address.",

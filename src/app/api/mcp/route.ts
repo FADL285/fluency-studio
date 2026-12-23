@@ -11,6 +11,7 @@ import {
 } from "@/lib/capture/capture-service";
 import { mcpToolSchemas } from "@/lib/capture/schemas";
 import { updateVocabForUser, VocabEditConflictError } from "@/lib/capture/update-vocab";
+import { registerStudyTools } from "@/lib/mcp/study-tools";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
 import { activeUser, DEMO_USER, extractApiKeyToken, verifyApiKeyHeader } from "@/lib/auth/session";
@@ -356,6 +357,7 @@ function createFluencyMcpServer(userId: string): McpServer {
     },
   );
 
+  registerStudyTools(server, userId);
   return server;
 }
 

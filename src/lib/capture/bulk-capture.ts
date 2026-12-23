@@ -28,6 +28,8 @@ interface BulkSaveInput {
   sourceUrl?: string;
   tags: string[];
   now?: Date;
+  /** A word already saved is linked, without counting as a struggle or moving its review closer. */
+  repeatable?: boolean;
 }
 
 export interface BulkSaveResult {
@@ -99,8 +101,9 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
     if (status === "created") created.push(item);
     else updated.push({ item, filled });
     const card = status === "created" ? undefined : cardByItem.get(item.id);
-    if (card) boostedCards.push(await applyStruggleBoost(card, now));
-    else {
+    if (card) {
+      if (!input.repeatable) boostedCards.push(await applyStruggleBoost(card, now));
+    } else {
       newCards.push(
         await createInitialFsrsCard({
           id: crypto.randomUUID(),
@@ -129,7 +132,9 @@ async function saveOnce(input: BulkSaveInput): Promise<BulkSaveResult> {
           ...filledVocabText(vocabRows, { item, filled }),
           sourceContexts: item.sourceContexts,
           tags: item.tags,
-          lookupStruggleCount: sql`${schema.vocabItems.lookupStruggleCount} + 1`,
+          ...(input.repeatable
+            ? {}
+            : { lookupStruggleCount: sql`${schema.vocabItems.lookupStruggleCount} + 1` }),
           updatedAt: nextUpdatedAt(now),
         })
         .where(and(eq(schema.vocabItems.id, item.id), eq(schema.vocabItems.userId, userId))),

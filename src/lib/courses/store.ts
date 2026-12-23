@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { saveWordsWithMeaning } from "@/lib/capture/bulk-capture";
 import { captureAndSchedule } from "@/lib/capture/capture-service";
@@ -20,6 +21,7 @@ import type {
   GrammarNoteDto,
   VocabItemDto,
 } from "@/lib/types/domain";
+import { isSameGrammarTopic, titleKey } from "@/lib/courses/dedup";
 import type { ParsedWordLine } from "@/lib/courses/parse";
 import type {
   AddWordsResult,
@@ -240,6 +242,16 @@ export async function createCourseForUser(
   return toCourseSummary(record, [], [], new Map());
 }
 
+function toCourseDetail(course: CourseRecord, graph: CourseGraph): CourseDetailDto {
+  return {
+    course: toCourseSummary(course, graph.lessons, graph.items, graph.cardsByKey),
+    lessons: graph.lessons
+      .filter((lesson) => lesson.courseId === course.id)
+      .sort((a, b) => a.position - b.position)
+      .map((lesson) => toLessonSummary(lesson, graph.items, graph.cardsByKey)),
+  };
+}
+
 export async function getCourseDetailForUser(
   userId: string,
   courseId: string,
@@ -247,16 +259,13 @@ export async function getCourseDetailForUser(
   const graph = await loadCourseGraph(userId);
   const course = graph.courses.find((c) => c.id === courseId);
   if (!course) throw new CourseNotFoundError("course");
+  return toCourseDetail(course, graph);
+}
 
-  const lessons = graph.lessons
-    .filter((lesson) => lesson.courseId === courseId)
-    .sort((a, b) => a.position - b.position)
-    .map((lesson) => toLessonSummary(lesson, graph.items, graph.cardsByKey));
-
-  return {
-    course: toCourseSummary(course, graph.lessons, graph.items, graph.cardsByKey),
-    lessons,
-  };
+/** Every course with its lessons, most recently used first. */
+export async function listCourseDetailsForUser(userId: string): Promise<CourseDetailDto[]> {
+  const graph = await loadCourseGraph(userId);
+  return graph.courses.map((course) => toCourseDetail(course, graph));
 }
 
 export async function deleteCourseForUser(userId: string, courseId: string): Promise<void> {
@@ -456,6 +465,8 @@ export async function addWordsToLessonForUser(
 interface AddWordsOptions {
   sourceUrl?: string;
   tags?: string[];
+  /** See `BulkSaveInput.repeatable`. */
+  repeatable?: boolean;
   /**
    * Gets the ids of new words saved with the meaning they came with, without
    * the AI. Routes finish them after the response: `enrichSavedWords` for pasted
@@ -512,6 +523,7 @@ export async function addWordsForUser(
         sourceUrl: options.sourceUrl,
         tags,
         now,
+        repeatable: options.repeatable,
       });
       result.added += saved.created;
       result.alreadySaved += saved.deduplicated;
@@ -557,7 +569,13 @@ export async function addGrammarToLessonForUser(
   lessonId: string,
   input: { title: string; explanation: string; examples: string[] },
 ): Promise<GrammarNoteDto> {
-  return addGrammarForUser(userId, lessonId, input);
+  return (await addGrammarForUser(userId, lessonId, input)).note;
+}
+
+/** The same id for the same rule. A heading like "Grammar focus" fits many, so the explanation tells them apart. */
+function repeatableRuleId(userId: string, title: string, explanation: string): string {
+  const key = isSameGrammarTopic(title, title) ? [titleKey(title)] : [titleKey(title), explanation.trim()];
+  return `rule_${createHash("sha256").update(JSON.stringify([userId, ...key])).digest("hex").slice(0, 32)}`;
 }
 
 /** Saves a grammar note with its own review card, in a lesson or (lessonId null) on its own. */
@@ -565,13 +583,18 @@ export async function addGrammarForUser(
   userId: string,
   lessonId: string | null,
   input: { title: string; explanation: string; examples: string[] },
-  options: { /** Saves without waiting for the AI; see `indexImportedItems`. */ skipEmbedding?: boolean } = {},
-): Promise<GrammarNoteDto> {
+  options: {
+    /** Saves without waiting for the AI; see `indexImportedItems`. */
+    skipEmbedding?: boolean;
+    /** The id is made from the rule itself, so saving it twice at once makes one note and card. */
+    repeatable?: boolean;
+  } = {},
+): Promise<{ note: GrammarNoteDto; /** False when another save got to this rule first. */ created: boolean }> {
   const lesson = lessonId ? await findLesson(userId, lessonId) : null;
   const now = new Date();
 
   const note: GrammarNoteDto = {
-    id: crypto.randomUUID(),
+    id: options.repeatable ? repeatableRuleId(userId, input.title, input.explanation) : crypto.randomUUID(),
     userId,
     title: input.title.trim(),
     cefrLevel: "B1",
@@ -610,7 +633,7 @@ export async function addGrammarForUser(
       embedding,
       createdAt: now,
       updatedAt: now,
-    });
+    }).onConflictDoNothing().returning({ id: schema.grammarNotes.id });
   const cardInsert = db.insert(schema.fsrsCards).values({
       id: card.id,
       userId,
@@ -627,12 +650,12 @@ export async function addGrammarForUser(
       lastReview: null,
       createdAt: now,
       updatedAt: now,
-    });
+    }).onConflictDoNothing();
   if (!lesson) {
-    await db.batch([noteInsert, cardInsert]);
-    return note;
+    const [inserted] = await db.batch([noteInsert, cardInsert]);
+    return { note, created: inserted.length > 0 };
   }
-  await db.batch([
+  const [inserted] = await db.batch([
     noteInsert,
     cardInsert,
     db.insert(schema.lessonItems).values({
@@ -642,7 +665,7 @@ export async function addGrammarForUser(
       itemType: "grammar",
       itemId: note.id,
       createdAt: now,
-    }),
+    }).onConflictDoNothing(),
     db
       .update(schema.courseLessons)
       .set({ updatedAt: now })
@@ -652,7 +675,7 @@ export async function addGrammarForUser(
       .set({ updatedAt: now })
       .where(eq(schema.courses.id, lesson.courseId)),
   ]);
-  return note;
+  return { note, created: inserted.length > 0 };
 }
 
 // ============================================================================
@@ -671,7 +694,7 @@ export async function getScopedCardKeys(
 
   if (scope.lessonId) {
     const lesson = graph.lessons.find((l) => l.id === scope.lessonId);
-    if (!lesson) return null;
+    if (!lesson || (scope.courseId && lesson.courseId !== scope.courseId)) return null;
     return {
       label: lesson.title,
       keys: new Set(

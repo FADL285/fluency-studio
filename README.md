@@ -216,13 +216,18 @@ curl -X POST http://localhost:3000/api/capture \
 
 ### Official Remote MCP Server (`/api/mcp`)
 
-Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 5 tools:
+Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 10 tools:
 
 - `save_vocabulary_item`
 - `update_vocabulary_item` (corrects the Arabic text or type of a saved word)
 - `log_grammar_mistake`
 - `search_study_notes`
 - `get_weaknesses`
+- `list_courses` (courses with their lessons and due counts)
+- `get_lesson` (the words and grammar rules of one lesson)
+- `add_lesson` (a whole lesson into an existing or new course; safe to repeat)
+- `get_due_reviews` (the cards to quiz the learner on now)
+- `record_review` (rates a due card and schedules its next review)
 
 #### Enable OAuth 2.1
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSameGrammarTopic, isSameTerm } from "@/lib/courses/dedup";
+import { isSameGrammarRule, isSameGrammarTopic, isSameTerm } from "@/lib/courses/dedup";
 
 describe("isSameTerm", () => {
   it("matches inflected forms of the same word or phrase", () => {
@@ -36,6 +36,17 @@ describe("isSameTerm", () => {
 });
 
 describe("isSameGrammarTopic", () => {
+  it("matches a title of only small words with itself, but never a bare heading", () => {
+    expect(isSameGrammarTopic("in / on", " In /  on")).toBe(true);
+    expect(isSameGrammarTopic("in / on", "to / for")).toBe(false);
+    for (const heading of ["Grammar rules", "Grammar focus", "Unit 3"]) {
+      expect(isSameGrammarTopic(heading, heading)).toBe(false);
+      const rule = { title: heading, explanationAr: "شرح" };
+      expect(isSameGrammarRule(rule, { ...rule })).toBe(true);
+      expect(isSameGrammarRule(rule, { ...rule, explanationAr: "شرح تاني" })).toBe(false);
+    }
+  });
+
   it("matches the same rule written differently", () => {
     expect(isSameGrammarTopic("First conditional", "The first conditional (real future)")).toBe(true);
     expect(isSameGrammarTopic("Present perfect with just, already, yet", "Present perfect: just / already / yet")).toBe(true);

@@ -28,7 +28,7 @@ import {
   linkExistingItemsToLesson,
 } from "@/lib/courses/store";
 import { mapWithConcurrency } from "@/lib/concurrency";
-import { isSameGrammarTopic, isSameTerm } from "@/lib/courses/dedup";
+import { isSameGrammarRule, isSameTerm } from "@/lib/courses/dedup";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 
 /** A problem the learner can fix (bad link, unreadable slides), shown as-is. */
@@ -277,7 +277,7 @@ export async function annotatePreview(
       return similar ? { ...word, status: "similar", existingTerm: similar.term } : { ...word, status: "new" };
     }),
     grammar: preview.grammar.map((rule) => {
-      const match = ownGrammar.find((note) => isSameGrammarTopic(note.title, rule.title));
+      const match = ownGrammar.find((note) => isSameGrammarRule(note, rule));
       if (!match) return { ...rule, status: "new" };
       return {
         ...rule,
@@ -300,7 +300,7 @@ async function markExistingGrammar(userId: string, rules: ImportedGrammar[]): Pr
   const ownGrammar = snapshot.grammar.filter((note) => owned.has(note.id));
   return rules.map((rule) => {
     if (rule.existingId) return rule;
-    const match = ownGrammar.find((note) => isSameGrammarTopic(note.title, rule.title));
+    const match = ownGrammar.find((note) => isSameGrammarRule(note, rule));
     return match ? { ...rule, existingId: match.id, status: "saved" as const } : rule;
   });
 }
@@ -342,6 +342,11 @@ export async function importForUser(
   options: {
     /** Gets the ids of what was saved, for the route to pass to `indexImportedItems`. */
     onSaved?: (ids: { vocabIds: string[]; grammarIds: string[] }) => void;
+    /**
+     * For callers that repeat a save, or send it several times at once: an item that another
+     * save got to first is linked, never duplicated or counted as a struggle.
+     */
+    repeatable?: boolean;
   } = {},
 ): Promise<SessionImportResult> {
   const { destination } = input;
@@ -422,6 +427,7 @@ export async function importForUser(
         {
           sourceUrl: input.sourceUrl,
           tags: lessonId ? [] : [input.title].filter(Boolean),
+          repeatable: options.repeatable,
           onSavedWithoutDetails: (ids) => vocabIds.push(...ids),
         },
       );
@@ -435,16 +441,19 @@ export async function importForUser(
   failedWords.push(...newWords.filter((word) => failedTermSet.has(word.term)));
 
   let grammarAdded = 0;
+  let grammarAlreadySaved = 0;
   await mapWithConcurrency(newGrammar, 4, async (rule) => {
     try {
-      const note = await addGrammarForUser(
+      const { note, created } = await addGrammarForUser(
         userId,
         lessonId,
         { title: rule.title, explanation: rule.explanationAr, examples: rule.examples },
-        { skipEmbedding: true },
+        { skipEmbedding: true, repeatable: options.repeatable },
       );
-      grammarIds.push(note.id);
-      grammarAdded += 1;
+      if (created) {
+        grammarIds.push(note.id);
+        grammarAdded += 1;
+      } else grammarAlreadySaved += 1;
     } catch {
       failedGrammar.push(rule);
     }
@@ -453,11 +462,11 @@ export async function importForUser(
 
   return {
     lessonId,
-    linked,
+    linked: linked + (lessonId ? grammarAlreadySaved : 0),
     wordsAdded: words.added,
     wordsAlreadySaved: words.alreadySaved,
     grammarAdded,
-    skipped: lessonId ? 0 : existingWords.length + existingGrammar.length,
+    skipped: lessonId ? 0 : existingWords.length + existingGrammar.length + grammarAlreadySaved,
     failedWords,
     failedGrammar,
   };
