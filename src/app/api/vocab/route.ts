@@ -295,7 +295,7 @@ export async function POST(request: Request) {
       updatedAt: now,
     });
   } else {
-    await db
+    const [saved] = await db
       .update(schema.vocabItems)
       .set({
         ...mergedVocabText(existingRows, merged.item),
@@ -309,7 +309,10 @@ export async function POST(request: Request) {
           eq(schema.vocabItems.id, merged.item.id),
           eq(schema.vocabItems.userId, user.id),
         ),
-      );
+      )
+      .returning();
+    // What was really saved: a correction made meanwhile is kept, so it must be shown too.
+    if (saved) merged.item = rowToVocabDto(saved);
 
     const [existingCardRow] = await db
       .select()

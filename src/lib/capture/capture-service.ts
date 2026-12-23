@@ -123,7 +123,7 @@ async function persistVocabWithFsrs(params: {
       updatedAt: now,
     });
   } else {
-    await db
+    const [saved] = await db
       .update(schema.vocabItems)
       .set({
         ...mergedVocabText(existingRows, merged.item),
@@ -137,7 +137,10 @@ async function persistVocabWithFsrs(params: {
           eq(schema.vocabItems.id, merged.item.id),
           eq(schema.vocabItems.userId, userId),
         ),
-      );
+      )
+      .returning();
+    // What was really saved: a correction made meanwhile is kept, so it must be shown too.
+    if (saved) merged.item = rowToVocabDto(saved);
 
     const [existingCardRow] = await db
       .select()

@@ -29,14 +29,24 @@ export function EditWordSheet({
   onClose: (closed: VocabItemDto) => void;
   onSaved: (item: VocabItemDto) => void;
 }) {
+  const [saving, setSaving] = React.useState(false);
   // Keep the last word while the sheet slides away, so it does not close empty.
   const [shown, setShown] = React.useState(item);
   if (item && item !== shown) setShown(item);
 
   return (
-    <Drawer open={item !== null} onOpenChange={(open) => !open && item && onClose(item)}>
+    <Drawer open={item !== null} onOpenChange={(open) => !open && !saving && item && onClose(item)}>
       <DrawerContent>
-        {shown ? <EditWordForm key={shown.id} item={shown} onClose={onClose} onSaved={onSaved} /> : null}
+        {shown ? (
+          <EditWordForm
+            key={shown.id}
+            item={shown}
+            saving={saving}
+            setSaving={setSaving}
+            onClose={onClose}
+            onSaved={onSaved}
+          />
+        ) : null}
       </DrawerContent>
     </Drawer>
   );
@@ -44,10 +54,15 @@ export function EditWordSheet({
 
 function EditWordForm({
   item,
+  saving,
+  setSaving,
   onClose,
   onSaved,
 }: {
   item: VocabItemDto;
+  /** The sheet stays open while saving, so a review can't go on with the old text. */
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
   onClose: (closed: VocabItemDto) => void;
   onSaved: (item: VocabItemDto) => void;
 }) {
@@ -59,7 +74,6 @@ function EditWordForm({
   const [meanings, setMeanings] = React.useState(
     item.allMeanings.map((m) => ({ meaningAr: m.meaningAr, nuanceAr: m.nuanceAr ?? "" })),
   );
-  const [saving, setSaving] = React.useState(false);
 
   // A translation can be corrected but not emptied; one that was saved empty may stay so.
   const changedExamples = item.examples
@@ -88,6 +102,7 @@ function EditWordForm({
       const response = await fetch(`/api/vocab/${encodeURIComponent(item.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(15_000),
         body: JSON.stringify({
           primaryMeaningAr: meaning !== item.primaryMeaningAr ? meaning : undefined,
           nuanceAr: explanation !== (item.nuanceAr ?? "") ? explanation : undefined,
@@ -110,7 +125,7 @@ function EditWordForm({
       onSaved(body.item);
       onClose(item);
     } catch {
-      toast.error("Network error. Your changes are not saved yet.");
+      toast.error("Could not reach the server. Try saving again.");
     } finally {
       setSaving(false);
     }
@@ -176,7 +191,7 @@ function EditWordForm({
       </div>
 
       <DrawerFooter className="flex-row">
-        <Button type="button" variant="outline" className="flex-1" onClick={() => onClose(item)}>
+        <Button type="button" variant="outline" className="flex-1" disabled={saving} onClick={() => onClose(item)}>
           Cancel
         </Button>
         <Button type="submit" className="flex-1" disabled={saving || !complete}>

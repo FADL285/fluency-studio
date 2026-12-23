@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { vocabEditSchema } from "@/lib/capture/schemas";
 import { vocabTextUnchanged } from "@/lib/capture/vocab-text";
@@ -58,7 +58,13 @@ function applyVocabEdit(item: VocabItemDto, edit: VocabEdit): VocabItemDto {
 
 /** The parts of an edit that point at an example or a meaning the word does not have. */
 function missingParts(item: VocabItemDto, edit: VocabEdit): string[] {
-  const sentences = new Set(item.examples.map((example) => sentenceKey(example.sentenceEn)));
+  const sentences = new Set(
+    [
+      ...item.examples.map((example) => example.sentenceEn),
+      // Only the first meanings' examples are copied to `examples`; the others have their own.
+      ...item.allMeanings.filter((meaning) => meaning.exampleAr).map((meaning) => meaning.exampleEn),
+    ].map(sentenceKey),
+  );
   return [
     ...(edit.examples ?? [])
       .filter((example) => !sentences.has(sentenceKey(example.sentenceEn)))
@@ -115,7 +121,8 @@ export async function updateVocabForUser(
         examples: next.examples,
         allMeanings: next.allMeanings,
         ...(needsIndexing ? { embedding: null } : {}),
-        updatedAt: new Date(),
+        // Always later than the version it replaces: the offline cache keeps the newest one.
+        updatedAt: sql`greatest(${sql.param(new Date(), vocabItems.updatedAt)}::timestamp, ${vocabItems.updatedAt} + interval '1 millisecond')`,
       })
       .where(and(owned, vocabTextUnchanged(row)))
       .returning();

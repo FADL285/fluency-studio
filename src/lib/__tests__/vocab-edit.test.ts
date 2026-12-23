@@ -163,6 +163,25 @@ describe("updateVocabForUser", () => {
     expect((await readWord(id)).nuanceAr).toBe(WRONG);
   });
 
+  it("corrects a translation that only the meanings list has, and dates the edit after the saved version", async () => {
+    const user = await addDemoUser("vocab-edit-user");
+    const id = await saveAisle(user);
+    const later = new Date(Date.now() + 60_000);
+    const { allMeanings } = await readWord(id);
+    await getDb()
+      .update(schema.vocabItems)
+      .set({ allMeanings: [allMeanings[0], { ...allMeanings[1], exampleAr: "في الصف الخامس" }], updatedAt: later })
+      .where(eq(schema.vocabItems.id, id));
+
+    const result = await updateVocabForUser(
+      user,
+      { id },
+      { examples: [{ sentenceEn: "It is in aisle five.", meaningAr: "في الممر الخامس" }] },
+    );
+    expect(result?.item.allMeanings[1].exampleAr).toBe("في الممر الخامس");
+    expect(result!.item.updatedAt > later.toISOString()).toBe(true);
+  });
+
   it("does not index a meaning that was corrected while its embedding was being made", async () => {
     const user = await addDemoUser("vocab-edit-user");
     const id = await saveAisle(user);

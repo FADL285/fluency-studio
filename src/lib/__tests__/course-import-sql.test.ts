@@ -244,12 +244,12 @@ describe("saving an imported lesson", () => {
       return answer?.(...args);
     });
 
-    await enrichSavedWords(userId, ids, Date.now() + 60_000);
+    expect(await enrichSavedWords(userId, ids, Date.now() + 60_000)).toEqual({ enriched: 2, skipped: 0 });
 
     const saved = (await wordsOf(userId)).filter((word) => ids.includes(word.id));
     expect(saved.map((word) => word.nuanceAr)).toEqual(["شرحي أنا", "شرحي أنا"]);
-    // The word corrected before the read still gets the rest of its details.
-    expect(saved.find((word) => word.term === "written before")?.ipa).toBeTruthy();
+    // Both still get the rest of their details.
+    expect(saved.every((word) => word.ipa && word.allMeanings.length > 0)).toBe(true);
   });
 
   it("does not duplicate a word another tab saved between the read and the write", async () => {
