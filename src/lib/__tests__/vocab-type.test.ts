@@ -14,6 +14,7 @@ describe("inferVocabType", () => {
     ["take something offline", as("phrasal verb"), "phrasal_verb"],
     ["circle back", as("verb"), "phrasal_verb"],
     ["not catch (something)", as("verb"), "phrase"],
+    ["by and by", as("adverb"), "phrase"],
     ["aisle", as("noun"), "word"],
   ])("types %s by its first meaning", (term, meanings, type) => {
     expect(inferVocabType(term, meanings)).toBe(type);

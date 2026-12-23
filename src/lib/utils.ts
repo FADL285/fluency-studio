@@ -28,7 +28,7 @@ export function inferVocabType(
   if (partOfSpeech.includes("phrasal")) return "phrasal_verb";
   if (partOfSpeech.includes("idiom")) return "idiom";
   if (partOfSpeech.includes("slang")) return "slang";
-  if (partOfSpeech && !partOfSpeech.includes("verb")) return "phrase";
+  if (partOfSpeech && !/\bverb/.test(partOfSpeech)) return "phrase";
   return words.length <= 3 && PARTICLES.has(words[words.length - 1]) ? "phrasal_verb" : "phrase";
 }
 
