@@ -26,27 +26,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import {
-  cacheDueCards,
-  enqueueOfflineReview,
-  getCachedDueCards,
-  getPendingOfflineReviews,
-  removeCachedDueCard,
-  syncPendingReviews,
-} from "@/lib/fsrs/offline-db";
 import { containsArabic } from "@/lib/courses/parse";
 import { isVocabSiblingType } from "@/lib/fsrs/siblings";
 import { EditWordSheet } from "./edit-word-sheet";
+import {
+  createReviewSession,
+  type FsrsReviewScope,
+  type ReviewNotice,
+} from "./review-session";
 import {
   RECALL_FLIP_LABEL,
   RECALL_KIND_LABEL,
   RecallCardFront,
 } from "./recall-card-front";
-import {
-  DEFAULT_REVIEW_SETTINGS,
-  rememberDeviceTimeZone,
-} from "@/lib/fsrs/daily-limit";
-import type { FsrsDueCardView, FsrsRatingKey, VocabItemDto } from "@/lib/types/domain";
+import type { FsrsRatingKey, VocabItemDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
 const RATING_BUTTONS: Array<{
@@ -85,34 +78,21 @@ export function isSelfFsrsUpdateEvent(event: Event): boolean {
   return (event as CustomEvent<{ source?: string }>).detail?.source === "fsrs-player";
 }
 
-export interface FsrsReviewScope {
-  lessonId?: string;
-  courseId?: string;
-}
-
 export interface FsrsPlayerProps {
-  onReviewCompleted?: () => void;
   /** Limit the session to one lesson's or course's cards. */
   scope?: FsrsReviewScope;
   /** Receives the lesson/course title once a scoped session loads. */
   onScopeLabel?: (label: string) => void;
 }
 
-const SESSION_SIZE_STORAGE_KEY = "fs_review_session_size";
-
-function readSavedSessionSize(): number | null {
-  try {
-    const value = Number(window.localStorage.getItem(SESSION_SIZE_STORAGE_KEY));
-    return Number.isInteger(value) && value > 0 ? value : null;
-  } catch {
-    return null;
-  }
+function showNotice({ kind, text }: ReviewNotice): void {
+  toast[kind](text);
 }
 
-interface CardsPacing {
-  newHeldBack: number;
-  newCardsPerDay: number | null;
-  sessionSize: number;
+function announceStudyData(): void {
+  window.dispatchEvent(
+    new CustomEvent("fluency:vocab-updated", { detail: { source: "fsrs-player" } }),
+  );
 }
 
 /** Tells the learner that more new words are scheduled for the next days, and where to change it. */
@@ -129,381 +109,52 @@ function NewCardsWaitingNote({ waiting, perDay }: { waiting: number; perDay: num
   );
 }
 
-function buildCardsQuery(includeAll: boolean, scope?: FsrsReviewScope): string {
-  const params = new URLSearchParams();
-  if (includeAll) params.set("includeAll", "true");
-  if (scope?.lessonId) params.set("lessonId", scope.lessonId);
-  else if (scope?.courseId) params.set("courseId", scope.courseId);
-  const query = params.toString();
-  return query ? `?${query}` : "";
+export function FsrsPlayer(props: FsrsPlayerProps) {
+  const userId = useStudioSession().userId ?? "demo-learner-local";
+  const { lessonId, courseId } = props.scope ?? {};
+  // Another learner or another lesson is another session.
+  return <PlayerSession key={`${userId}:${lessonId}:${courseId}`} userId={userId} {...props} />;
 }
 
-export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlayerProps) {
+function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { userId: string }) {
   const prefersReducedMotion = useReducedMotion();
-  const { userId, openQuickCapture } = useStudioSession();
-  const userScopeId = userId ?? "demo-learner-local";
-
-  const [queue, setQueue] = React.useState<FsrsDueCardView[]>([]);
-  const [completedCount, setCompletedCount] = React.useState(0);
-  const [flipped, setFlipped] = React.useState(false);
+  const { openQuickCapture } = useStudioSession();
+  const isScoped = Boolean(scope?.lessonId || scope?.courseId);
   const [editing, setEditing] = React.useState<VocabItemDto | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [submitting, setSubmitting] = React.useState(false);
-  const [usingOfflineCache, setUsingOfflineCache] = React.useState(false);
-  const [practiceAllMode, setPracticeAllMode] = React.useState(false);
-  // Total cards the learner owns; null while unknown (e.g. offline cache).
-  const [deckSize, setDeckSize] = React.useState<number | null>(null);
 
-  const [isOnline, setIsOnline] = React.useState<boolean>(true);
-  const [pendingCount, setPendingCount] = React.useState(0);
-  const [syncing, setSyncing] = React.useState(false);
-
-  const cardShownAtRef = React.useRef<number>(0);
-  const sessionSizeRef = React.useRef<number>(DEFAULT_REVIEW_SETTINGS.sessionSize);
-
-  // Only the latest card load may update the queue (an older due-only load can finish last).
-  const loadSeqRef = React.useRef(0);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
-  // Short sessions: the due queue is worked through in chunks of `sessionSize` cards,
-  // with a break screen between chunks so a long queue never feels endless.
-  const [sessionSize, setSessionSize] = React.useState(DEFAULT_REVIEW_SETTINGS.sessionSize);
-  const [chunkTotal, setChunkTotal] = React.useState(0);
-  const [chunkDone, setChunkDone] = React.useState(0);
-  // Due new cards the daily limit held back for the next days.
-  const [newHeldBack, setNewHeldBack] = React.useState(0);
-  const [newCardsPerDay, setNewCardsPerDay] = React.useState<number | null>(null);
-  const scopeLessonId = scope?.lessonId;
-  const scopeCourseId = scope?.courseId;
-  const isScoped = Boolean(scopeLessonId || scopeCourseId);
-
-  const fetchCardsSnapshot = React.useCallback(
-    async (includeAll = false) => {
-      try {
-        rememberDeviceTimeZone();
-        const res = await fetch(
-          `/api/fsrs/cards${buildCardsQuery(includeAll, {
-            lessonId: scopeLessonId,
-            courseId: scopeCourseId,
-          })}`,
-        );
-        if (res.status === 401 || res.status === 403) {
-          return {
-            cards: [],
-            offline: false,
-            totalCards: null,
-            error: "Sign in to load your review cards.",
-            pacing: null,
-          };
-        }
-        if (isScoped && res.status === 404) {
-          return {
-            cards: [],
-            offline: false,
-            totalCards: null,
-            error: "This lesson or course doesn't exist anymore.",
-            pacing: null,
-          };
-        }
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const data = (await res.json()) as {
-          userId?: string;
-          dueCards?: FsrsDueCardView[];
-          totalCards?: number;
-          scopeLabel?: string;
-          newHeldBack?: number;
-          newCardsPerDay?: number;
-          sessionSize?: number;
-        };
-        if (data.scopeLabel) onScopeLabel?.(data.scopeLabel);
-        const cards = data.dueCards ?? [];
-        const totalCards =
-          typeof data.totalCards === "number" ? data.totalCards : null;
-        // The offline cache holds the full due queue, so scoped sessions skip it.
-        // If another account signed in from a second tab, these cards aren't this user's.
-        if (!includeAll && !isScoped && data.userId === userScopeId) {
-          await cacheDueCards(cards, userScopeId);
-        }
-        const pacing: CardsPacing = {
-          newHeldBack: data.newHeldBack ?? 0,
-          newCardsPerDay: data.newCardsPerDay ?? null,
-          sessionSize: data.sessionSize ?? DEFAULT_REVIEW_SETTINGS.sessionSize,
-        };
-        return { cards, offline: false, totalCards, error: null, pacing };
-      } catch {
-        if (isScoped) {
-          return {
-            cards: [],
-            offline: false,
-            totalCards: null,
-            error: "Couldn't load these cards. Check your connection and try again.",
-            pacing: null,
-          };
-        }
-        const cached = await getCachedDueCards(userScopeId);
-        return { cards: cached, offline: true, totalCards: null, error: null, pacing: null };
-      }
-    },
-    [isScoped, onScopeLabel, scopeCourseId, scopeLessonId, userScopeId],
+  const [session] = React.useState(() =>
+    createReviewSession({ userId, scope, onNotice: showNotice, onStudyDataChanged: announceStudyData }),
   );
-
-  const applyCardsSnapshot = React.useCallback(
-    (
-      cards: FsrsDueCardView[],
-      offline: boolean,
-      totalCards: number | null = null,
-      error: string | null = null,
-      pacing: CardsPacing | null = null,
-    ) => {
-      setLoadError(error);
-      // Offline copies carry no pacing; use what the last online load saved.
-      const size = pacing?.sessionSize ?? readSavedSessionSize() ?? sessionSizeRef.current;
-      if (!pacing) setSessionSize(size);
-      if (pacing) {
-        sessionSizeRef.current = pacing.sessionSize;
-        try {
-          window.localStorage.setItem(SESSION_SIZE_STORAGE_KEY, String(pacing.sessionSize));
-        } catch {
-          // Storage may be unavailable (private mode); the size still applies this visit.
-        }
-        setSessionSize(pacing.sessionSize);
-        setNewHeldBack(pacing.newHeldBack);
-        setNewCardsPerDay(pacing.newCardsPerDay);
-      }
-      setChunkTotal(Math.min(size, cards.length));
-      setChunkDone(0);
-      setDeckSize(totalCards);
-      setQueue(cards);
-      setCompletedCount(0);
-      setFlipped(false);
-      setUsingOfflineCache(offline);
-      cardShownAtRef.current = Date.now();
-      setLoading(false);
-    },
-    [],
-  );
-
-  const loadCards = React.useCallback(
-    async (includeAll = false) => {
-      const seq = ++loadSeqRef.current;
-      setLoading(true);
-      setPracticeAllMode(includeAll);
-      const { cards, offline, totalCards, error, pacing } = await fetchCardsSnapshot(includeAll);
-      if (seq !== loadSeqRef.current) return;
-      applyCardsSnapshot(cards, offline, totalCards, error, pacing);
-    },
-    [applyCardsSnapshot, fetchCardsSnapshot],
-  );
-
-  const refreshPendingCount = React.useCallback(async () => {
-    const pending = await getPendingOfflineReviews(userScopeId);
-    setPendingCount(pending.length);
-  }, [userScopeId]);
-
-  const handleSyncPending = React.useCallback(
-    async (silent = false) => {
-      if (syncing) return;
-      setSyncing(true);
-      try {
-        const result = await syncPendingReviews("/api/fsrs/sync", userScopeId);
-        await refreshPendingCount();
-        if (result.syncedCount > 0 && result.failedCount > 0) {
-          toast.warning(
-            `Synced ${result.syncedCount} review${result.syncedCount === 1 ? "" : "s"}, but ${result.failedCount} could not be resolved and stayed queued.`,
-          );
-          if (typeof window !== "undefined") {
-            window.dispatchEvent(
-              new CustomEvent("fluency:vocab-updated", {
-                detail: { source: "fsrs-player" },
-              }),
-            );
-          }
-          await loadCards(practiceAllMode);
-        } else if (result.syncedCount > 0) {
-          toast.success(
-            `Synced ${result.syncedCount} offline review${result.syncedCount === 1 ? "" : "s"}.`,
-          );
-          if (typeof window !== "undefined") {
-            window.dispatchEvent(
-              new CustomEvent("fluency:vocab-updated", {
-                detail: { source: "fsrs-player" },
-              }),
-            );
-          }
-          await loadCards(practiceAllMode);
-        } else if (!silent && result.failedCount > 0) {
-          toast.error(
-            `${result.failedCount} queued review${result.failedCount === 1 ? "" : "s"} could not be synced yet.`,
-          );
-        } else if (!silent) {
-          toast.success("Offline queue is already up to date.");
-        }
-      } finally {
-        setSyncing(false);
-      }
-    },
-    [loadCards, practiceAllMode, refreshPendingCount, syncing, userScopeId],
-  );
-
-  // Initial load. Kept apart from the listener effect below, whose callbacks change
-  // with practice mode; re-running this would start a due-only load over "practice all".
-  React.useEffect(() => {
-    let active = true;
-
-    const seq = ++loadSeqRef.current;
-    void fetchCardsSnapshot(false).then(({ cards, offline, totalCards, error, pacing }) => {
-      if (!active || seq !== loadSeqRef.current) return;
-      applyCardsSnapshot(cards, offline, totalCards, error, pacing);
-    });
-    void getPendingOfflineReviews(userScopeId).then((pending) => {
-      if (!active) return;
-      setPendingCount(pending.length);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [applyCardsSnapshot, fetchCardsSnapshot, userScopeId]);
+  const state = React.useSyncExternalStore(session.subscribe, session.getState, session.getState);
+  const { current, onBreak, queue, flipped, submitting, chunkDone, chunkTotal, scopeLabel } = state;
 
   React.useEffect(() => {
-    const syncOnlineState = () => {
-      setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
-    };
-    syncOnlineState();
-
-    const handleOnline = () => {
-      setIsOnline(true);
-      void handleSyncPending(true);
-    };
-    const handleOffline = () => {
-      setIsOnline(false);
-    };
+    const syncOnlineState = () => session.setOnline(navigator.onLine);
     const handleVocabUpdated = (event: Event) => {
-      if (isSelfFsrsUpdateEvent(event)) return;
-      void loadCards(false);
+      if (!isSelfFsrsUpdateEvent(event)) void session.refresh();
     };
-
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", syncOnlineState);
+    window.addEventListener("offline", syncOnlineState);
     window.addEventListener("fluency:vocab-updated", handleVocabUpdated);
+    const stop = session.start();
 
     return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
+      stop();
+      window.removeEventListener("online", syncOnlineState);
+      window.removeEventListener("offline", syncOnlineState);
       window.removeEventListener("fluency:vocab-updated", handleVocabUpdated);
     };
-  }, [handleSyncPending, loadCards]);
+  }, [session]);
 
-  // Between chunks the learner gets a break screen instead of the next card.
-  const onBreak = queue.length > 0 && chunkTotal > 0 && chunkDone >= chunkTotal;
-  const current = onBreak ? null : (queue[0] ?? null);
-
-  const startNextChunk = React.useCallback(() => {
-    setChunkTotal(Math.min(sessionSize, queue.length));
-    setChunkDone(0);
-    setFlipped(false);
-    cardShownAtRef.current = Date.now();
-  }, [queue.length, sessionSize]);
+  React.useEffect(() => {
+    if (scopeLabel) onScopeLabel?.(scopeLabel);
+  }, [onScopeLabel, scopeLabel]);
 
   // Recall cards (Arabic -> English, listening) hide the English word on the front.
   const recallKind =
     current?.vocab && isVocabSiblingType(current.card.itemType)
       ? current.card.itemType
       : null;
-
-  const handleRate = React.useCallback(
-    async (rating: FsrsRatingKey) => {
-      if (!current || submitting) return;
-      setSubmitting(true);
-
-      const durationMs = Math.max(
-        500,
-        Math.min(300_000, Date.now() - cardShownAtRef.current),
-      );
-      const cardId = current.card.id;
-      // One time for this rating, online or queued, so the server can tell a retry apart.
-      const reviewedAt = new Date().toISOString();
-      let queuedOffline = false;
-
-      try {
-        if (typeof navigator !== "undefined" && !navigator.onLine) {
-          throw new Error("Offline");
-        }
-
-        const response = await fetch("/api/fsrs/review", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cardId, rating, durationMs, reviewedAt }),
-        });
-
-        if (!response.ok) {
-          if (response.status >= 500) {
-            throw new Error("Server error");
-          }
-          const errBody = (await response.json().catch(() => null)) as {
-            error?: string;
-          } | null;
-          toast.error(errBody?.error || "Could not record review.");
-          setSubmitting(false);
-          return;
-        }
-      } catch {
-        try {
-          await enqueueOfflineReview({
-            userId: userScopeId,
-            cardId,
-            rating,
-            reviewedAt,
-            durationMs,
-          });
-        } catch {
-          // Neither the server nor offline storage took the review: keep the card so it can be rated again.
-          toast.error("Could not save this review. Check your connection and try again.");
-          setSubmitting(false);
-          return;
-        }
-        queuedOffline = true;
-        await refreshPendingCount().catch(() => undefined);
-      }
-
-      const remaining = queue.slice(1);
-      setQueue(remaining);
-      setCompletedCount((prev) => prev + 1);
-      setChunkDone((prev) => prev + 1);
-      setFlipped(false);
-      cardShownAtRef.current = Date.now();
-      // The review is already recorded; a browser storage failure must not block the next card.
-      if (!isScoped && !practiceAllMode) {
-        await cacheDueCards(remaining, userScopeId).catch(() => undefined);
-      } else {
-        // Keep the full cached deck, but drop the card that was just reviewed.
-        await removeCachedDueCard(cardId, userScopeId).catch(() => undefined);
-      }
-
-      if (queuedOffline) {
-        toast.message("Saved to offline queue — will sync automatically online.");
-      }
-
-      onReviewCompleted?.();
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent("fluency:vocab-updated", { detail: { source: "fsrs-player" } }),
-        );
-      }
-      setSubmitting(false);
-    },
-    [
-      current,
-      isScoped,
-      onReviewCompleted,
-      practiceAllMode,
-      queue,
-      refreshPendingCount,
-      submitting,
-      userScopeId,
-    ],
-  );
 
   // Keyboard shortcuts: Space to flip, 1-4 to rate when flipped
   React.useEffect(() => {
@@ -537,30 +188,26 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
       );
       if (event.key === " " && !flipped && !onControl) {
         event.preventDefault();
-        setFlipped(true);
+        session.flip(true);
         return;
       }
 
       if (flipped && !submitting) {
-        if (event.key === "1") void handleRate("again");
-        else if (event.key === "2") void handleRate("hard");
-        else if (event.key === "3") void handleRate("good");
-        else if (event.key === "4") void handleRate("easy");
+        if (event.key === "1") void session.rate("again");
+        else if (event.key === "2") void session.rate("hard");
+        else if (event.key === "3") void session.rate("good");
+        else if (event.key === "4") void session.rate("easy");
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [current, flipped, handleRate, submitting]);
+  }, [current, flipped, session, submitting]);
 
   // Correct the word in place: reloading the queue would flip the card and restart the session.
   const handleWordEdited = (item: VocabItemDto) => {
-    setQueue((prev) =>
-      prev.map((view) => (view.vocab?.id === item.id ? { ...view, vocab: item } : view)),
-    );
-    window.dispatchEvent(
-      new CustomEvent("fluency:vocab-updated", { detail: { source: "fsrs-player" } }),
-    );
+    session.replaceWord(item);
+    announceStudyData();
   };
 
   const handleCardSurfaceClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -576,28 +223,28 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
     ) {
       return;
     }
-    setFlipped((prev) => !prev);
+    session.flip();
   };
 
-  const statusLabel = !isOnline
-    ? pendingCount > 0
-      ? `Offline · ${pendingCount} Queued`
+  const statusLabel = !state.online
+    ? state.pendingCount > 0
+      ? `Offline · ${state.pendingCount} Queued`
       : "Offline Mode"
-    : pendingCount > 0
-      ? `Online · ${pendingCount} Pending Sync`
+    : state.pendingCount > 0
+      ? `Online · ${state.pendingCount} Pending Sync`
       : "Online · Queue Synced";
 
   return (
     <div className="flex flex-col gap-5">
       {/* Sync status: only shown when there is something to act on */}
-      {!isOnline || pendingCount > 0 || usingOfflineCache || practiceAllMode ? (
+      {!state.online || state.pendingCount > 0 || state.offlineCopy || state.practiceAll ? (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4">
         <div className="flex flex-wrap items-center gap-2.5">
           <Badge
-            variant={!isOnline ? "accent" : pendingCount > 0 ? "primary" : "success"}
+            variant={!state.online ? "accent" : state.pendingCount > 0 ? "primary" : "success"}
             className="gap-1.5 px-3 py-1"
           >
-            {isOnline ? (
+            {state.online ? (
               <Wifi className="size-3.5" aria-hidden="true" />
             ) : (
               <CloudOff className="size-3.5" aria-hidden="true" />
@@ -605,13 +252,13 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             <span>{statusLabel}</span>
           </Badge>
 
-          {usingOfflineCache ? (
+          {state.offlineCopy ? (
             <Badge variant="outline" className="text-[11px]">
               Saved offline copy
             </Badge>
           ) : null}
 
-          {practiceAllMode ? (
+          {state.practiceAll ? (
             <Badge variant="primary" className="text-[11px]">
               Practicing all cards
             </Badge>
@@ -623,15 +270,15 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void handleSyncPending(false)}
-            disabled={syncing}
+            onClick={() => void session.syncNow()}
+            disabled={state.syncing}
             className="gap-1.5"
           >
             <RefreshCw
-              className={cn("size-3.5", syncing && "animate-spin")}
+              className={cn("size-3.5", state.syncing && "animate-spin")}
               aria-hidden="true"
             />
-            Sync Pending{pendingCount > 0 ? ` (${pendingCount})` : ""}
+            Sync Pending{state.pendingCount > 0 ? ` (${state.pendingCount})` : ""}
           </Button>
         </div>
       </div>
@@ -655,7 +302,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
         </div>
       ) : null}
 
-      {loading ? (
+      {state.loading ? (
         <Card className="p-8">
           <div className="space-y-4">
             <div className="h-6 w-32 rounded-full bg-surface-muted motion-safe:animate-pulse" />
@@ -678,9 +325,9 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
               </ArText>
             </div>
             <div className="flex w-full flex-col gap-2.5 pt-2 sm:w-auto sm:flex-row sm:justify-center">
-              <Button variant="primary" onClick={startNextChunk} className="gap-2">
+              <Button variant="primary" onClick={session.startNextChunk} className="gap-2">
                 <RotateCw className="size-4" aria-hidden="true" />
-                Keep going ({Math.min(sessionSize, queue.length)} more)
+                Keep going ({Math.min(state.sessionSize, queue.length)} more)
               </Button>
               <Link
                 href="/"
@@ -691,17 +338,17 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             </div>
           </CardContent>
         </Card>
-      ) : !current && loadError ? (
+      ) : !current && state.loadError ? (
         <Card className="p-6 sm:p-10 text-center">
           <CardContent className="mx-auto flex max-w-md flex-col items-center gap-3 p-0">
-            <p className="text-sm text-ink-muted">{loadError}</p>
-            <Button variant="outline" onClick={() => void loadCards(practiceAllMode)} className="gap-2">
+            <p className="text-sm text-ink-muted">{state.loadError}</p>
+            <Button variant="outline" onClick={() => void session.load(state.practiceAll)} className="gap-2">
               <RefreshCw className="size-4" aria-hidden="true" />
               Try again
             </Button>
           </CardContent>
         </Card>
-      ) : !current && isScoped && deckSize === 0 && completedCount === 0 ? (
+      ) : !current && isScoped && state.deckSize === 0 && state.completedCount === 0 ? (
         <Card className="p-6 sm:p-10 text-center">
           <CardContent className="mx-auto flex max-w-md flex-col items-center gap-3 p-0">
             <h2 className="font-display text-xl font-bold text-ink">
@@ -712,7 +359,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             </ArText>
           </CardContent>
         </Card>
-      ) : !current && deckSize === 0 && completedCount === 0 ? (
+      ) : !current && state.deckSize === 0 && state.completedCount === 0 ? (
         <Card className="border-primary/25 bg-gradient-to-br from-surface to-primary-soft/35 p-6 sm:p-10 text-center">
           <CardContent className="mx-auto flex max-w-md flex-col items-center gap-4 p-0">
             <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-primary-soft text-primary">
@@ -750,25 +397,25 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
             </span>
             <div className="space-y-2">
               <h2 className="font-display text-2xl font-bold text-ink">
-                {completedCount > 0
+                {state.completedCount > 0
                   ? "Session complete!"
                   : "All caught up for now"}
               </h2>
               <ArText as="p" className="text-base text-ink-muted text-center">
-                {completedCount > 0
-                  ? `عاش! خلّصت ${completedCount} كروت النهاردة. الذاكرة بتثبت مع التكرار المنتظم.`
+                {state.completedCount > 0
+                  ? `عاش! خلّصت ${state.completedCount} كروت النهاردة. الذاكرة بتثبت مع التكرار المنتظم.`
                   : isScoped
                     ? "مفيش كروت مستحقة من الدرس ده دلوقتي. تقدر تتمرن عليه كله لو عايز."
                     : "ممتاز! مفيش كروت مستحقة دلوقتي. تقدر تضيف كلمات جديدة أو تتمرن على كل الكروت."}
               </ArText>
-              {newHeldBack > 0 && !practiceAllMode ? (
-                <NewCardsWaitingNote waiting={newHeldBack} perDay={newCardsPerDay} />
+              {state.newHeldBack > 0 && !state.practiceAll ? (
+                <NewCardsWaitingNote waiting={state.newHeldBack} perDay={state.newCardsPerDay} />
               ) : null}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
               <Button
                 variant="outline"
-                onClick={() => void loadCards(false)}
+                onClick={() => void session.load()}
                 className="gap-2"
               >
                 <RefreshCw className="size-4" aria-hidden="true" />
@@ -776,7 +423,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
               </Button>
               <Button
                 variant="primary"
-                onClick={() => void loadCards(true)}
+                onClick={() => void session.load(true)}
                 className="gap-2"
               >
                 <Layers className="size-4" aria-hidden="true" />
@@ -855,7 +502,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => setFlipped(true)}
+                        onClick={() => session.flip(true)}
                         className="gap-1.5 text-ink-muted"
                       >
                         <RotateCw className="size-3.5" aria-hidden="true" />
@@ -922,7 +569,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                         type="button"
                         variant="soft"
                         size="lg"
-                        onClick={() => setFlipped(true)}
+                        onClick={() => session.flip(true)}
                         className="w-full max-w-sm gap-2"
                       >
                         <RotateCw className="size-4" aria-hidden="true" />
@@ -999,7 +646,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => setFlipped(false)}
+                          onClick={() => session.flip(false)}
                           className="gap-1 text-ink-muted"
                         >
                           <RotateCw className="size-3.5" aria-hidden="true" />
@@ -1021,7 +668,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                               size="icon"
                               className="-my-2 -mr-2 shrink-0 text-ink-muted"
                               aria-label={`Edit ${current.vocab.term}`}
-                              // A rating in progress replaces the queue and would drop the edit.
+                              // A card being rated is about to leave the screen.
                               disabled={submitting}
                               onClick={() => setEditing(current.vocab ?? null)}
                             >
@@ -1259,7 +906,7 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                   key={btn.key}
                   type="button"
                   disabled={!flipped || submitting}
-                  onClick={() => void handleRate(btn.key)}
+                  onClick={() => void session.rate(btn.key)}
                   className={cn(
                     "flex min-h-14 cursor-pointer flex-col items-center justify-center rounded-xl border px-3 py-2 transition-colors",
                     "disabled:cursor-not-allowed disabled:opacity-45",

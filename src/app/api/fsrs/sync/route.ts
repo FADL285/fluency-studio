@@ -78,6 +78,7 @@ export async function POST(request: Request) {
 
   return NextResponse.json(
     {
+      userId: user.id,
       syncedCount: appliedIds.length,
       skippedCount: orderedReviews.length - appliedIds.length,
       appliedIds,

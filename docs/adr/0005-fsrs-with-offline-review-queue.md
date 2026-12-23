@@ -15,8 +15,14 @@ connection must never lose a review.
   Every review is stored in `review_logs`, which is also the source for streaks,
   study minutes and the progress page.
 - The review player caches due cards in IndexedDB and, when a review cannot be
-  sent, queues it there (`lib/fsrs/offline-db.ts`). On the browser's `online`
-  event it replays the queue to `/api/fsrs/sync`.
+  sent, queues it there (`lib/fsrs/offline-db.ts`). It sends the queue to
+  `/api/fsrs/sync` before it loads cards, on the browser's `online` event, and
+  after a server error with a retry that waits longer each time (30 seconds up to
+  5 minutes).
+- The rules of a session live in `features/flashcards/review-session.ts`, which
+  holds no React. Only opening the player or asking for more cards starts a
+  session over. A sync or a word saved meanwhile refreshes the queue around the
+  card on screen.
 - Every review is recorded by one module, `lib/fsrs/review-card.ts`, whether it
   was made online, offline or by an assistant over MCP. It skips a review whose
   exact timestamp `review_logs` already has, so replaying the same queued review
@@ -25,7 +31,9 @@ connection must never lose a review.
   a time cannot be told from a repeat of the rating that won, so it counts as one.
 - The sync route sorts reviews by time and records them one by one. One that
   fails stays queued with the later reviews of its card, and other cards carry
-  on. The client clears only the reviews the server acknowledged.
+  on. The client clears the reviews the server
+  saved, and those whose card was deleted. The answer names the account, so a
+  second tab signed in as someone else can't make this one drop its reviews.
 - The player picks one rating time per review and sends it online too. If the
   server saved an online review but its answer was lost, the queued copy has the
   same time, so sync skips it, and a retried online request gets the saved card
@@ -50,7 +58,7 @@ connection must never lose a review.
 - **SM-2 (Anki's classic algorithm).** Simpler, but FSRS needs fewer reviews for
   the same retention.
 - **Service-worker background sync.** Not available in Safari, so the queue
-  lives in the page and syncs on the `online` event.
+  lives in the page, which syncs it whenever the player is open.
 
 ## Consequences
 

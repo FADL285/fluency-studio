@@ -4,7 +4,6 @@ import { POST as fsrsSyncPost } from "@/app/api/fsrs/sync/route";
 import { POST as mediaPost } from "@/app/api/media/route";
 import { ALL_SEED_UNITS } from "@/lib/db/seed-data";
 import { createDemoStudyData } from "@/lib/demo/seed-data";
-import { resolveSyncBatchIds } from "@/lib/fsrs/offline-db";
 
 describe("Audit P1 Launch Blocker Regressions (B1–B3)", () => {
   const originalDbUrl = process.env.DATABASE_URL;
@@ -205,13 +204,6 @@ describe("Audit P1 Launch Blocker Regressions (B1–B3)", () => {
       expect(firstBody.duplicateIds).toEqual([]);
       expect(firstBody.unresolvedIds).toEqual([missingEntryId]);
 
-      const resolved = resolveSyncBatchIds(
-        [validEntryId, missingEntryId],
-        firstBody,
-      );
-      expect(resolved.ackedIds).toEqual([validEntryId]);
-      expect(resolved.unresolvedIds).toEqual([missingEntryId]);
-
       const replayRes = await fsrsSyncPost(
         new Request("http://localhost/api/fsrs/sync", {
           method: "POST",
@@ -233,15 +225,6 @@ describe("Audit P1 Launch Blocker Regressions (B1–B3)", () => {
       expect(replayBody.appliedIds).toEqual([]);
       expect(replayBody.duplicateIds).toEqual([validEntryId]);
       expect(replayBody.unresolvedIds).toEqual([missingEntryId]);
-    });
-
-    it("refuses to clear pending items on legacy responses with skippedCount > 0 and no ID arrays", () => {
-      const legacy = resolveSyncBatchIds(["a", "b"], {
-        syncedCount: 1,
-        skippedCount: 1,
-      });
-      expect(legacy.ackedIds).toEqual([]);
-      expect(legacy.unresolvedIds).toEqual(["a", "b"]);
     });
   });
 });
