@@ -267,7 +267,11 @@ export function registerStudyTools(server: McpServer, userId: string): void {
       const result = await reviewCardForUser(userId, { cardId, rating, onlyIfDue: true });
       if (result.status === "not_found") return fail("Card not found. Use cardId from get_due_reviews.");
       if (result.status !== "reviewed") {
-        return ok({ status: "not_recorded", reason: "This card was already reviewed.", nextReviewDue: result.card.due });
+        const reason =
+          result.status === "duplicate"
+            ? "Another review of this card was saved at the same moment."
+            : "This card isn't due yet. If you just recorded it, that review is saved.";
+        return ok({ status: "not_recorded", reason, nextReviewDue: result.card.due });
       }
       return ok({ status: "recorded", rating, nextReviewDue: result.card.due });
     },

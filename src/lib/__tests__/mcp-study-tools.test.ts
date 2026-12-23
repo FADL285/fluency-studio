@@ -148,6 +148,7 @@ describe("MCP reviews", () => {
 
     // A repeated call must not rate the card a second time.
     const repeated = await call("record_review", { cardId, rating: "again" });
+    expect(repeated.reason).toContain("isn't due yet");
     expect(repeated).toMatchObject({ status: "not_recorded", nextReviewDue: recorded.nextReviewDue });
     const logs = await getDb().select().from(schema.reviewLogs).where(eq(schema.reviewLogs.cardId, cardId));
     expect(logs).toHaveLength(1);
