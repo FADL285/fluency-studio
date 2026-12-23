@@ -21,7 +21,10 @@ export interface IeltsSpeakingCriteriaScores {
 }
 
 export interface WeaknessRankingInput {
+  /** How many different words the learner looked up again. */
   struggleVocabCount: number;
+  /** How many times they looked those words up in total. */
+  vocabLookupCount: number;
   lapsedCardCount: number;
   topWeakSoundErrors: Array<{
     phonemeOrPattern: string;
@@ -251,18 +254,25 @@ export function rankWeaknessInsights(
   // 2. Vocabulary struggle + lapsed FSRS signal
   const vocabScore =
     Math.round(
-      (Math.max(0, input.struggleVocabCount) * 3.2 +
+      (Math.max(0, input.vocabLookupCount) * 3.2 +
         Math.max(0, input.lapsedCardCount) * 4.0) *
         10,
     ) / 10;
+
+  const vocabSignals = [
+    input.struggleVocabCount > 0 &&
+      `كلمات دوّرت عليها تاني: ${input.struggleVocabCount}`,
+    input.lapsedCardCount > 0 &&
+      `كروت محتاجة مراجعة: ${input.lapsedCardCount}`,
+  ].filter(Boolean);
 
   insights.push({
     id: "weakness-vocab",
     category: "vocab",
     title: "High-Struggle & Lapsed FSRS Cards",
     summaryAr:
-      input.struggleVocabCount > 0 || input.lapsedCardCount > 0
-        ? `عندك ${input.struggleVocabCount} تعبيرات متكرر البحث عنها و ${input.lapsedCardCount} كروت FSRS محتاجة تثبيت. راجعهم في السياق دلوقتي قبل ما يضيعوا من الذاكرة.`
+      vocabSignals.length > 0
+        ? `${vocabSignals.join("، ")}. راجعهم في السياق دلوقتي قبل ما يضيعوا من الذاكرة.`
         : "كروت الفوكاب عندك ماشية كويس! زوّد تعبيرات C1 جديدة في الخزنة عشان ترفع حصيلتك.",
     priorityScore: Math.max(4, vocabScore),
     exampleMistakes:

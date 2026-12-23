@@ -164,6 +164,7 @@ describe("IELTS & EF SET scoring (@/lib/ielts/scoring)", () => {
     it("returns non-empty WeaknessInsightDto[] sorted descending by priorityScore with valid Arabic summaries", () => {
       const insights = rankWeaknessInsights({
         struggleVocabCount: 14,
+        vocabLookupCount: 14,
         lapsedCardCount: 9,
         topWeakSoundErrors: [
           {
@@ -211,6 +212,7 @@ describe("IELTS & EF SET scoring (@/lib/ielts/scoring)", () => {
       ];
       const pronunciation = rankWeaknessInsights({
         struggleVocabCount: 0,
+        vocabLookupCount: 0,
         lapsedCardCount: 0,
         topWeakSoundErrors: sounds,
         lowestIeltsCriterion: "taskResponse",
@@ -224,6 +226,7 @@ describe("IELTS & EF SET scoring (@/lib/ielts/scoring)", () => {
     it("prioritizes dominant weakness signals higher in priorityScore", () => {
       const pronunciationHeavy = rankWeaknessInsights({
         struggleVocabCount: 1,
+        vocabLookupCount: 1,
         lapsedCardCount: 0,
         topWeakSoundErrors: [
           {

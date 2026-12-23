@@ -32,7 +32,7 @@ async function getWeaknesses(args: Record<string, unknown> = {}) {
   expect(result.isError).toBeFalsy();
   return JSON.parse(result.content[0].text) as {
     highestStruggleItems: { term: string; type: string }[];
-    weaknessInsights: { category: string }[];
+    weaknessInsights: { category: string; summaryAr: string }[];
     pronunciationWeaknesses: { phonemeOrPattern: string; errorCount: number }[];
     recentCorrections: { errorType: string }[];
   };
@@ -97,6 +97,9 @@ describe("MCP get_weaknesses", () => {
     const vocab = await getWeaknesses({ category: "vocab" });
     expect(vocab.highestStruggleItems.map((item) => item.term)).toEqual(["ballpark figure"]);
     expect(vocab.recentCorrections).toEqual([]);
+    // One word looked up three times is one word, not three.
+    expect(vocab.weaknessInsights[0].summaryAr).toContain("كلمات دوّرت عليها تاني: 1");
+    expect(vocab.weaknessInsights[0].summaryAr).not.toContain("كروت");
 
     const fluency = await getWeaknesses({ category: "fluency" });
     expect(fluency.recentCorrections.map((row) => row.errorType)).toEqual(["phrasing"]);
