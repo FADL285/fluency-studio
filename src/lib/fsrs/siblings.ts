@@ -32,6 +32,7 @@ export const LISTENABLE_VOCAB_TYPES = [
   "word",
   "idiom",
   "phrasal_verb",
+  "phrase",
   "slang",
 ] as const satisfies readonly VocabType[];
 const LISTENABLE_TYPES: ReadonlySet<VocabType> = new Set<VocabType>(LISTENABLE_VOCAB_TYPES);

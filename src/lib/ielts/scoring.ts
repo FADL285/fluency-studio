@@ -221,6 +221,9 @@ export function rankWeaknessInsights(
     (sum, s) => sum + Math.max(0, s.errorCount),
     0,
   );
+  // Real accounts start with untried sounds: a sound without errors is not a mistake to report.
+  const missedSounds = sortedSounds.filter((s) => s.errorCount > 0);
+  const missedSound = missedSounds[0];
   const pronunciationScore = topSound
     ? Math.round((topSound.errorCount * 4 + totalSoundErrors * 1.5) * 10) / 10
     : 8;
@@ -228,16 +231,16 @@ export function rankWeaknessInsights(
   insights.push({
     id: "weakness-pronunciation",
     category: "pronunciation",
-    title: topSound
-      ? `Pronunciation Drill: ${topSound.label}`
+    title: missedSound
+      ? `Pronunciation Drill: ${missedSound.label}`
       : "Pronunciation & Connected Speech Polish",
-    summaryAr: topSound
-      ? `لاحظنا ${totalSoundErrors} أخطاء نطق متكررة خصوصاً في ${topSound.label} (${topSound.phonemeOrPattern}) زي كلمة "${topSound.exampleWord}". دقيقتين shadowing يومياً هيفرقوا جداً في وضوح كلامك.`
+    summaryAr: missedSound
+      ? `لاحظنا ${totalSoundErrors} أخطاء نطق متكررة خصوصاً في ${missedSound.label} (${missedSound.phonemeOrPattern}) زي كلمة "${missedSound.exampleWord}". دقيقتين shadowing يومياً هيفرقوا جداً في وضوح كلامك.`
       : "كمّل تدريبات مخارج الحروف والـ connected speech عشان نطقك يفضل طبيعي وواضح في الكلام السريع.",
     priorityScore: pronunciationScore,
     exampleMistakes:
-      sortedSounds.length > 0
-        ? sortedSounds
+      missedSounds.length > 0
+        ? missedSounds
             .slice(0, 3)
             .map((s) => `${s.phonemeOrPattern} in "${s.exampleWord}" (${s.errorCount}x)`)
         : ["/θ/ in think", "/p/ in deploy"],

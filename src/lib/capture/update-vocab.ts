@@ -17,7 +17,7 @@ export interface VocabEditResult {
 
 const sentenceKey = (sentence: string) => sentence.trim().toLowerCase();
 
-/** Applies a correction to a saved word's Arabic text. Fields left out keep their saved text. */
+/** Applies a correction to a saved word's Arabic text or type. Fields left out keep their saved text. */
 function applyVocabEdit(item: VocabItemDto, edit: VocabEdit): VocabItemDto {
   const primaryMeaningAr = edit.primaryMeaningAr ?? item.primaryMeaningAr;
   const nuanceAr = edit.nuanceAr === undefined ? item.nuanceAr : edit.nuanceAr || null;
@@ -29,6 +29,7 @@ function applyVocabEdit(item: VocabItemDto, edit: VocabEdit): VocabItemDto {
 
   return {
     ...item,
+    type: edit.type ?? item.type,
     primaryMeaningAr,
     nuanceAr,
     mnemonicAr: edit.mnemonicAr === undefined ? item.mnemonicAr : edit.mnemonicAr || null,
@@ -100,7 +101,7 @@ export class VocabEditConflictError extends Error {}
 const MAX_ATTEMPTS = 3;
 
 /**
- * Corrects a saved word's Arabic text without touching its review schedule or struggle count.
+ * Corrects a saved word's Arabic text or type without touching its review schedule or struggle count.
  * Returns `null` when the learner has no such word.
  */
 export async function updateVocabForUser(
@@ -134,11 +135,16 @@ export async function updateVocabForUser(
       throw new VocabEditConflictError(`Nothing was changed. Not found on this word: ${missing.join(", ")}.`);
     }
 
+    if (edit.type && saved.type === "correction") {
+      throw new VocabEditConflictError("Nothing was changed. This is a logged mistake, so it has no word type.");
+    }
+
     const next = applyVocabEdit(saved, edit);
     const needsIndexing = next.primaryMeaningAr !== saved.primaryMeaningAr;
     const [updated] = await db
       .update(vocabItems)
       .set({
+        ...(edit.type ? { type: edit.type } : {}),
         primaryMeaningAr: next.primaryMeaningAr,
         nuanceAr: next.nuanceAr,
         mnemonicAr: next.mnemonicAr,

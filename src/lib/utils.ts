@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { VocabType } from "@/lib/types/domain";
+import type { VocabMeaning, VocabType } from "@/lib/types/domain";
 
 /**
  * Merges Tailwind CSS class names with clsx and tailwind-merge deduplication.
@@ -9,14 +9,35 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
+/** Words that end a phrasal verb: "circle back", "look forward to". */
+const PARTICLES = new Set(
+  "about across after along apart around aside away back by down for forward in into off on out over through to together up with".split(" "),
+);
+
 /**
- * Infers a vocabulary type from the surface form of an English term or phrase.
+ * Infers a vocabulary type from the part of speech of the term's first meaning. Without one,
+ * only a short phrase that ends like a phrasal verb is called that; the rest is a `phrase`.
  */
-export function inferVocabType(term: string): VocabType {
-  const words = term.trim().split(/\s+/).filter(Boolean);
+export function inferVocabType(
+  term: string,
+  meanings?: readonly Pick<VocabMeaning, "partOfSpeech">[],
+): VocabType {
+  const words = term.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length <= 1) return "word";
-  if (words.length <= 3) return "phrasal_verb";
-  return "idiom";
+  const partOfSpeech = meanings?.[0]?.partOfSpeech?.toLowerCase() ?? "";
+  if (partOfSpeech.includes("phrasal")) return "phrasal_verb";
+  if (partOfSpeech.includes("idiom")) return "idiom";
+  if (partOfSpeech.includes("slang")) return "slang";
+  if (partOfSpeech && !/\bverb/.test(partOfSpeech)) return "phrase";
+  return words.length <= 3 && PARTICLES.has(words[words.length - 1]) ? "phrasal_verb" : "phrase";
+}
+
+/** The type of a saved word once its meanings are known. A type that is not just the guess from its term stays. */
+export function refineVocabType(
+  saved: { term: string; type: VocabType },
+  meanings: readonly Pick<VocabMeaning, "partOfSpeech">[],
+): VocabType {
+  return saved.type === inferVocabType(saved.term) ? inferVocabType(saved.term, meanings) : saved.type;
 }
 
 /**

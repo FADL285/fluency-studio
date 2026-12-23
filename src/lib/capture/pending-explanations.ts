@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, notLike, or, sql } from "drizzle-orm";
+import { GarbledAnswerError } from "@/lib/ai/cache";
 import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import {
@@ -11,6 +12,7 @@ import {
 import { AiQuotaExceededError } from "@/lib/ai/quota";
 import { getDb, schema } from "@/lib/db";
 import { mergeExamples } from "@/lib/fsrs/dedup";
+import { refineVocabType } from "@/lib/utils";
 
 /** Few enough to leave most of Gemini's free daily requests to the learner. */
 const WORDS_PER_RUN = 10;
@@ -78,6 +80,7 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
           nuanceAr: saved.nuanceAr || data.contextExplanationAr || null,
           ipa: saved.ipa || data.ipa || null,
           allMeanings: saved.allMeanings.length > 0 ? saved.allMeanings : allMeanings,
+          type: refineVocabType(row, saved.allMeanings.length > 0 ? saved.allMeanings : allMeanings),
           examples: mergeExamples(
             saved.examples,
             allMeanings.slice(0, 2).map((meaning) => ({
@@ -102,8 +105,10 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
       failuresInARow = 0;
     } catch (error) {
       result.failed += 1;
-      // One learner's daily limit says nothing about the next learner's word.
-      if (!(error instanceof AiQuotaExceededError)) failuresInARow += 1;
+      // One learner's daily limit says nothing about the next learner's word, and a garbled
+      // answer shows that the AI is up.
+      if (error instanceof GarbledAnswerError) failuresInARow = 0;
+      else if (!(error instanceof AiQuotaExceededError)) failuresInARow += 1;
       console.warn("[pending-words] skipped:", error instanceof Error ? error.message : error);
     }
   }

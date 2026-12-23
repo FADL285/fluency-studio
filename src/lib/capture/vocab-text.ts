@@ -1,5 +1,5 @@
 import "server-only";
-import { and, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { schema } from "@/lib/db";
 import type { MergeOrCreateVocabResult } from "@/lib/fsrs/dedup";
 
@@ -38,7 +38,8 @@ export function filledVocabText(
   return Object.fromEntries(
     (Object.keys(filled) as (keyof typeof filled)[]).map((name) => [
       name,
-      sql`case when ${unchanged} then ${sql.param(filled[name], vocabItems[name])} else ${vocabItems[name]} end`,
+      // The text columns don't show a correction of the type alone.
+      sql`case when ${name === "type" && row ? and(unchanged, eq(vocabItems.type, row.type)) : unchanged} then ${sql.param(filled[name], vocabItems[name])} else ${vocabItems[name]} end`,
     ]),
   );
 }

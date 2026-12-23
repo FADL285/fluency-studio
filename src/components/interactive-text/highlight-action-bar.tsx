@@ -32,7 +32,7 @@ import type {
   CaptureResponse,
   HighlightActionResponse,
 } from "@/lib/types/domain";
-import { cn, inferVocabType, normalizePracticeText } from "@/lib/utils";
+import { cn, normalizePracticeText } from "@/lib/utils";
 
 export type HighlightActionType = "ask_ai" | "more_examples" | "practice_now";
 
@@ -266,7 +266,6 @@ export function HighlightResultSheet({
         headers,
         body: JSON.stringify({
           term: selection.trim(),
-          type: inferVocabType(selection),
           // Only a real answer about the phrase is a meaning; otherwise the server asks the AI for one.
           primaryMeaningAr: isMeaning ? data?.answerAr?.trim() || undefined : undefined,
           sourceType: sourceType ?? "interactive_reader",

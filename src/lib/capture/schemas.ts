@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { VocabType } from "@/lib/types/domain";
 
 /** Review time in ms. review_logs.duration_ms is a Postgres integer, so cap it at its max. */
 const reviewDurationMs = z.number().int().nonnegative().max(2_147_483_647).optional();
@@ -23,8 +24,12 @@ export const captureRequestSchema = z
 
 const arabicText = (max: number) => z.string().trim().max(max);
 
-/** A correction to a saved word's Arabic text. An empty explanation or memory tip removes it. */
+/** The types a word can be given. `correction` is left out: it marks a logged mistake, not a word. */
+export const editableVocabTypes = ["word", "idiom", "phrasal_verb", "phrase", "slang"] as const satisfies readonly VocabType[];
+
+/** A correction to a saved word's Arabic text or type. An empty explanation or memory tip removes it. */
 export const vocabEditSchema = z.object({
+  type: z.enum(editableVocabTypes).optional(),
   primaryMeaningAr: arabicText(500).min(1).optional(),
   nuanceAr: arabicText(4000).optional(),
   mnemonicAr: arabicText(2000).optional(),
@@ -61,6 +66,9 @@ export const mcpToolSchemas = {
 
   update_vocabulary_item: z.object({
     term: z.string().trim().min(1).describe("The saved English word or phrase to correct."),
+    type: vocabEditSchema.shape.type.describe(
+      "New word type. Use phrase for a multi-word expression that is neither an idiom nor a phrasal verb.",
+    ),
     meaningAr: vocabEditSchema.shape.primaryMeaningAr.describe("New short Egyptian Arabic meaning."),
     explanationAr: vocabEditSchema.shape.nuanceAr.describe(
       "New Egyptian Arabic explanation (nuanceAr in search results). Replaces the whole text.",
@@ -92,8 +100,9 @@ export const mcpToolSchemas = {
   get_weaknesses: z.object({
     limit: z.number().int().positive().max(50).optional(),
     category: z
-      .enum(["grammar", "vocab", "pronunciation", "fluency"])
-      .optional(),
+      .enum(["grammar", "vocab", "pronunciation", "fluency", "ielts"])
+      .optional()
+      .describe("Return only this kind of weakness. fluency is unnatural phrasing. Leave out for all of them."),
   }),
 } as const;
 
