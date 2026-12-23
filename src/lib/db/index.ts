@@ -1,4 +1,5 @@
 import "server-only";
+import { withoutPlaceholders } from "@/lib/ai/placeholder";
 import { neon, neonConfig } from "@neondatabase/serverless";
 import { drizzle, type NeonHttpDatabase } from "drizzle-orm/neon-http";
 import type {
@@ -54,7 +55,7 @@ export function getDb(): AppDatabase {
 export function rowToVocabDto(
   row: typeof schema.vocabItems.$inferSelect,
 ): VocabItemDto {
-  return {
+  return withoutPlaceholders({
     id: row.id,
     userId: row.userId,
     term: row.term,
@@ -76,7 +77,7 @@ export function rowToVocabDto(
     lookupStruggleCount: row.lookupStruggleCount,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-  };
+  });
 }
 
 export function rowToGrammarDto(

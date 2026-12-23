@@ -19,6 +19,7 @@ import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { useStudioSession } from "@/components/layout/studio-session";
 import { ArText, EnText } from "@/components/layout/bidi-text";
+import { PendingExplanation } from "@/components/layout/pending-explanation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -459,9 +460,13 @@ export function QuickCaptureForm({
               <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
                 المعنى بالمصري
               </span>
-              <ArText as="p" className="mt-1 text-lg font-bold text-ink">
-                {result.item.primaryMeaningAr}
-              </ArText>
+              {result.item.primaryMeaningAr ? (
+                <ArText as="p" className="mt-1 text-lg font-bold text-ink">
+                  {result.item.primaryMeaningAr}
+                </ArText>
+              ) : (
+                <PendingExplanation />
+              )}
               {result.item.nuanceAr ? (
                 <ArText as="p" className="mt-1.5 text-sm text-ink-muted">
                   {result.item.nuanceAr}

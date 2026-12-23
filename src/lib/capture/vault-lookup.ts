@@ -1,21 +1,21 @@
-import { hasSavedMeaning, savedAnalysis } from "@/lib/ai/placeholder";
+import { hasSavedMeaning, withoutPlaceholders } from "@/lib/ai/placeholder";
 import type { VocabItemDto, WordLookupResponse } from "@/lib/types/domain";
 
 /**
  * Answers a lookup from the learner's own saved word, so tapping it again costs
  * no AI call. Returns `null` when the saved word has no real meaning to show.
  */
-export function lookupFromVault(item: VocabItemDto): WordLookupResponse | null {
-  if (!hasSavedMeaning(item)) return null;
+export function lookupFromVault(savedItem: VocabItemDto): WordLookupResponse | null {
+  if (!hasSavedMeaning(savedItem)) return null;
 
-  const { nuanceAr, allMeanings } = savedAnalysis(item);
+  const item = withoutPlaceholders(savedItem);
   return {
     term: item.term,
     normalizedLemma: item.normalizedLemma,
     ipa: item.ipa ?? "",
     contextMeaningAr: item.primaryMeaningAr,
-    contextExplanationAr: nuanceAr ?? "",
-    allMeanings,
+    contextExplanationAr: item.nuanceAr ?? "",
+    allMeanings: item.allMeanings,
     collocations: [],
     cefrLevel: item.cefrLevel ?? undefined,
     alreadySaved: true,

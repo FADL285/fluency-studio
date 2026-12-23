@@ -66,7 +66,7 @@ describe("word lookup", () => {
   });
 
   it("keeps a real saved meaning whose explanation is only a placeholder", () => {
-    expect(lookupFromVault({ ...saved, nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل" })).toMatchObject({
+    expect(lookupFromVault({ ...saved, nuanceAr: "ضيف GEMINI_API_KEY لو حابب تحليل AI مباشر لأي كلمة جديدة، أو احفظه في خزنتك لمراجعته بالـ FSRS." })).toMatchObject({
       contextMeaningAr: saved.primaryMeaningAr,
       contextExplanationAr: "",
       allMeanings: [],

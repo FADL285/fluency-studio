@@ -30,15 +30,15 @@ beforeEach(() => {
 });
 
 describe("when a learner is over the daily AI limit", () => {
-  it("explains a new word without asking for an API key", async () => {
+  it("says why a new word has no explanation, without inventing one", async () => {
     overLimit();
     const lookup = await lookupWordInContext({
       userId: DEMO_USER_ID,
       word: "quixotic",
       sentence: "His quixotic plan never had a budget.",
     });
-    expect(lookup.contextExplanationAr).toContain("خلصت طلبات الـ AI");
-    expect(lookup.contextExplanationAr).not.toContain("GEMINI_API_KEY");
+    expect(lookup.unavailableAr).toContain("خلصت طلبات الـ AI");
+    expect(lookup).toMatchObject({ contextMeaningAr: "", contextExplanationAr: "", ipa: "", allMeanings: [] });
   });
 
   it("answers a quiz from the fallback without caching it, so AI writes it after the reset", async () => {
