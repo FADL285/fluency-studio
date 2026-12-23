@@ -102,8 +102,8 @@ sequenceDiagram
   Note over F: on the browser's "online" event
   F->>I: read pending reviews
   F->>S: replay them, oldest first
-  S->>DB: skip any already in review_logs, apply the rest
-  S-->>F: applied and duplicate ids
+  S->>DB: record each one with the same module as an online review
+  S-->>F: applied, duplicate, unresolved and failed ids
   F->>I: clear only the acknowledged ones
 ```
 

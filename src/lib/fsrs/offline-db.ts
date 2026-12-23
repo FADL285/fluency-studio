@@ -203,6 +203,7 @@ export interface SyncResponsePayload {
   appliedIds?: string[];
   duplicateIds?: string[];
   unresolvedIds?: string[];
+  failedIds?: string[];
 }
 
 /**
