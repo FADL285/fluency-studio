@@ -342,6 +342,11 @@ export async function importForUser(
   options: {
     /** Gets the ids of what was saved, for the route to pass to `indexImportedItems`. */
     onSaved?: (ids: { vocabIds: string[]; grammarIds: string[] }) => void;
+    /**
+     * For callers that repeat a save, or send it several times at once: an item that another
+     * save got to first is linked, never duplicated or counted as a struggle.
+     */
+    repeatable?: boolean;
   } = {},
 ): Promise<SessionImportResult> {
   const { destination } = input;
@@ -422,6 +427,7 @@ export async function importForUser(
         {
           sourceUrl: input.sourceUrl,
           tags: lessonId ? [] : [input.title].filter(Boolean),
+          repeatable: options.repeatable,
           onSavedWithoutDetails: (ids) => vocabIds.push(...ids),
         },
       );
@@ -441,7 +447,7 @@ export async function importForUser(
         userId,
         lessonId,
         { title: rule.title, explanation: rule.explanationAr, examples: rule.examples },
-        { skipEmbedding: true },
+        { skipEmbedding: true, repeatable: options.repeatable },
       );
       grammarIds.push(note.id);
       grammarAdded += 1;

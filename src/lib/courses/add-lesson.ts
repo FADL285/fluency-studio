@@ -1,5 +1,5 @@
 import "server-only";
-import { type SQL, and, desc, eq, notExists, sql } from "drizzle-orm";
+import { type SQL, and, asc, eq, notExists, sql } from "drizzle-orm";
 import { isSameGrammarTopic } from "@/lib/courses/dedup";
 import { annotatePreview, importForUser } from "@/lib/courses/import";
 import type { ImportedGrammar, ImportedWord, SessionImportResult } from "@/lib/courses/types";
@@ -24,12 +24,13 @@ function lockLearner(userId: string) {
 
 const now = () => sql<Date>`(now() at time zone 'utc')`;
 
+/** The oldest one when several share the title, so that a repeated call always finds the same. */
 async function findCourse(userId: string, title: string) {
   const [course] = await getDb()
     .select({ id: courses.id, title: courses.title })
     .from(courses)
     .where(and(eq(courses.userId, userId), sameTitle(courses.title, title)))
-    .orderBy(desc(courses.updatedAt))
+    .orderBy(asc(courses.createdAt))
     .limit(1);
   return course;
 }
@@ -101,7 +102,7 @@ async function findOrCreateLesson(userId: string, courseId: string, title: strin
       .select({ id: courseLessons.id, title: courseLessons.title })
       .from(courseLessons)
       .where(sameLesson)
-      .orderBy(desc(courseLessons.updatedAt))
+      .orderBy(asc(courseLessons.createdAt))
       .limit(1),
   ]);
   return found[0] ? { ...found[0], created: created.length > 0 } : null;
@@ -132,7 +133,7 @@ interface AddLessonResult {
 export async function addLessonForUser(
   userId: string,
   input: AddLessonInput,
-  options: Parameters<typeof importForUser>[2] = {},
+  options: Pick<NonNullable<Parameters<typeof importForUser>[2]>, "onSaved"> = {},
 ): Promise<AddLessonResult | null> {
   let course = await findCourse(userId, input.courseTitle);
   let courseCreated = false;
@@ -147,7 +148,7 @@ export async function addLessonForUser(
   if (!lesson) return null;
 
   const grammar = input.grammar.filter(
-    (rule, index, all) => all.findIndex((other) => isSameGrammarTopic(other.title, rule.title)) === index,
+    (rule, index, all) => !all.slice(0, index).some((other) => isSameGrammarTopic(other.title, rule.title)),
   );
   const known = await annotatePreview(userId, {
     isLessonMaterial: true,
@@ -164,7 +165,7 @@ export async function addLessonForUser(
       words: known.words,
       grammar: known.grammar,
     },
-    options,
+    { ...options, repeatable: true },
   );
   return { course: { ...course, created: courseCreated }, lesson, saved };
 }

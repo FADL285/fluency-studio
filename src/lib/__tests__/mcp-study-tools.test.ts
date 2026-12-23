@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { and, eq } from "drizzle-orm";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST as mcpPost } from "@/app/api/mcp/route";
 import { DEMO_USER } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
@@ -9,6 +9,14 @@ import { getDb, schema } from "@/lib/db";
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return { ...actual, after: () => undefined };
+});
+
+beforeAll(() => {
+  vi.stubEnv("DATABASE_URL", "");
+  vi.stubEnv("GEMINI_API_KEY", "");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
 });
 
 const post = async (method: string, params: unknown) => {
@@ -130,6 +138,54 @@ describe("MCP add_lesson", () => {
   });
 });
 
+describe("an item another call saved first", () => {
+  it("is linked, without a struggle or a second rule", async () => {
+    const { importForUser } = await import("@/lib/courses/import");
+    const { course, lesson } = await call("add_lesson", {
+      courseTitle: "Race Course",
+      createCourse: true,
+      lessonTitle: "S1",
+      words: [word("race condition")],
+    });
+    const before = await cardsFor("race condition");
+    // Both calls were checked before either one saved, so neither has an existingId.
+    const save = () =>
+      importForUser(
+        DEMO_USER.id,
+        {
+          title: "S1",
+          destination: { type: "course", courseId: course.id, lessonId: lesson.id },
+          words: [word("race condition")],
+          grammar: [],
+        },
+        { repeatable: true },
+      );
+    await save();
+    const after = await cardsFor("race condition");
+    expect(after.item.lookupStruggleCount).toBe(before.item.lookupStruggleCount);
+    expect(after.cards).toEqual(before.cards);
+
+    const { addGrammarForUser } = await import("@/lib/courses/store");
+    const input = { title: "Mixed conditionals", explanation: "شرح", examples: [] };
+    const options = { skipEmbedding: true, repeatable: true };
+    const first = await addGrammarForUser(DEMO_USER.id, lesson.id, input, options);
+    const second = await addGrammarForUser(DEMO_USER.id, lesson.id, { ...input, title: "mixed  Conditionals" }, options);
+    expect(second.id).toBe(first.id);
+    const cards = await getDb().select().from(schema.fsrsCards).where(eq(schema.fsrsCards.itemId, first.id));
+    expect(cards).toHaveLength(1);
+  });
+
+  it("keeps a rule whose title is only small words", async () => {
+    const added = await call("add_lesson", {
+      courseTitle: "Prepositions",
+      createCourse: true,
+      lessonTitle: "S1",
+      grammar: [rule("in / on")],
+    });
+    expect(added.grammarAdded).toBe(1);
+  });
+});
+
 describe("MCP reviews", () => {
   it("gives a lesson's due cards and records each answer once", async () => {
     const { lesson } = await call("add_lesson", {
@@ -139,24 +195,56 @@ describe("MCP reviews", () => {
       words: [word("touch base")],
     });
     const due = await call("get_due_reviews", { lessonId: lesson.id });
-    expect(due).toMatchObject({ totalDue: 1, cards: [{ kind: "vocab", term: "touch base", isNew: true }] });
+    expect(due).toMatchObject({ totalDue: 1, cards: [{ kind: "vocab", term: "touch base", reviewCount: 0 }] });
     const { cardId } = due.cards[0];
 
-    const recorded = await call("record_review", { cardId, rating: "good" });
+    const recorded = await call("record_review", { cardId, reviewCount: 0, rating: "good" });
     expect(recorded.status).toBe("recorded");
     expect(new Date(recorded.nextReviewDue).getTime()).toBeGreaterThan(Date.now());
 
-    // A repeated call must not rate the card a second time.
-    const repeated = await call("record_review", { cardId, rating: "again" });
-    expect(repeated.reason).toContain("isn't due yet");
-    expect(repeated).toMatchObject({ status: "not_recorded", nextReviewDue: recorded.nextReviewDue });
+    // Asked again too early: the card is left alone.
+    expect(await call("record_review", { cardId, reviewCount: 1, rating: "good" })).toMatchObject({
+      status: "not_recorded",
+      reason: "This card isn't due yet.",
+    });
+    // A repeated call must not rate the card a second time, even once it is due again.
+    await getDb().update(schema.fsrsCards).set({ due: new Date(0) }).where(eq(schema.fsrsCards.id, cardId));
+    const repeated = await call("record_review", { cardId, reviewCount: 0, rating: "good" });
+    expect(repeated).toMatchObject({ status: "not_recorded", nextReviewDue: new Date(0).toISOString() });
     const logs = await getDb().select().from(schema.reviewLogs).where(eq(schema.reviewLogs.cardId, cardId));
     expect(logs).toHaveLength(1);
-    expect((await call("get_due_reviews", { lessonId: lesson.id })).cards).toEqual([]);
+  });
+
+  it("leaves listening cards out unless the chat can play them", async () => {
+    const { lesson } = await call("add_lesson", {
+      courseTitle: "Listening Course",
+      createCourse: true,
+      lessonTitle: "S1",
+      words: [word("sound check")],
+    });
+    const { cards } = await cardsFor("sound check");
+    await getDb().insert(schema.fsrsCards).values({ ...cards[0]!, id: "listen-card", itemType: "vocab_listen", due: new Date("2026-01-01") });
+    const kinds = async (args = {}) =>
+      (await call("get_due_reviews", { lessonId: lesson.id, ...args })).cards.map((c: { kind: string }) => c.kind);
+    expect(await kinds({ limit: 1 })).toEqual(["vocab"]);
+    expect((await kinds({ includeListening: true })).sort()).toEqual(["vocab", "vocab_listen"]);
+  });
+
+  it("adds recall cards only when the saved card has graduated", async () => {
+    const { siblingInsertStatements } = await import("@/lib/fsrs/siblings-db");
+    await call("add_lesson", { courseTitle: "Siblings", createCourse: true, lessonTitle: "S1", words: [word("graduate")] });
+    const { item, cards } = await cardsFor("graduate");
+    const run = () =>
+      getDb().batch([...siblingInsertStatements(getDb(), { userId: DEMO_USER.id, itemId: item.id }, new Date())]);
+    await run();
+    expect((await cardsFor("graduate")).cards).toHaveLength(1);
+    await getDb().update(schema.fsrsCards).set({ state: 2 }).where(eq(schema.fsrsCards.id, cards[0]!.id));
+    await run();
+    expect((await cardsFor("graduate")).cards.length).toBeGreaterThan(1);
   });
 
   it("explains an unknown card, lesson or course", async () => {
-    expect(await raw("record_review", { cardId: "missing", rating: "good" })).toMatchObject({ isError: true });
+    expect(await raw("record_review", { cardId: "missing", reviewCount: 0, rating: "good" })).toMatchObject({ isError: true });
     expect(await raw("get_due_reviews", { courseId: "missing" })).toMatchObject({ isError: true });
     expect(await raw("get_lesson", { lessonId: "missing" })).toMatchObject({ isError: true });
   });

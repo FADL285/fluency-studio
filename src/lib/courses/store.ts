@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { saveWordsWithMeaning } from "@/lib/capture/bulk-capture";
 import { captureAndSchedule } from "@/lib/capture/capture-service";
@@ -463,6 +464,8 @@ export async function addWordsToLessonForUser(
 interface AddWordsOptions {
   sourceUrl?: string;
   tags?: string[];
+  /** See `BulkSaveInput.repeatable`. */
+  repeatable?: boolean;
   /**
    * Gets the ids of new words saved with the meaning they came with, without
    * the AI. Routes finish them after the response: `enrichSavedWords` for pasted
@@ -519,6 +522,7 @@ export async function addWordsForUser(
         sourceUrl: options.sourceUrl,
         tags,
         now,
+        repeatable: options.repeatable,
       });
       result.added += saved.created;
       result.alreadySaved += saved.deduplicated;
@@ -567,18 +571,28 @@ export async function addGrammarToLessonForUser(
   return addGrammarForUser(userId, lessonId, input);
 }
 
+function ruleIdFromTitle(userId: string, title: string): string {
+  const key = title.trim().replace(/\s+/g, " ").toLowerCase();
+  return `rule_${createHash("sha256").update(JSON.stringify([userId, key])).digest("hex").slice(0, 32)}`;
+}
+
 /** Saves a grammar note with its own review card, in a lesson or (lessonId null) on its own. */
 export async function addGrammarForUser(
   userId: string,
   lessonId: string | null,
   input: { title: string; explanation: string; examples: string[] },
-  options: { /** Saves without waiting for the AI; see `indexImportedItems`. */ skipEmbedding?: boolean } = {},
+  options: {
+    /** Saves without waiting for the AI; see `indexImportedItems`. */
+    skipEmbedding?: boolean;
+    /** The rule's id is made from its title, so saving it twice at once makes one note and card. */
+    repeatable?: boolean;
+  } = {},
 ): Promise<GrammarNoteDto> {
   const lesson = lessonId ? await findLesson(userId, lessonId) : null;
   const now = new Date();
 
   const note: GrammarNoteDto = {
-    id: crypto.randomUUID(),
+    id: options.repeatable ? ruleIdFromTitle(userId, input.title) : crypto.randomUUID(),
     userId,
     title: input.title.trim(),
     cefrLevel: "B1",
@@ -617,7 +631,7 @@ export async function addGrammarForUser(
       embedding,
       createdAt: now,
       updatedAt: now,
-    });
+    }).onConflictDoNothing();
   const cardInsert = db.insert(schema.fsrsCards).values({
       id: card.id,
       userId,
@@ -634,7 +648,7 @@ export async function addGrammarForUser(
       lastReview: null,
       createdAt: now,
       updatedAt: now,
-    });
+    }).onConflictDoNothing();
   if (!lesson) {
     await db.batch([noteInsert, cardInsert]);
     return note;
@@ -649,7 +663,7 @@ export async function addGrammarForUser(
       itemType: "grammar",
       itemId: note.id,
       createdAt: now,
-    }),
+    }).onConflictDoNothing(),
     db
       .update(schema.courseLessons)
       .set({ updatedAt: now })

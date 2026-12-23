@@ -24,13 +24,13 @@ import type {
  * With lessonId or courseId, only that lesson's/course's cards are returned and counted; null
  * when there is no such lesson or course. Due-only loads introduce at most the learner's daily
  * new-card limit; the rest wait for the next days (`newHeldBack`). `includeAll` (practice
- * everything) ignores the limit.
+ * everything) ignores the limit. `skipListening` leaves out cards that must be heard.
  */
 export async function loadReviewQueue(
   userId: string,
-  options: { timeZone: string; includeAll?: boolean; lessonId?: string; courseId?: string },
+  options: { timeZone: string; includeAll?: boolean; lessonId?: string; courseId?: string; skipListening?: boolean },
 ) {
-  const { timeZone, includeAll = false, lessonId, courseId } = options;
+  const { timeZone, includeAll = false, lessonId, courseId, skipListening = false } = options;
   const now = new Date();
   const nowMs = now.getTime();
   const [scope, pacing] = await Promise.all([
@@ -52,7 +52,8 @@ export async function loadReviewQueue(
     !scope || scope.keys.has(courseCardKey(baseItemType(card.itemType), card.itemId));
   let newHeldBack = 0;
   /** Keeps all due reviews and only today's allowed new cards (practice-all keeps every card). */
-  const limitDue = (cards: FsrsCardDto[]) => {
+  const limitDue = (due: FsrsCardDto[]) => {
+    const cards = skipListening ? due.filter((card) => card.itemType !== "vocab_listen") : due;
     if (includeAll) return cards;
     const limited = applyDailyNewLimit(cards, (card) => card.state, pacing.newLeft);
     newHeldBack = limited.newHeldBack;

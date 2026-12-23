@@ -12,7 +12,12 @@ interface CardReview {
   durationMs?: number;
   /** When the learner rated the card, if the caller knows; it identifies a repeated request. */
   reviewedAt?: Date;
-  /** Leave a card that isn't due alone, for callers that can't send `reviewedAt`. */
+  /**
+   * For callers that can't send `reviewedAt`: how many reviews the card had when the learner
+   * was asked. A repeated request finds one more and is a duplicate, however late it arrives.
+   */
+  expectedReps?: number;
+  /** Leave a card that isn't due alone. */
   onlyIfDue?: boolean;
 }
 
@@ -62,6 +67,9 @@ export async function reviewCardForUser(userId: string, review: CardReview): Pro
     return { status: "duplicate", card };
   }
 
+  if (review.expectedReps !== undefined && review.expectedReps !== cardRow.reps) {
+    return { status: "duplicate", card: rowToFsrsCardDto(cardRow) };
+  }
   if (review.onlyIfDue && cardRow.due.getTime() > now.getTime()) {
     return { status: "not_due", card: rowToFsrsCardDto(cardRow) };
   }

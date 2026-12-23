@@ -62,10 +62,15 @@ const dueReviewsSchema = z.object({
   limit: z.number().int().positive().max(50).optional().describe("Cards to return, 10 by default."),
   courseId: id.optional().describe("Only this course's cards."),
   lessonId: id.optional().describe("Only this lesson's cards."),
+  includeListening: z
+    .boolean()
+    .optional()
+    .describe("Set to true only in a voice chat, to add cards where the learner hears the term and says what it is."),
 });
 
 const recordReviewSchema = z.object({
   cardId: id.describe("cardId from get_due_reviews."),
+  reviewCount: z.number().int().nonnegative().describe("The card's reviewCount from get_due_reviews."),
   rating: z
     .enum(["again", "hard", "good", "easy"])
     .describe("again: forgot or wrong. hard: right with real effort. good: right. easy: right at once."),
@@ -80,12 +85,12 @@ const fail = (text: string) => ({ isError: true, content: [{ type: "text" as con
 const ASK: Partial<Record<FsrsItemType, string>> = {
   vocab: "Show the English term and ask what it means.",
   vocab_reverse: "Give the Arabic meaning and ask for the English term.",
-  vocab_listen: "Say the term aloud without showing it, and ask what it is and what it means. Skip it in a text chat.",
+  vocab_listen: "Say the term aloud without showing it, and ask what it is and what it means.",
   grammar: "Name the rule and ask the learner to explain it or use it in a sentence.",
 };
 
 function toReviewCard({ card, vocab, grammar }: FsrsDueCardView) {
-  const shared = { cardId: card.id, ask: ASK[card.itemType], isNew: card.reps === 0, lapses: card.lapses };
+  const shared = { cardId: card.id, ask: ASK[card.itemType], reviewCount: card.reps, lapses: card.lapses };
   if (vocab) {
     return {
       ...shared,
@@ -239,11 +244,12 @@ export function registerStudyTools(server: McpServer, userId: string): void {
       inputSchema: dueReviewsSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ limit = 10, courseId, lessonId }) => {
+    async ({ limit = 10, courseId, lessonId, includeListening = false }) => {
       const queue = await loadReviewQueue(userId, {
         timeZone: await getReminderTimeZone(userId),
         courseId,
         lessonId,
+        skipListening: !includeListening,
       });
       if (!queue) return fail("Course or lesson not found. Use list_courses to find it.");
       return ok({
@@ -259,18 +265,18 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     {
       title: "Record a Review Result",
       description:
-        "Save how well the learner answered one card from get_due_reviews, and schedule its next review. Call it once per card, only after the learner really answered. A card that isn't due is left as it is.",
+        "Save how well the learner answered one card from get_due_reviews, and schedule its next review. Call it once per card, only after the learner really answered. Repeating a call never rates the card twice.",
       inputSchema: recordReviewSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ cardId, rating }) => {
-      const result = await reviewCardForUser(userId, { cardId, rating, onlyIfDue: true });
+    async ({ cardId, reviewCount, rating }) => {
+      const result = await reviewCardForUser(userId, { cardId, rating, expectedReps: reviewCount, onlyIfDue: true });
       if (result.status === "not_found") return fail("Card not found. Use cardId from get_due_reviews.");
       if (result.status !== "reviewed") {
         const reason =
           result.status === "duplicate"
-            ? "Another review of this card was saved at the same moment."
-            : "This card isn't due yet. If you just recorded it, that review is saved.";
+            ? "This answer was already recorded, or the card was reviewed elsewhere since. Don't send it again."
+            : "This card isn't due yet.";
         return ok({ status: "not_recorded", reason, nextReviewDue: result.card.due });
       }
       return ok({ status: "recorded", rating, nextReviewDue: result.card.due });
