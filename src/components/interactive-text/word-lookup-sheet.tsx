@@ -24,7 +24,6 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import type { CaptureResponse, WordLookupResponse } from "@/lib/types/domain";
-import { inferVocabType } from "@/lib/utils";
 
 export interface WordLookupSheetProps {
   open: boolean;
@@ -81,7 +80,6 @@ export function WordLookupSheet({
 
       const payload = {
         term: data.term,
-        type: inferVocabType(data.term),
         ipa: data.ipa || undefined,
         primaryMeaningAr: data.contextMeaningAr.trim() || undefined,
         // Without a meaning the server asks the AI again: empty lists would override its answer.

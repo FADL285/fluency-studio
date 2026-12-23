@@ -160,6 +160,40 @@ describe("the hourly job", () => {
     expect(generateForTask).toHaveBeenCalledTimes(2);
   });
 
+  it("asks the second model when the first mixes another script into the Arabic", async () => {
+    await insertLegacy("legacy-1", {
+      sourceContexts: [{ sentence: "A garbled throat.", sourceType: "manual", capturedAt: "" }],
+    });
+    generateForTask
+      .mockResolvedValueOnce({ text: JSON.stringify({ ...answer, contextExplanationAr: "بتت用 للزور" }) })
+      .mockResolvedValueOnce({ text: JSON.stringify(answer) });
+    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 1, failed: 0 });
+    expect(await read("legacy-1")).toMatchObject({ nuanceAr: answer.contextExplanationAr });
+  });
+
+  it("leaves the word waiting when both models answer with another script", async () => {
+    await insertLegacy("legacy-1", {
+      sourceContexts: [{ sentence: "A twice garbled throat.", sourceType: "manual", capturedAt: "" }],
+    });
+    generateForTask.mockResolvedValue({ text: JSON.stringify({ ...answer, contextMeaningAr: "الشكआउट" }) });
+    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 0, failed: 1 });
+    expect((await read("legacy-1")).primaryMeaningAr).toBe(legacy.primaryMeaningAr);
+  });
+
+  it("corrects the guessed type of a phrase once its meanings are known", async () => {
+    await insertLegacy("legacy-1", { term: "scope creep", type: "phrase" });
+    await insertLegacy("legacy-2", { term: "bite the bullet", type: "phrase" });
+    generateForTask.mockImplementation(async (_ai, _user, _task, { contents }) => ({
+      text: JSON.stringify({
+        ...answer,
+        allMeanings: [{ ...answer.allMeanings[0], partOfSpeech: contents.includes("bullet") ? "idiom" : "noun" }],
+      }),
+    }));
+    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 2 });
+    expect((await read("legacy-1")).type).toBe("phrase");
+    expect((await read("legacy-2")).type).toBe("idiom");
+  });
+
   it("only runs for the scheduler", async () => {
     vi.stubEnv("CRON_SECRET", "s3cret");
     const call = (token: string) =>

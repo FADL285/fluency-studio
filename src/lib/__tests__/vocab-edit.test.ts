@@ -303,6 +303,18 @@ describe("MCP update_vocabulary_item", () => {
     expect((await readWord(id)).nuanceAr).toBe(RIGHT);
   });
 
+  it("corrects the word type, but not of a logged mistake", async () => {
+    const id = await saveAisle(DEMO_USER_ID);
+    const result = await update({ term: "aisle", type: "idiom" });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ item: { type: "idiom", nuanceAr: WRONG } });
+    expect(await readWord(id)).toMatchObject({ type: "idiom", nuanceAr: WRONG });
+    expect(await update({ term: "aisle", type: "correction" })).toMatchObject({ isError: true });
+
+    await getDb().update(schema.vocabItems).set({ type: "correction" }).where(eq(schema.vocabItems.id, id));
+    expect(await update({ term: "aisle", type: "word" })).toMatchObject({ isError: true });
+    expect((await readWord(id)).type).toBe("correction");
+  });
+
   it("explains what went wrong for an unknown word or an empty change", async () => {
     await saveAisle(DEMO_USER_ID);
     expect(await update({ term: "not saved", explanationAr: RIGHT })).toMatchObject({ isError: true });

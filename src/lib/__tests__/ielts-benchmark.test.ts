@@ -205,6 +205,22 @@ describe("IELTS & EF SET scoring (@/lib/ielts/scoring)", () => {
       }
     });
 
+    it("does not report pronunciation mistakes when every sound is still untried", () => {
+      const sounds = [
+        { phonemeOrPattern: "/p/ vs /b/", label: "Aspirated P", errorCount: 0, exampleWord: "paper" },
+      ];
+      const pronunciation = rankWeaknessInsights({
+        struggleVocabCount: 0,
+        lapsedCardCount: 0,
+        topWeakSoundErrors: sounds,
+        lowestIeltsCriterion: "taskResponse",
+        lowestIeltsBand: 6,
+      }).find((insight) => insight.category === "pronunciation");
+      expect(pronunciation?.summaryAr).not.toContain("لاحظنا");
+      expect(pronunciation?.title).not.toContain("Aspirated P");
+      expect(pronunciation?.exampleMistakes.join()).not.toContain("0x");
+    });
+
     it("prioritizes dominant weakness signals higher in priorityScore", () => {
       const pronunciationHeavy = rankWeaknessInsights({
         struggleVocabCount: 1,

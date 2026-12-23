@@ -8,7 +8,7 @@ import type {
   VocabType,
 } from "@/lib/types/domain";
 import { hasSavedMeaning, withoutPlaceholders } from "@/lib/ai/placeholder";
-import { inferVocabType } from "@/lib/utils";
+import { inferVocabType, refineVocabType } from "@/lib/utils";
 
 /**
  * Normalizes an English word or phrase into a canonical deduplication lemma:
@@ -64,7 +64,7 @@ export interface MergeOrCreateVocabResult {
 
 type ExplanationFields = Pick<
   VocabItemDto,
-  "ipa" | "cefrLevel" | "primaryMeaningAr" | "nuanceAr" | "allMeanings" | "examples"
+  "type" | "ipa" | "cefrLevel" | "primaryMeaningAr" | "nuanceAr" | "allMeanings" | "examples"
 >;
 
 function buildSourceContext(
@@ -162,6 +162,7 @@ export async function mergeOrCreateVocabItem({
         : {}),
       ...(fillAnalysis
         ? {
+            type: refineVocabType(existing, incoming.allMeanings ?? []),
             nuanceAr: incoming.nuanceAr ?? null,
             allMeanings: incoming.allMeanings ?? [],
             examples: mergeExamples(existing.examples, incoming.examples ?? []),
@@ -190,7 +191,7 @@ export async function mergeOrCreateVocabItem({
     userId,
     term: cleanedTerm,
     normalizedLemma: normalized,
-    type: incoming.type ?? inferVocabType(cleanedTerm),
+    type: incoming.type ?? inferVocabType(cleanedTerm, incoming.allMeanings),
     register: incoming.register ?? "work_safe",
     region: incoming.region ?? "Both",
     ipa: incoming.ipa ?? null,

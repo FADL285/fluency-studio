@@ -6,6 +6,8 @@ import {
   buildAiCacheKey,
   createRuntimeAiCacheStore,
   executeWithCacheAndFallback,
+  GarbledAnswerError,
+  hasForeignLetters,
 } from "@/lib/ai/cache";
 import { generateForTask, type AiTask } from "@/lib/ai/generate";
 import { lookupFromVault } from "@/lib/capture/vault-lookup";
@@ -441,6 +443,8 @@ async function runGeminiJson<T>(params: {
   attachment?: { mimeType: string; base64: string };
   /** Limit for each model call: a stuck primary model hands over to the fallback model. */
   timeoutMs?: number;
+  /** For text that is saved: refuse an answer with letters of another script that the prompt does not have. */
+  rejectForeignLetters?: boolean;
 }): Promise<{ data: T; cached: boolean }> {
   const ai = getGeminiClient();
   if (!ai) {
@@ -488,7 +492,15 @@ async function runGeminiJson<T>(params: {
         },
       });
       const text = response.text ?? "";
-      return parseJsonFromGemini<T>(text);
+      const data = parseJsonFromGemini<T>(text);
+      if (
+        params.rejectForeignLetters &&
+        hasForeignLetters(JSON.stringify(data)) &&
+        !hasForeignLetters(params.prompt)
+      ) {
+        throw new GarbledAnswerError(`${model} mixed letters of another script into its answer.`);
+      }
+      return data;
     },
   });
 
@@ -557,6 +569,7 @@ export async function analyzeWordWithAi(params: {
     context: "vocab",
     prompt: buildWordLookupPrompt(params),
     timeoutMs: WORD_LOOKUP_TIMEOUT_MS,
+    rejectForeignLetters: true,
   });
 }
 
@@ -735,7 +748,7 @@ export async function classifyCapturedContent(params: {
       if (lookup.unavailableAr) return unexplainedCapture(rawTerm, params);
       return {
         term: lookup.term,
-        type: inferVocabType(lookup.term),
+        type: inferVocabType(lookup.term, lookup.allMeanings),
         register: "work_safe",
         region: "Both",
         ipa: lookup.ipa,
@@ -748,7 +761,7 @@ export async function classifyCapturedContent(params: {
           contextTag: "everyday",
         })),
         cefrLevel: lookup.cefrLevel,
-        tags: [params.sourceType ?? "manual", inferVocabType(lookup.term)],
+        tags: [params.sourceType ?? "manual", inferVocabType(lookup.term, lookup.allMeanings)],
         sourceType: params.sourceType ?? "manual",
         sourceUrl: params.url ?? null,
         contextSentence: params.contextSentence,
@@ -761,7 +774,7 @@ export async function classifyCapturedContent(params: {
   if (dict) {
     return {
       term: dict.term,
-      type: inferVocabType(dict.term),
+      type: inferVocabType(dict.term, dict.allMeanings),
       register: "work_safe",
       region: "Both",
       ipa: dict.ipa,

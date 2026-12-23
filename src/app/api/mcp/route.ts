@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { and, arrayContains, desc, eq, lte } from "drizzle-orm";
+import { and, arrayContains, desc, eq, gt, lte } from "drizzle-orm";
 import { after, NextResponse } from "next/server";
 import { indexImportedItems } from "@/lib/capture/bulk-capture";
 import {
@@ -15,8 +15,18 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
 import { activeUser, DEMO_USER, extractApiKeyToken, verifyApiKeyHeader } from "@/lib/auth/session";
 import { getDb, isDemoMode, schema } from "@/lib/db";
+import { getWeaknessInsightsForUser } from "@/lib/ielts/store";
 
 export const runtime = "nodejs";
+
+/** The kind of logged mistake that belongs to each `get_weaknesses` category. */
+const CATEGORY_ERROR_TYPES = {
+  grammar: "grammar",
+  vocab: "vocab",
+  pronunciation: "pronunciation",
+  fluency: "phrasing",
+  ielts: undefined,
+} as const;
 
 function createFluencyMcpServer(userId: string): McpServer {
   const server = new McpServer({
@@ -84,14 +94,14 @@ function createFluencyMcpServer(userId: string): McpServer {
     {
       title: "Correct Saved Vocabulary Item",
       description:
-        "Correct the Egyptian Arabic meaning, explanation, memory tip, example translations or meanings list of a word already saved in Fluency Studio. Use search_study_notes first to read the saved text. Fields you leave out stay as they are, and the review schedule does not change.",
+        "Correct the word type, Egyptian Arabic meaning, explanation, memory tip, example translations or meanings list of a word already saved in Fluency Studio. Use search_study_notes first to read the saved text. Fields you leave out stay as they are, and the review schedule does not change.",
       inputSchema: mcpToolSchemas.update_vocabulary_item,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ term, meaningAr, explanationAr, memoryTipAr, examples, meanings }) => {
+    async ({ term, type, meaningAr, explanationAr, memoryTipAr, examples, meanings }) => {
       const fail = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
-      if ([meaningAr, explanationAr, memoryTipAr, examples, meanings].every((field) => field === undefined)) {
-        return fail("Nothing to change. Send meaningAr, explanationAr, memoryTipAr, examples or meanings.");
+      if ([type, meaningAr, explanationAr, memoryTipAr, examples, meanings].every((field) => field === undefined)) {
+        return fail("Nothing to change. Send type, meaningAr, explanationAr, memoryTipAr, examples or meanings.");
       }
 
       let result;
@@ -99,7 +109,7 @@ function createFluencyMcpServer(userId: string): McpServer {
         result = await updateVocabForUser(
           userId,
           { term },
-          { primaryMeaningAr: meaningAr, nuanceAr: explanationAr, mnemonicAr: memoryTipAr, examples, meanings },
+          { type, primaryMeaningAr: meaningAr, nuanceAr: explanationAr, mnemonicAr: memoryTipAr, examples, meanings },
         );
       } catch (error) {
         if (!(error instanceof VocabEditConflictError)) throw error;
@@ -124,6 +134,7 @@ function createFluencyMcpServer(userId: string): McpServer {
                 item: {
                   id: item.id,
                   term: item.term,
+                  type: item.type,
                   primaryMeaningAr: item.primaryMeaningAr,
                   nuanceAr: item.nuanceAr,
                   mnemonicAr: item.mnemonicAr,
@@ -207,6 +218,7 @@ function createFluencyMcpServer(userId: string): McpServer {
                 vocab: vocabMatches.map((item) => ({
                   id: item.id,
                   term: item.term,
+                  type: item.type,
                   ipa: item.ipa,
                   cefrLevel: item.cefrLevel,
                   primaryMeaningAr: item.primaryMeaningAr,
@@ -238,7 +250,7 @@ function createFluencyMcpServer(userId: string): McpServer {
     {
       title: "Get Learner Weaknesses",
       description:
-        "Retrieve the learner's highest-struggle FSRS vocabulary items, recent grammar/pronunciation weaknesses, and Egyptian Arabic coaching focus.",
+        "Retrieve the learner's highest-struggle FSRS vocabulary items, logged mistakes, pronunciation and IELTS weaknesses, and Egyptian Arabic coaching focus. Use category to get one kind only. Everything returned comes from the learner's own activity; an empty list means nothing is recorded yet.",
       inputSchema: mcpToolSchemas.get_weaknesses,
     },
     async (args) => {
@@ -252,13 +264,14 @@ function createFluencyMcpServer(userId: string): McpServer {
           .map((card) => [card.itemId, card]),
       );
 
+      const { category } = args;
+      const errorType = category && CATEGORY_ERROR_TYPES[category];
       const struggleVocab = snapshot.vocab
-        .filter((item) => {
-          if (args.category === "grammar" && item.type !== "correction") {
-            return false;
-          }
-          return item.lookupStruggleCount > 0 || item.type === "correction";
-        })
+        .filter((item) =>
+          item.type === "correction"
+            ? !category || (errorType !== undefined && item.tags.includes(errorType))
+            : (!category || category === "vocab") && item.lookupStruggleCount > 0,
+        )
         .sort((a, b) => b.lookupStruggleCount - a.lookupStruggleCount)
         .slice(0, limit)
         .map((item) => {
@@ -277,25 +290,31 @@ function createFluencyMcpServer(userId: string): McpServer {
         });
 
       const db = getDb();
-      const [insights, pronunciationRows, correctionRows] = await Promise.all([
-        db
-          .select()
-          .from(schema.weaknessInsights)
-          .where(eq(schema.weaknessInsights.userId, userId))
-          .orderBy(desc(schema.weaknessInsights.priorityScore))
-          .limit(limit),
-        db
-          .select()
-          .from(schema.pronunciationWeaknesses)
-          .where(eq(schema.pronunciationWeaknesses.userId, userId))
-          .orderBy(desc(schema.pronunciationWeaknesses.errorCount))
-          .limit(limit),
-        db
-          .select()
-          .from(schema.speakingCorrections)
-          .where(eq(schema.speakingCorrections.userId, userId))
-          .orderBy(desc(schema.speakingCorrections.createdAt))
-          .limit(limit),
+      const { pronunciationWeaknesses, speakingCorrections } = schema;
+      const [{ personalInsights }, pronunciationRows, correctionRows] = await Promise.all([
+        getWeaknessInsightsForUser(userId),
+        category && category !== "pronunciation"
+          ? []
+          : db
+              .select()
+              .from(pronunciationWeaknesses)
+              // Sounds without errors are starter drills, not weaknesses.
+              .where(and(eq(pronunciationWeaknesses.userId, userId), gt(pronunciationWeaknesses.errorCount, 0)))
+              .orderBy(desc(pronunciationWeaknesses.errorCount))
+              .limit(limit),
+        category && !errorType
+          ? []
+          : db
+              .select()
+              .from(speakingCorrections)
+              .where(
+                and(
+                  eq(speakingCorrections.userId, userId),
+                  errorType ? eq(speakingCorrections.errorType, errorType) : undefined,
+                ),
+              )
+              .orderBy(desc(speakingCorrections.createdAt))
+              .limit(limit),
       ]);
 
       return {
@@ -304,17 +323,15 @@ function createFluencyMcpServer(userId: string): McpServer {
             type: "text",
             text: JSON.stringify(
               {
-                category: args.category ?? "all",
+                category: category ?? "all",
                 highestStruggleItems: struggleVocab,
-                weaknessInsights: insights
-                  .filter(
-                    (row) => !args.category || row.category === args.category,
-                  )
+                weaknessInsights: personalInsights
+                  .filter((insight) => !category || insight.category === category)
+                  .slice(0, limit)
                   .map((row) => ({
                     category: row.category,
                     title: row.title,
                     summaryAr: row.summaryAr,
-                    frequencyCount: row.frequencyCount,
                     priorityScore: row.priorityScore,
                   })),
                 pronunciationWeaknesses: pronunciationRows.map((row) => ({

@@ -11,6 +11,7 @@ import {
 import { AiQuotaExceededError } from "@/lib/ai/quota";
 import { getDb, schema } from "@/lib/db";
 import { mergeExamples } from "@/lib/fsrs/dedup";
+import { refineVocabType } from "@/lib/utils";
 
 /** Few enough to leave most of Gemini's free daily requests to the learner. */
 const WORDS_PER_RUN = 10;
@@ -78,6 +79,7 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
           nuanceAr: saved.nuanceAr || data.contextExplanationAr || null,
           ipa: saved.ipa || data.ipa || null,
           allMeanings: saved.allMeanings.length > 0 ? saved.allMeanings : allMeanings,
+          type: refineVocabType(row, saved.allMeanings.length > 0 ? saved.allMeanings : allMeanings),
           examples: mergeExamples(
             saved.examples,
             allMeanings.slice(0, 2).map((meaning) => ({
