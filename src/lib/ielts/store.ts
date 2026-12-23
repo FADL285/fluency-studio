@@ -432,6 +432,7 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
 
   let targetBand = 8.0;
   let struggleVocabCount = 0;
+  let vocabLookupCount = 0;
   let lapsedCardCount = 0;
   let struggleVocabTerms: string[] = [];
 
@@ -457,7 +458,8 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
   const words = vocabRows.filter((v) => v.type !== "correction");
   const wordIds = new Set(words.map((v) => v.id));
   const struggled = words.filter((v) => v.lookupStruggleCount > 0);
-  struggleVocabCount = struggled.reduce(
+  struggleVocabCount = struggled.length;
+  vocabLookupCount = struggled.reduce(
     (sum, v) => sum + v.lookupStruggleCount,
     0,
   );
@@ -485,6 +487,7 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
 
   const insights = rankWeaknessInsights({
     struggleVocabCount,
+    vocabLookupCount,
     lapsedCardCount,
     topWeakSoundErrors: speakingOverview.weakSounds.map((ws) => ({
       phonemeOrPattern: ws.phonemeOrPattern,
