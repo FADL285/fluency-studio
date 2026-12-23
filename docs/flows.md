@@ -182,13 +182,13 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   autonumber
-  participant GH as GitHub Actions (hourly, at :07)
+  participant VS as Vercel Schedules (hourly)
   participant C as GET /api/cron/reminders
   participant DB as Postgres
   participant WP as Web Push service
   participant D as Learner's device
 
-  GH->>C: Authorization: Bearer CRON_SECRET
+  VS->>C: Authorization: Bearer CRON_SECRET
   C->>DB: learners whose hour has come in their own time zone
   loop each learner
     C->>DB: claim today's send (10-minute lease)
@@ -196,8 +196,12 @@ sequenceDiagram
     WP->>D: notification
     C->>DB: mark today as sent
   end
-  C-->>GH: counts
+  C-->>VS: counts
 ```
+
+`.github/workflows/daily-reminders.yml` calls the same endpoint every hour as a
+backup. The claim below makes the two callers safe together. See
+[ADR 0010](adr/0010-reminders-on-vercel-schedules.md).
 
 A claim that never finishes expires after 10 minutes, so a later run the same
 local day sends it. One left by the day's last run is dropped, because claims

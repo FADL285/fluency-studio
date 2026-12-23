@@ -50,4 +50,4 @@ connection must never lose a review.
   due date appears only after reconnecting.
 - Streaks and minutes are derived from `review_logs` rather than stored
   counters, so they cannot drift.
-- The app shell itself does not yet open offline. That is planned work.
+- Only pages the learner has already opened on that device are available offline.
