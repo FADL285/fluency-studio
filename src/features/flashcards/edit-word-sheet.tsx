@@ -87,7 +87,8 @@ function EditWordForm({
     return meaningAr === undefined && nuanceAr === undefined ? [] : [{ index, meaningAr, nuanceAr }];
   });
   const complete =
-    meaning.trim() !== "" &&
+    // Empty while the word waits for the AI: then the rest can be saved without it.
+    (meaning.trim() !== "" || meaning === item.primaryMeaningAr) &&
     changedExamples.every((ex) => ex.meaningAr !== "") &&
     changedMeanings.every((m) => m.meaningAr !== "");
 
@@ -141,7 +142,7 @@ function EditWordForm({
       </DrawerHeader>
 
       <div className="space-y-4">
-        <ArabicField label="Meaning" value={meaning} onChange={setMeaning} maxLength={500} required />
+        <ArabicField label="Meaning" value={meaning} onChange={setMeaning} maxLength={500} required={item.primaryMeaningAr !== ""} />
         <ArabicField
           label="Explanation"
           value={explanation}
