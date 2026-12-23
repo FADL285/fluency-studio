@@ -15,7 +15,7 @@ import {
   type IncomingVocabPayload,
 } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
-import { mergedVocabText } from "@/lib/capture/vocab-text";
+import { filledVocabText } from "@/lib/capture/vocab-text";
 import type {
   CaptureResponse,
   CefrLevel,
@@ -126,7 +126,7 @@ async function persistVocabWithFsrs(params: {
     const [saved] = await db
       .update(schema.vocabItems)
       .set({
-        ...mergedVocabText(existingRows, merged.item),
+        ...filledVocabText(existingRows, merged),
         sourceContexts: merged.item.sourceContexts,
         tags: merged.item.tags,
         lookupStruggleCount: merged.item.lookupStruggleCount,

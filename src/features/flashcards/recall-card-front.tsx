@@ -5,6 +5,7 @@ import { Ear, Languages, Lightbulb } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
+import { PendingExplanation } from "@/components/layout/pending-explanation";
 import { Button } from "@/components/ui/button";
 import type { VocabItemDto } from "@/lib/types/domain";
 import type { VocabSiblingType } from "@/lib/fsrs/siblings";
@@ -94,12 +95,16 @@ export function RecallCardFront({ kind, vocab }: RecallCardFrontProps) {
         <Languages className="size-3.5" aria-hidden="true" />
         Say it in English
       </span>
-      <ArText
-        as="p"
-        className="font-display text-3xl font-bold text-ink sm:text-4xl text-center"
-      >
-        {vocab.primaryMeaningAr}
-      </ArText>
+      {vocab.primaryMeaningAr ? (
+        <ArText
+          as="p"
+          className="font-display text-3xl font-bold text-ink sm:text-4xl text-center"
+        >
+          {vocab.primaryMeaningAr}
+        </ArText>
+      ) : (
+        <PendingExplanation />
+      )}
       {partOfSpeech ? (
         <EnText className="font-mono text-xs text-ink-muted">{partOfSpeech}</EnText>
       ) : null}

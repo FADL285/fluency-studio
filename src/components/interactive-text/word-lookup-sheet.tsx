@@ -84,18 +84,21 @@ export function WordLookupSheet({
         type: inferVocabType(data.term),
         ipa: data.ipa || undefined,
         primaryMeaningAr: data.contextMeaningAr.trim() || undefined,
-        allMeanings: data.allMeanings,
+        // Without a meaning the server asks the AI again: empty lists would override its answer.
+        allMeanings: data.contextMeaningAr ? data.allMeanings : undefined,
         nuanceAr: data.contextExplanationAr.trim() || undefined,
         cefrLevel: data.cefrLevel,
         sourceType: sourceType ?? "interactive_reader",
         sourceUrl: sourceUrl?.trim() || undefined,
         contextSentence: sentence.trim() || undefined,
-        examples: data.allMeanings
-          .filter((m) => Boolean(m.exampleEn))
-          .map((m) => ({
-            sentenceEn: m.exampleEn,
-            meaningAr: m.exampleAr ?? m.meaningAr,
-          })),
+        examples: data.contextMeaningAr
+          ? data.allMeanings
+              .filter((m) => Boolean(m.exampleEn))
+              .map((m) => ({
+                sentenceEn: m.exampleEn,
+                meaningAr: m.exampleAr ?? m.meaningAr,
+              }))
+          : undefined,
       };
 
       const response = await fetch("/api/vocab", {
@@ -222,21 +225,43 @@ export function WordLookupSheet({
                   ) : (
                     <Sparkles className="size-3.5" aria-hidden="true" />
                   )}
-                  {isSavedMeaning ? "Your saved meaning" : "Meaning in this sentence"}
+                  {isSavedMeaning
+                    ? "Your saved meaning"
+                    : data.contextMeaningAr
+                      ? "Meaning in this sentence"
+                      : "No explanation yet"}
                 </span>
-                {data.cached ? (
+                {data.cached && !data.unavailableAr ? (
                   <Badge variant="outline" className="text-[10px]">
                     Instant cache
                   </Badge>
                 ) : null}
               </div>
 
-              <ArText
-                as="p"
-                className="mt-2.5 text-xl font-bold text-ink sm:text-2xl"
-              >
-                {data.contextMeaningAr}
-              </ArText>
+              {data.contextMeaningAr ? (
+                <ArText
+                  as="p"
+                  className="mt-2.5 text-xl font-bold text-ink sm:text-2xl"
+                >
+                  {data.contextMeaningAr}
+                </ArText>
+              ) : null}
+
+              {data.unavailableAr ? (
+                <div role="status" className="mt-2.5 flex flex-col gap-3">
+                  <ArText as="p" className="text-sm text-ink">
+                    {data.unavailableAr}
+                  </ArText>
+                  <Button
+                    variant="outline"
+                    onClick={onRetry}
+                    className="min-h-11 w-full justify-center"
+                  >
+                    <RefreshCw className="size-4" aria-hidden="true" />
+                    Try again
+                  </Button>
+                </div>
+              ) : null}
 
               {data.contextExplanationAr ? (
                 <ArText
@@ -255,7 +280,7 @@ export function WordLookupSheet({
                 </div>
               ) : null}
 
-              {isSavedMeaning ? (
+              {isSavedMeaning && !data.unavailableAr ? (
                 <Button
                   variant="outline"
                   onClick={onExplainInContext}

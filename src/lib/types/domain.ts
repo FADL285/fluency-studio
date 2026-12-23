@@ -121,6 +121,8 @@ export interface WordLookupResponse {
   cached: boolean;
   /** "vault": the learner's saved meaning, not an explanation of this sentence. */
   source?: "vault" | "ai";
+  /** Why the AI did not explain the word; the meaning is then empty or the saved one. */
+  unavailableAr?: string;
 }
 
 export interface HighlightActionResponse {
@@ -136,6 +138,8 @@ export interface HighlightActionResponse {
     explanationAr: string;
   };
   cached: boolean;
+  /** A generic template, because the AI did not answer: not worth saving as a meaning. */
+  fallback?: boolean;
 }
 
 export interface CaptureResponse {

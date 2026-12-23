@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cefrLevelSchema } from "@/lib/capture/schemas";
-import { mergedVocabText } from "@/lib/capture/vocab-text";
+import { filledVocabText } from "@/lib/capture/vocab-text";
 import { classifyCapturedContent } from "@/lib/ai/client";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import { resolveRequestUser } from "@/lib/auth/session";
@@ -298,7 +298,7 @@ export async function POST(request: Request) {
     const [saved] = await db
       .update(schema.vocabItems)
       .set({
-        ...mergedVocabText(existingRows, merged.item),
+        ...filledVocabText(existingRows, merged),
         sourceContexts: merged.item.sourceContexts,
         tags: merged.item.tags,
         lookupStruggleCount: merged.item.lookupStruggleCount,

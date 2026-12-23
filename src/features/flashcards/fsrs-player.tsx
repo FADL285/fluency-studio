@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
+import { PendingExplanation } from "@/components/layout/pending-explanation";
 import { useStudioSession } from "@/components/layout/studio-session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1027,12 +1028,16 @@ export function FsrsPlayer({ onReviewCompleted, scope, onScopeLabel }: FsrsPlaye
                               <Pencil className="size-4" aria-hidden="true" />
                             </Button>
                           </div>
-                          <ArText
-                            as="p"
-                            className="mt-1 text-xl font-bold text-ink sm:text-2xl"
-                          >
-                            {current.vocab.primaryMeaningAr}
-                          </ArText>
+                          {current.vocab.primaryMeaningAr ? (
+                            <ArText
+                              as="p"
+                              className="mt-1 text-xl font-bold text-ink sm:text-2xl"
+                            >
+                              {current.vocab.primaryMeaningAr}
+                            </ArText>
+                          ) : (
+                            <PendingExplanation />
+                          )}
                           {current.vocab.nuanceAr ? (
                             <ArText
                               as="p"

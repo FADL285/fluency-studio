@@ -251,6 +251,7 @@ export function HighlightResultSheet({
   const handleSaveSelection = async () => {
     if (!selection.trim() || savingPhrase) return;
     setSavingPhrase(true);
+    const isMeaning = data?.action === "ask_ai" && !data.fallback;
 
     try {
       const headers: Record<string, string> = {
@@ -266,12 +267,12 @@ export function HighlightResultSheet({
         body: JSON.stringify({
           term: selection.trim(),
           type: inferVocabType(selection),
-          primaryMeaningAr:
-            data?.answerAr?.trim() || "تعبير إنجليزي من القراءة",
+          // Only a real answer about the phrase is a meaning; otherwise the server asks the AI for one.
+          primaryMeaningAr: isMeaning ? data?.answerAr?.trim() || undefined : undefined,
           sourceType: sourceType ?? "interactive_reader",
           sourceUrl: sourceUrl?.trim() || undefined,
           contextSentence: (sentence || selection).trim(),
-          examples: data?.examples ?? [],
+          examples: data?.fallback ? undefined : data?.examples,
         }),
       });
 

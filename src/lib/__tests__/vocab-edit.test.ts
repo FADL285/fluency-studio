@@ -4,9 +4,9 @@ import { PATCH } from "@/app/api/vocab/[id]/route";
 import { POST as mcpPost } from "@/app/api/mcp/route";
 import { indexImportedItems } from "@/lib/capture/bulk-capture";
 import { updateVocabForUser } from "@/lib/capture/update-vocab";
-import { mergedVocabText } from "@/lib/capture/vocab-text";
+import { filledVocabText } from "@/lib/capture/vocab-text";
 import { addDemoUser } from "@/lib/__tests__/fixtures/demo-user";
-import { getDb, schema } from "@/lib/db";
+import { getDb, rowToVocabDto, schema } from "@/lib/db";
 import { DEMO_USER_ID } from "@/lib/demo/seed-data";
 
 const { afterTasks, embed } = vi.hoisted(() => ({
@@ -200,7 +200,7 @@ describe("updateVocabForUser", () => {
     const saveAgain = async (read: Awaited<ReturnType<typeof readWord>>, nuanceAr: string) =>
       getDb()
         .update(schema.vocabItems)
-        .set({ ...mergedVocabText([read], { ...read, nuanceAr }), tags: ["again"] })
+        .set({ ...filledVocabText([read], { item: rowToVocabDto(read), filled: { nuanceAr } }), tags: ["again"] })
         .where(eq(schema.vocabItems.id, id));
 
     const before = await readWord(id);

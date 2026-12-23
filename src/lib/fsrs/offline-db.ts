@@ -1,3 +1,4 @@
+import { withoutPlaceholders } from "@/lib/ai/placeholder";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { FsrsDueCardView, FsrsRatingKey, VocabItemDto } from "@/lib/types/domain";
 
@@ -138,7 +139,8 @@ export async function getCachedDueCards(
   const records = await db.getAll("dueCards");
   return records
     .filter((record) => record.userId === scope)
-    .map((record) => record.view);
+    // A deck cached by an older version can still hold filler explanations.
+    .map(({ view }) => (view.vocab ? { ...view, vocab: withoutPlaceholders(view.vocab) } : view));
 }
 
 /**

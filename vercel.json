@@ -5,6 +5,11 @@
       "schedule": "0 * * * *",
       "path": "/api/cron/reminders",
       "requestMethod": "GET"
+    },
+    "pending-words": {
+      "schedule": "30 * * * *",
+      "path": "/api/cron/pending-words",
+      "requestMethod": "GET"
     }
   }
 }
