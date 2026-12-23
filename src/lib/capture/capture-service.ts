@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { desc, eq, isNull, or } from "drizzle-orm";
 import { classifyCapturedContent } from "@/lib/ai/client";
 import { saveWord } from "@/lib/capture/save-words";
 import {
