@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, notLike, or, sql } from "drizzle-orm";
+import { GarbledAnswerError } from "@/lib/ai/cache";
 import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import {
@@ -104,8 +105,10 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
       failuresInARow = 0;
     } catch (error) {
       result.failed += 1;
-      // One learner's daily limit says nothing about the next learner's word.
-      if (!(error instanceof AiQuotaExceededError)) failuresInARow += 1;
+      // One learner's daily limit says nothing about the next learner's word, and a garbled
+      // answer shows that the AI is up.
+      if (error instanceof GarbledAnswerError) failuresInARow = 0;
+      else if (!(error instanceof AiQuotaExceededError)) failuresInARow += 1;
       console.warn("[pending-words] skipped:", error instanceof Error ? error.message : error);
     }
   }

@@ -7,7 +7,7 @@ import {
   createRuntimeAiCacheStore,
   executeWithCacheAndFallback,
   GarbledAnswerError,
-  hasForeignLetters,
+  addsForeignLetters,
 } from "@/lib/ai/cache";
 import { generateForTask, type AiTask } from "@/lib/ai/generate";
 import { lookupFromVault } from "@/lib/capture/vault-lookup";
@@ -493,11 +493,7 @@ async function runGeminiJson<T>(params: {
       });
       const text = response.text ?? "";
       const data = parseJsonFromGemini<T>(text);
-      if (
-        params.rejectForeignLetters &&
-        hasForeignLetters(JSON.stringify(data)) &&
-        !hasForeignLetters(params.prompt)
-      ) {
+      if (params.rejectForeignLetters && addsForeignLetters(JSON.stringify(data), params.prompt)) {
         throw new GarbledAnswerError(`${model} mixed letters of another script into its answer.`);
       }
       return data;

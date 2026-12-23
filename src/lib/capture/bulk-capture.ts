@@ -323,7 +323,8 @@ export async function enrichSavedWords(
         .set({
           ipa: data.ipa || null,
           nuanceAr: sql`coalesce(nullif(${vocabItems.nuanceAr}, ''), ${data.contextExplanationAr || null})`,
-          type: sql`case when ${vocabItems.type} = ${row.type}
+          // Only together with the meanings it comes from.
+          type: sql`case when ${vocabItems.type} = ${row.type} and jsonb_array_length(${vocabItems.allMeanings}) = 0
             then ${refineVocabType(row, allMeanings)} else ${vocabItems.type} end`,
           allMeanings: fillEmptyList(vocabItems.allMeanings, allMeanings),
           examples: fillEmptyList(vocabItems.examples, examples),

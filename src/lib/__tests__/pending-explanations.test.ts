@@ -180,6 +180,16 @@ describe("the hourly job", () => {
     expect((await read("legacy-1")).primaryMeaningAr).toBe(legacy.primaryMeaningAr);
   });
 
+  it("allows only the foreign letters that the learner's sentence has, and keeps going after a garbled answer", async () => {
+    const context = (sentence: string) => ({ sourceContexts: [{ sentence, sourceType: "manual", capturedAt: "" }] });
+    for (const n of [1, 2, 3]) await insertLegacy(`legacy-${n}`, context(`Ж hurts her throat ${n}.`));
+    generateForTask.mockResolvedValue({ text: JSON.stringify({ ...answer, contextExplanationAr: "حرف Ж بتت用" }) });
+    expect(await fillPendingExplanations(soon())).toEqual({ pending: 3, filled: 0, failed: 3 });
+
+    generateForTask.mockResolvedValue({ text: JSON.stringify({ ...answer, contextExplanationAr: "حرف Ж روسي" }) });
+    expect(await fillPendingExplanations(soon())).toEqual({ pending: 3, filled: 3, failed: 0 });
+  });
+
   it("corrects the guessed type of a phrase once its meanings are known", async () => {
     await insertLegacy("legacy-1", { term: "scope creep", type: "phrase" });
     await insertLegacy("legacy-2", { term: "bite the bullet", type: "phrase" });

@@ -1,6 +1,7 @@
 import "server-only";
 import { desc, eq } from "drizzle-orm";
 import { buildAiCacheKey, createRuntimeAiCacheStore } from "@/lib/ai/cache";
+import { isVocabCardType } from "@/lib/fsrs/siblings";
 import { getDb, schema } from "@/lib/db";
 import {
   calculateIeltsOverallBand,
@@ -452,7 +453,10 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
   ]);
 
   targetBand = profileRows[0]?.targetIeltsBand ?? 8.0;
-  const struggled = vocabRows.filter((v) => v.lookupStruggleCount > 0);
+  // A logged mistake is saved as a `correction` item, but it is not a word the learner struggles with.
+  const words = vocabRows.filter((v) => v.type !== "correction");
+  const wordIds = new Set(words.map((v) => v.id));
+  const struggled = words.filter((v) => v.lookupStruggleCount > 0);
   struggleVocabCount = struggled.reduce(
     (sum, v) => sum + v.lookupStruggleCount,
     0,
@@ -461,7 +465,10 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
     (v) => `${v.term} (looked up ${v.lookupStruggleCount}x)`,
   );
   lapsedCardCount = cardRows.filter(
-    (c) => c.lapses > 0 || c.due.getTime() <= Date.now(),
+    (c) =>
+      isVocabCardType(c.itemType) &&
+      wordIds.has(c.itemId) &&
+      (c.lapses > 0 || c.due.getTime() <= Date.now()),
   ).length;
 
   const bandEstimator = computeBandEstimator({
@@ -496,33 +503,6 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
       .map((c) => `${c.userSentence} → ${c.correctedSentence}`),
     struggleVocabTerms,
   });
-
-  try {
-    const db = getDb();
-    const now = new Date();
-    await db
-      .delete(schema.weaknessInsights)
-      .where(eq(schema.weaknessInsights.userId, userId));
-    if (insights.length > 0) {
-      await db.insert(schema.weaknessInsights).values(
-        insights.map((ins) => ({
-          id: `${userId}-${ins.id}`,
-          userId,
-          category: ins.category,
-          title: ins.title,
-          summaryAr: ins.summaryAr,
-          frequencyCount: Math.max(1, ins.exampleMistakes.length),
-          priorityScore: ins.priorityScore,
-          exampleMistakes: ins.exampleMistakes,
-          recommendedAction: ins.recommendedAction,
-          createdAt: now,
-          updatedAt: now,
-        })),
-      );
-    }
-  } catch {
-    // Keep insights non-blocking if DB write is unavailable
-  }
 
   const topFocusAr =
     insights[0]?.summaryAr ??

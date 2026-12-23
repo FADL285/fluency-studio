@@ -241,6 +241,18 @@ describe("updateVocabForUser", () => {
     });
   });
 
+  it("keeps a type corrected while the same word was being saved again", async () => {
+    const user = await addDemoUser("vocab-edit-user");
+    const id = await saveAisle(user);
+    const read = await readWord(id);
+    await updateVocabForUser(user, { id }, { type: "slang" });
+    await getDb()
+      .update(schema.vocabItems)
+      .set(filledVocabText([read], { item: rowToVocabDto(read), filled: { type: "idiom", nuanceAr: RIGHT } }))
+      .where(eq(schema.vocabItems.id, id));
+    expect(await readWord(id)).toMatchObject({ type: "slang", nuanceAr: RIGHT });
+  });
+
   it("never changes another learner's word", async () => {
     const id = await saveAisle(await addDemoUser("vocab-edit-user"));
     const other = await addDemoUser("vocab-edit-other");

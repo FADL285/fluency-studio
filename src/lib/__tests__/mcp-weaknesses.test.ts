@@ -106,6 +106,16 @@ describe("MCP get_weaknesses", () => {
     expect(ielts.weaknessInsights.every((insight) => insight.category === "ielts")).toBe(true);
   });
 
+  it("does not count a repeated grammar mistake as a vocabulary weakness", async () => {
+    const db = getDb();
+    await db.delete(vocabItems);
+    await db.delete(schema.fsrsCards);
+    for (let i = 0; i < 2; i += 1) {
+      await logGrammarMistakeWithFsrs({ userId: DEMO_USER_ID, userSentence: "I am agree", correctedSentence: "I agree" });
+    }
+    expect(await getWeaknesses({ category: "vocab" })).toMatchObject({ highestStruggleItems: [], weaknessInsights: [] });
+  });
+
   it("without a category returns every kind, but reports nothing the learner has no record of", async () => {
     const all = await getWeaknesses();
     expect(all.highestStruggleItems).toHaveLength(3);

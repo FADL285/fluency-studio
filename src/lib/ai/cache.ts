@@ -68,10 +68,11 @@ export class GarbledAnswerError extends Error {}
 
 /** Letters of a script that belongs in neither English, Arabic nor IPA (which borrows Greek letters). */
 const FOREIGN_LETTER =
-  /[^\P{L}\p{Script=Latin}\p{Script=Arabic}\p{Script=Greek}\p{Script=Common}\p{Script=Inherited}]/u;
+  /[^\P{L}\p{Script=Latin}\p{Script=Arabic}\p{Script=Greek}\p{Script=Common}\p{Script=Inherited}]/gu;
 
-export function hasForeignLetters(text: string): boolean {
-  return FOREIGN_LETTER.test(text);
+/** Whether the answer has foreign letters that the prompt, which quotes the learner's sentence, does not. */
+export function addsForeignLetters(answer: string, prompt: string): boolean {
+  return (answer.match(FOREIGN_LETTER) ?? []).some((letter) => !prompt.includes(letter));
 }
 
 /**
