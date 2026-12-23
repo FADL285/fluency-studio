@@ -86,7 +86,8 @@ export function titleKey(title: string): string {
  * True when two grammar rule titles name the same rule ("First conditional"
  * and "The first conditional (real future)"). Every meaningful word must match,
  * so "Present perfect" and "Present perfect continuous" stay different rules.
- * "in / on" has no such word, so it only matches itself; "Grammar rules" names no rule at all.
+ * "in / on" has no such word, so it only matches itself. A heading like "Grammar focus" names
+ * no rule, so it never matches: see `isSameGrammarRule`.
  */
 export function isSameGrammarTopic(a: string, b: string): boolean {
   // "Modals: must / have to" names the same rule as "must and have to": a label
@@ -99,10 +100,24 @@ export function isSameGrammarTopic(a: string, b: string): boolean {
   return variants(a).some((left) => variants(b).some((right) => sameTitleTokens(left, right)));
 }
 
+/** The same topic, or the same explanation under the same heading ("Grammar focus" fits many rules). */
+export function isSameGrammarRule(a: GrammarRule, b: GrammarRule): boolean {
+  return (
+    isSameGrammarTopic(a.title, b.title) ||
+    (titleKey(a.title) === titleKey(b.title) && a.explanationAr.trim() === b.explanationAr.trim())
+  );
+}
+
+interface GrammarRule {
+  title: string;
+  explanationAr: string;
+}
+
 function sameTitleTokens(a: string, b: string): boolean {
+  if (isGenericLabel(a) || isGenericLabel(b)) return false;
   const left = titleTokens(a);
   const right = titleTokens(b);
-  if (left.length === 0 && right.length === 0) return titleKey(a) === titleKey(b) && !isGenericLabel(a);
+  if (left.length === 0 && right.length === 0) return titleKey(a) === titleKey(b);
   if (left.length !== right.length) return false;
   const unmatched = [...right];
   for (const token of left) {

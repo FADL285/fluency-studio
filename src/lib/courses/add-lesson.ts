@@ -1,6 +1,6 @@
 import "server-only";
 import { type SQL, and, asc, eq, notExists, sql } from "drizzle-orm";
-import { isSameGrammarTopic } from "@/lib/courses/dedup";
+import { isSameGrammarRule } from "@/lib/courses/dedup";
 import { annotatePreview, importForUser } from "@/lib/courses/import";
 import { CourseNotFoundError, findLesson } from "@/lib/courses/store";
 import type { ImportedGrammar, ImportedWord, SessionImportResult } from "@/lib/courses/types";
@@ -160,7 +160,7 @@ export async function addLessonForUser(
   if (!lesson) return null;
 
   const grammar = input.grammar.filter(
-    (rule, index, all) => !all.slice(0, index).some((other) => isSameGrammarTopic(other.title, rule.title)),
+    (rule, index, all) => !all.slice(0, index).some((other) => isSameGrammarRule(other, rule)),
   );
   const known = await annotatePreview(userId, {
     isLessonMaterial: true,

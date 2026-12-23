@@ -28,7 +28,7 @@ import {
   linkExistingItemsToLesson,
 } from "@/lib/courses/store";
 import { mapWithConcurrency } from "@/lib/concurrency";
-import { isSameGrammarTopic, isSameTerm } from "@/lib/courses/dedup";
+import { isSameGrammarRule, isSameTerm } from "@/lib/courses/dedup";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 
 /** A problem the learner can fix (bad link, unreadable slides), shown as-is. */
@@ -277,7 +277,7 @@ export async function annotatePreview(
       return similar ? { ...word, status: "similar", existingTerm: similar.term } : { ...word, status: "new" };
     }),
     grammar: preview.grammar.map((rule) => {
-      const match = ownGrammar.find((note) => isSameGrammarTopic(note.title, rule.title));
+      const match = ownGrammar.find((note) => isSameGrammarRule(note, rule));
       if (!match) return { ...rule, status: "new" };
       return {
         ...rule,
@@ -300,7 +300,7 @@ async function markExistingGrammar(userId: string, rules: ImportedGrammar[]): Pr
   const ownGrammar = snapshot.grammar.filter((note) => owned.has(note.id));
   return rules.map((rule) => {
     if (rule.existingId) return rule;
-    const match = ownGrammar.find((note) => isSameGrammarTopic(note.title, rule.title));
+    const match = ownGrammar.find((note) => isSameGrammarRule(note, rule));
     return match ? { ...rule, existingId: match.id, status: "saved" as const } : rule;
   });
 }

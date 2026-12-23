@@ -572,7 +572,7 @@ export async function addGrammarToLessonForUser(
   return (await addGrammarForUser(userId, lessonId, input)).note;
 }
 
-/** The same id for the same rule. A title like "Grammar rules" fits many, so the explanation tells them apart. */
+/** The same id for the same rule. A heading like "Grammar focus" fits many, so the explanation tells them apart. */
 function repeatableRuleId(userId: string, title: string, explanation: string): string {
   const key = isSameGrammarTopic(title, title) ? [titleKey(title)] : [titleKey(title), explanation.trim()];
   return `rule_${createHash("sha256").update(JSON.stringify([userId, ...key])).digest("hex").slice(0, 32)}`;
@@ -694,7 +694,7 @@ export async function getScopedCardKeys(
 
   if (scope.lessonId) {
     const lesson = graph.lessons.find((l) => l.id === scope.lessonId);
-    if (!lesson) return null;
+    if (!lesson || (scope.courseId && lesson.courseId !== scope.courseId)) return null;
     return {
       label: lesson.title,
       keys: new Set(

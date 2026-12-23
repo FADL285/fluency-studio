@@ -210,14 +210,14 @@ describe("an item another call saved first", () => {
   });
 
   it("keeps different rules that share a heading, and counts a repeated one as saved", async () => {
-    const add = (lessonTitle: string, explanationAr: string) =>
+    const add = (lessonTitle: string, ...explanations: string[]) =>
       call("add_lesson", {
         courseTitle: "Headings",
         createCourse: true,
         lessonTitle,
-        grammar: [{ ...rule("Grammar rules"), explanationAr }],
+        grammar: explanations.map((explanationAr) => ({ ...rule("Grammar focus"), explanationAr })),
       });
-    expect(await add("S1", "أول قاعدة")).toMatchObject({ grammarAdded: 1 });
+    expect(await add("S1", "أول قاعدة", "قاعدة كمان")).toMatchObject({ grammarAdded: 2 });
     expect(await add("S2", "تاني قاعدة")).toMatchObject({ grammarAdded: 1 });
     expect(await add("S2", "تاني قاعدة")).toMatchObject({ grammarAdded: 0, alreadyInReview: 1 });
   });
@@ -283,6 +283,10 @@ describe("MCP reviews", () => {
   it("explains an unknown card, lesson or course", async () => {
     expect(await raw("record_review", { cardId: "missing", reviewCount: 0, rating: "good" })).toMatchObject({ isError: true });
     expect(await raw("get_due_reviews", { courseId: "missing" })).toMatchObject({ isError: true });
+    const other = { createCourse: true, lessonTitle: "S1", words: [word("scope one")] };
+    const { lesson } = await call("add_lesson", { ...other, courseTitle: "Scope A" });
+    const { course } = await call("add_lesson", { ...other, courseTitle: "Scope B" });
+    expect(await raw("get_due_reviews", { courseId: course.id, lessonId: lesson.id })).toMatchObject({ isError: true });
     expect(await raw("get_lesson", { lessonId: "missing" })).toMatchObject({ isError: true });
   });
 
