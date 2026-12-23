@@ -45,18 +45,41 @@ export async function setOfflineAccount(account: string): Promise<void> {
       ACCOUNT_KEY,
       new Response(account, { headers: { "Content-Type": "text/plain" } }),
     );
-    const url = new URL(window.location.href);
-    const response = await fetch(url.pathname + url.search, { credentials: "same-origin" });
-    if (
-      response.ok &&
-      !response.redirected &&
-      (response.headers.get("content-type") ?? "").includes("text/html") &&
-      (await readAccount()) === account
-    ) {
-      await (await caches.open(pageCacheName(account))).put(pageKey(url), response);
-    }
+    await savePage(account, new URL(window.location.href));
   } catch {
     // Offline copies are a convenience: the app works without them.
+  }
+}
+
+/**
+ * Saves the page the learner is on if it has no copy yet. The service worker only sees full
+ * page loads: a tap on a link fetches the page's data without its HTML, so without this a
+ * page reached only through links would not open offline. It never sets the marker, so a tab
+ * left open after the session ended elsewhere saves nothing.
+ */
+export async function saveVisitedPage(account: string): Promise<void> {
+  if (typeof caches === "undefined" || typeof window === "undefined") return;
+  try {
+    const url = new URL(window.location.href);
+    if ((await readAccount()) !== account) return;
+    const cache = await caches.open(pageCacheName(account));
+    if (await cache.match(pageKey(url), { ignoreVary: true })) return;
+    await savePage(account, url);
+  } catch {
+    // Offline copies are a convenience: the app works without them.
+  }
+}
+
+/** Fetches a page's HTML and keeps it, if `account` is still the marked one by then. */
+async function savePage(account: string, url: URL): Promise<void> {
+  const response = await fetch(url.pathname + url.search, { credentials: "same-origin" });
+  if (
+    response.ok &&
+    !response.redirected &&
+    (response.headers.get("content-type") ?? "").includes("text/html") &&
+    (await readAccount()) === account
+  ) {
+    await (await caches.open(pageCacheName(account))).put(pageKey(url), response);
   }
 }
 

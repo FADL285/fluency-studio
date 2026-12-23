@@ -7,6 +7,7 @@ import {
   PAGE_CACHE_PREFIX,
   clearOfflinePages,
   pageCacheName,
+  saveVisitedPage,
 } from "@/lib/offline/page-cache";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 
@@ -92,4 +93,51 @@ it("reports a failed page cleanup even when the study data was removed", async (
   });
   await expect(clearOfflinePages()).resolves.toBe(false);
   await expect(removePersistedQueryCache()).resolves.toBe(false);
+});
+
+/** The learner is on /vault, and the server answers with the given page. */
+function visitVault(onFetch: () => void = () => {}) {
+  const fetchPage = vi.fn(async () => {
+    onFetch();
+    return new Response("<html>vault</html>", { headers: { "Content-Type": "text/html" } });
+  });
+  vi.stubGlobal("window", { location: { href: "https://x.test/vault" } });
+  vi.stubGlobal("fetch", fetchPage);
+  return fetchPage;
+}
+
+it("saves a page reached through a link once", async () => {
+  const caches = fakeCaches({ [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" } });
+  vi.stubGlobal("caches", caches);
+  const fetchPage = visitVault();
+
+  await saveVisitedPage("v1:ali");
+  await saveVisitedPage("v1:ali");
+  expect(caches.store.get(pageCacheName("v1:ali"))!.get("https://x.test/vault")).toBe(
+    "<html>vault</html>",
+  );
+  expect(fetchPage).toHaveBeenCalledTimes(1);
+});
+
+it.each<Record<string, Record<string, string>>>([{}, { [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:mona" } }])(
+  "saves nothing, and marks nobody, in a tab whose account is not the marked one",
+  async (initial) => {
+    const caches = fakeCaches(initial);
+    vi.stubGlobal("caches", caches);
+    const fetchPage = visitVault();
+
+    await saveVisitedPage("v1:ali");
+    expect(fetchPage).not.toHaveBeenCalled();
+    expect(caches.store.has(pageCacheName("v1:ali"))).toBe(false);
+    expect(caches.store.get(ACCOUNT_CACHE_NAME)?.get(ACCOUNT_KEY)).not.toBe("v1:ali");
+  },
+);
+
+it("drops a page that arrives after the session ended", async () => {
+  const caches = fakeCaches({ [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" } });
+  vi.stubGlobal("caches", caches);
+  visitVault(() => caches.store.clear());
+
+  await saveVisitedPage("v1:ali");
+  expect(caches.store.has(pageCacheName("v1:ali"))).toBe(false);
 });

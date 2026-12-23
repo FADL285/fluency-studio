@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { BottomNav } from "@/components/layout/bottom-nav";
@@ -14,7 +14,7 @@ import {
   cacheBuster,
   invalidateStudyData,
 } from "@/lib/query/query-provider";
-import { setOfflineAccount } from "@/lib/offline/page-cache";
+import { saveVisitedPage, setOfflineAccount } from "@/lib/offline/page-cache";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { confirmedAccount } from "@/lib/query/account";
 import { useMeQuery } from "@/lib/query/study-queries";
@@ -103,6 +103,11 @@ function StudioShell({
     // Only now may the service worker save and serve this account's pages for offline use.
     void setOfflineAccount(cacheBuster(confirmedUserId));
   }, [confirmedUserId]);
+
+  const pathname = usePathname();
+  React.useEffect(() => {
+    if (confirmedUserId) void saveVisitedPage(cacheBuster(confirmedUserId));
+  }, [confirmedUserId, pathname]);
 
   const loadSession = React.useCallback(async () => {
     await invalidateStudyData(queryClient);

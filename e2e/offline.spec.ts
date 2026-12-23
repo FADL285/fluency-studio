@@ -45,6 +45,31 @@ test.describe("offline", () => {
     await expect(page.getByText("Synced 1 offline review.")).toBeVisible();
   });
 
+  test("a page reached only through the navigation still opens offline", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    await waitForServiceWorker(page);
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+
+    const nav = page.getByRole("navigation").filter({ visible: true }).first();
+    await nav.getByRole("link", { name: /^Review/ }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+    await expect
+      .poll(() => page.evaluate(async () => Boolean(await caches.match(`${location.origin}/vault`))))
+      .toBe(true);
+    await page.waitForLoadState("networkidle");
+
+    await context.setOffline(true);
+    const response = await page.goto("/vault");
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+    await page.getByRole("button", { name: /^Flip/ }).first().click();
+    await expect(page.getByRole("button", { name: /^Good/ })).toBeVisible();
+  });
+
   test("a page never opened on this device shows an offline notice", async ({
     page,
     context,
