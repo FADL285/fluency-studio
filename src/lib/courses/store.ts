@@ -240,6 +240,16 @@ export async function createCourseForUser(
   return toCourseSummary(record, [], [], new Map());
 }
 
+function toCourseDetail(course: CourseRecord, graph: CourseGraph): CourseDetailDto {
+  return {
+    course: toCourseSummary(course, graph.lessons, graph.items, graph.cardsByKey),
+    lessons: graph.lessons
+      .filter((lesson) => lesson.courseId === course.id)
+      .sort((a, b) => a.position - b.position)
+      .map((lesson) => toLessonSummary(lesson, graph.items, graph.cardsByKey)),
+  };
+}
+
 export async function getCourseDetailForUser(
   userId: string,
   courseId: string,
@@ -247,16 +257,13 @@ export async function getCourseDetailForUser(
   const graph = await loadCourseGraph(userId);
   const course = graph.courses.find((c) => c.id === courseId);
   if (!course) throw new CourseNotFoundError("course");
+  return toCourseDetail(course, graph);
+}
 
-  const lessons = graph.lessons
-    .filter((lesson) => lesson.courseId === courseId)
-    .sort((a, b) => a.position - b.position)
-    .map((lesson) => toLessonSummary(lesson, graph.items, graph.cardsByKey));
-
-  return {
-    course: toCourseSummary(course, graph.lessons, graph.items, graph.cardsByKey),
-    lessons,
-  };
+/** Every course with its lessons, most recently used first. */
+export async function listCourseDetailsForUser(userId: string): Promise<CourseDetailDto[]> {
+  const graph = await loadCourseGraph(userId);
+  return graph.courses.map((course) => toCourseDetail(course, graph));
 }
 
 export async function deleteCourseForUser(userId: string, courseId: string): Promise<void> {
