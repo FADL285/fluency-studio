@@ -187,7 +187,7 @@ All supported variables are listed in `.env.example`:
 - every main page loads with no Content-Security-Policy violation, the bottom navigation works, and unknown pages answer 404
 - a captured phrase is saved and can be found in the vault
 - rating a flashcard moves the session forward, and a review made offline is queued and synced when the connection returns
-- pages opened before still open offline through the service worker, the navigation still works, and a page never opened shows an offline notice
+- pages loaded before still open offline through the service worker, the navigation still works, and a page with no saved copy shows an offline notice
 
 ```bash
 pnpm build

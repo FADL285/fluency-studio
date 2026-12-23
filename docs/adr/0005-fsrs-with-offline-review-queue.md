@@ -28,9 +28,9 @@ connection must never lose a review.
   The card update only applies when the card's `reps` is still what the server
   read, and the log row is written from that update in the same statement, so two
   racing requests for one rating save it once.
-- The service worker (`public/sw.js`) saves each app page the learner opens,
-  network first, so the app still opens offline and the review player can work
-  from its IndexedDB copy. A page never opened gets a short offline notice. The
+- The service worker (`public/sw.js`) saves each app page the browser loads in
+  full, network first, so the app still opens offline and the review player can work
+  from its IndexedDB copy. A page with no saved copy gets a short offline notice. The
   saved pages are kept per account and served only for the account the app has
   confirmed as signed in. They are deleted with the rest of the device's study
   data on sign-out or a 401, and when the sign-in page is opened.
@@ -50,4 +50,7 @@ connection must never lose a review.
   due date appears only after reconnecting.
 - Streaks and minutes are derived from `review_logs` rather than stored
   counters, so they cannot drift.
-- Only pages the learner has already opened on that device are available offline.
+- A page has an offline copy only after a full load on that device (opening the
+  app on it, or a reload). Tapping a link inside the app fetches the page's data
+  without its HTML, so it saves no copy: a learner who only reaches Review
+  through the bottom navigation cannot reload it offline.
