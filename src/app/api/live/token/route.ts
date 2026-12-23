@@ -2,7 +2,7 @@ import { GoogleGenAI, Modality } from "@google/genai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { LIVE_GEMINI_MODEL } from "@/lib/ai/client";
+import { LIVE_GEMINI_MODEL } from "@/lib/ai/gemini";
 import { geminiApiKey } from "@/lib/ai/key";
 import { getPersonaById } from "@/lib/speaking/store";
 import type { AccentPreference } from "@/lib/types/domain";

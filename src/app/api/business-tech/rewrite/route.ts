@@ -1,18 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  buildAiCacheKey,
-  createRuntimeAiCacheStore,
-  executeWithCacheAndFallback,
-} from "@/lib/ai/cache";
-import {
-  FALLBACK_GEMINI_MODEL,
-  getGeminiClient,
-  isGeminiConfigured,
-  PRIMARY_GEMINI_MODEL,
-} from "@/lib/ai/client";
-import { generateForTask } from "@/lib/ai/generate";
-import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { askAi } from "@/lib/ai/ask";
+import { buildAiCacheKey, createRuntimeAiCacheStore } from "@/lib/ai/cache";
+import { isGeminiConfigured } from "@/lib/ai/gemini";
 import { resolveRequestUser } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
@@ -244,10 +234,10 @@ export async function POST(request: Request) {
   }
 
   const { category, draftText, targetTone } = parsed.data;
-  const cacheTask = "business_tech_rewrite";
-  const cacheStore = createRuntimeAiCacheStore(cacheTask);
 
   if (!isGeminiConfigured()) {
+    const cacheTask = "business_tech_rewrite";
+    const cacheStore = createRuntimeAiCacheStore(cacheTask);
     const cacheKey = buildAiCacheKey(`${cacheTask}_demo`, draftText, {
       category,
       targetTone: targetTone ?? "concise_diplomatic",
@@ -276,98 +266,35 @@ export async function POST(request: Request) {
     );
   }
 
-  try {
-    const ai = getGeminiClient();
-    if (!ai) {
-      throw new Error("Gemini client unavailable");
-    }
+  const prompt = [
+    `Rewrite the following Senior Software Engineer draft for: ${CATEGORY_LABELS[category]}.`,
+    targetTone
+      ? `Target tone requested by learner: ${targetTone}`
+      : "Target tone: clear, diplomatic, concise, natural Senior SWE English.",
+    `Draft text:\n"""\n${draftText}\n"""`,
+    "Rules:",
+    "- Keep rewrittenEn natural, crisp, and practical for real engineering teams (avoid robotic corporate fluff).",
+    "- Write improvementsAr in warm conversational Egyptian Arabic (العامية المصرية) explaining the specific upgrades made (e.g., softening imperatives, clarifying blockers/trade-offs, fixing common Arabic-speaker phrasing traps).",
+    "- Provide 3 useful keyPhrases with natural Egyptian Arabic meaningAr and a realistic engineering exampleEn.",
+    "Return ONLY valid JSON matching the schema.",
+  ].join("\n\n");
 
-    const cacheKey = buildAiCacheKey(cacheTask, draftText, {
-      category,
-      targetTone: targetTone ?? "concise_diplomatic",
-    });
-
-    const prompt = [
-      `Rewrite the following Senior Software Engineer draft for: ${CATEGORY_LABELS[category]}.`,
-      targetTone
-        ? `Target tone requested by learner: ${targetTone}`
-        : "Target tone: clear, diplomatic, concise, natural Senior SWE English.",
-      `Draft text:\n"""\n${draftText}\n"""`,
-      "Rules:",
-      "- Keep rewrittenEn natural, crisp, and practical for real engineering teams (avoid robotic corporate fluff).",
-      "- Write improvementsAr in warm conversational Egyptian Arabic (العامية المصرية) explaining the specific upgrades made (e.g., softening imperatives, clarifying blockers/trade-offs, fixing common Arabic-speaker phrasing traps).",
-      "- Provide 3 useful keyPhrases with natural Egyptian Arabic meaningAr and a realistic engineering exampleEn.",
-      "Return ONLY valid JSON matching the schema.",
-    ].join("\n\n");
-
-    const systemInstruction = [
-      buildEgyptianArabicSystemPrompt("general"),
+  const answer = await askAi({
+    task: "business_rewrite",
+    userId: user.id,
+    context: "general",
+    extraInstructions:
       "أنت كمان Staff Software Engineer شغال في شركات عالمية وبتساعد المهندسين المصريين يكتبوا Slack updates و PR reviews و RFCs وإيميلات باحترافية ودبلوماسية.",
-    ].join("\n");
+    prompt,
+    shape: rewriteResponseSchema,
+    temperature: 0.35,
+  });
+  const rewrite = answer.ok
+    ? answer.data
+    : buildDemoRewriteFallback({ category, draftText, targetTone });
 
-    const result = await executeWithCacheAndFallback<
-      z.infer<typeof rewriteResponseSchema>
-    >({
-      cacheKey,
-      cacheStore,
-      task: cacheTask,
-      primaryModel: PRIMARY_GEMINI_MODEL,
-      fallbackModel: FALLBACK_GEMINI_MODEL,
-      runModel: async (model) => {
-        const response = await generateForTask(ai, user.id, "business_rewrite", {
-          model,
-          contents: prompt,
-          config: {
-            systemInstruction,
-            responseMimeType: "application/json",
-            responseJsonSchema: {
-              type: "object",
-              properties: {
-                rewrittenEn: { type: "string" },
-                improvementsAr: { type: "string" },
-                keyPhrases: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    properties: {
-                      phrase: { type: "string" },
-                      meaningAr: { type: "string" },
-                      exampleEn: { type: "string" },
-                    },
-                    required: ["phrase", "meaningAr", "exampleEn"],
-                  },
-                },
-              },
-              required: ["rewrittenEn", "improvementsAr", "keyPhrases"],
-            },
-            temperature: 0.35,
-          },
-        });
-
-        const rawText = (response.text ?? "")
-          .trim()
-          .replace(/^```json\s*/i, "")
-          .replace(/^```\s*/i, "")
-          .replace(/```$/i, "")
-          .trim();
-
-        return rewriteResponseSchema.parse(JSON.parse(rawText));
-      },
-    });
-
-    return NextResponse.json(
-      { ...result.data, cached: result.cached } satisfies BusinessRewriteResult,
-      { status: 200 },
-    );
-  } catch {
-    const fallback = buildDemoRewriteFallback({
-      category,
-      draftText,
-      targetTone,
-    });
-    return NextResponse.json(
-      { ...fallback, cached: false } satisfies BusinessRewriteResult,
-      { status: 200 },
-    );
-  }
+  return NextResponse.json(
+    { ...rewrite, cached: answer.ok && answer.cached } satisfies BusinessRewriteResult,
+    { status: 200 },
+  );
 }

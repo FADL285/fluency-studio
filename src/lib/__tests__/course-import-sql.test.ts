@@ -23,11 +23,14 @@ vi.mock("@/lib/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/db")>();
   return { ...actual, isDemoMode: () => false, getDb: () => holder.db };
 });
+vi.mock("@/lib/ai/gemini", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai/gemini")>()),
+  isGeminiConfigured: () => true,
+}));
 vi.mock("@/lib/ai/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai/client")>();
   return {
     ...actual,
-    isGeminiConfigured: () => true,
     analyzeWordWithAi: ai.analyze,
     classifyCapturedContent: ai.classify,
   };

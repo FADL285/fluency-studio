@@ -35,7 +35,7 @@ export interface ExecuteWithCacheAndFallbackResult<T> {
 /**
  * Detects HTTP 429 / RESOURCE_EXHAUSTED / quota errors so we can immediately retry on the lite model.
  */
-export function isRateLimitError(error: unknown): boolean {
+function isRateLimitError(error: unknown): boolean {
   if (!error || typeof error !== "object") {
     return typeof error === "string" && /429|resource_exhausted/i.test(error);
   }
@@ -63,8 +63,8 @@ function isModelUnavailableError(error: unknown): boolean {
   return typeof message === "string" && /UNAVAILABLE|overloaded|DEADLINE_EXCEEDED|aborted|timed? ?out/i.test(message);
 }
 
-/** An answer that must not be shown or saved, such as Arabic with stray Chinese letters in it. */
-export class GarbledAnswerError extends Error {}
+/** An answer that must not be shown or saved: not the asked shape, or Arabic with stray Chinese letters in it. */
+export class UnusableAnswerError extends Error {}
 
 /** Letters of a script that belongs in neither English, Arabic nor IPA (which borrows Greek letters). */
 const FOREIGN_LETTER =
@@ -77,7 +77,7 @@ export function addsForeignLetters(answer: string, prompt: string): boolean {
 
 /**
  * Checks AI cache before invoking `primaryModel`, transparently falling back to `fallbackModel`
- * when the primary is out of quota, overloaded, too slow or gave a garbled answer, and persisting fresh results into `cacheStore`.
+ * when the primary is out of quota, overloaded, too slow or gave an unusable answer, and persisting fresh results into `cacheStore`.
  */
 export async function executeWithCacheAndFallback<T>({
   cacheKey,
@@ -105,7 +105,7 @@ export async function executeWithCacheAndFallback<T>({
     data = await runModel(primaryModel);
   } catch (error) {
     const canFallBack =
-      isRateLimitError(error) || isModelUnavailableError(error) || error instanceof GarbledAnswerError;
+      isRateLimitError(error) || isModelUnavailableError(error) || error instanceof UnusableAnswerError;
     if (!canFallBack || fallbackModel === primaryModel) {
       throw error;
     }

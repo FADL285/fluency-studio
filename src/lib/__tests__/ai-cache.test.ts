@@ -4,7 +4,7 @@ import {
   FALLBACK_GEMINI_MODEL,
   LIVE_GEMINI_MODEL,
   PRIMARY_GEMINI_MODEL,
-} from "@/lib/ai/client";
+} from "@/lib/ai/gemini";
 import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
 
 describe("AI caching, fallback & Egyptian Arabic prompts (@/lib/ai/cache & @/lib/ai/prompts)", () => {

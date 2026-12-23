@@ -1,28 +1,18 @@
 import "server-only";
-import { geminiApiKey } from "@/lib/ai/key";
-import { createHash } from "node:crypto";
-import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
+import { askAi, type NoAnswerReason } from "@/lib/ai/ask";
+import { buildAiCacheKey, createRuntimeAiCacheStore } from "@/lib/ai/cache";
+import { isGeminiConfigured } from "@/lib/ai/gemini";
 import {
-  buildAiCacheKey,
-  createRuntimeAiCacheStore,
-  executeWithCacheAndFallback,
-  GarbledAnswerError,
-  addsForeignLetters,
-} from "@/lib/ai/cache";
-import { generateForTask, type AiTask } from "@/lib/ai/generate";
-import { lookupFromVault } from "@/lib/capture/vault-lookup";
-import {
-  buildEgyptianArabicSystemPrompt,
   buildHighlightActionPrompt,
   buildSessionExtractionPrompt,
   buildWordLookupPrompt,
-  type PromptTaskContext,
 } from "@/lib/ai/prompts";
+import { AiQuotaExceededError } from "@/lib/ai/quota";
+import { lookupFromVault } from "@/lib/capture/vault-lookup";
 import { normalizeSessionPreview } from "@/lib/courses/extract";
 import type { SessionImportPreview } from "@/lib/courses/types";
-import type { IncomingVocabPayload } from "@/lib/fsrs/dedup";
-import { AiQuotaExceededError } from "@/lib/ai/quota";
-import { normalizeLemma } from "@/lib/fsrs/dedup";
+import { normalizeLemma, type IncomingVocabPayload } from "@/lib/fsrs/dedup";
 import type {
   CefrLevel,
   HighlightActionResponse,
@@ -32,23 +22,6 @@ import type {
   WordLookupResponse,
 } from "@/lib/types/domain";
 import { inferVocabType } from "@/lib/utils";
-
-export const PRIMARY_GEMINI_MODEL =
-  process.env.GEMINI_PRIMARY_MODEL?.trim() || "gemini-helium";
-export const FALLBACK_GEMINI_MODEL =
-  process.env.GEMINI_FALLBACK_MODEL?.trim() || "gemini-3.5-flash-lite";
-export const LIVE_GEMINI_MODEL =
-  process.env.GEMINI_LIVE_MODEL?.trim() || "gemini-4-live";
-
-export function isGeminiConfigured(): boolean {
-  return geminiApiKey() !== null;
-}
-
-export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = geminiApiKey();
-  if (!apiKey) return null;
-  return new GoogleGenAI({ apiKey });
-}
 
 interface BuiltInLookupEntry {
   term: string;
@@ -252,16 +225,14 @@ function findDictionaryEntry(word: string): BuiltInLookupEntry | null {
   return null;
 }
 
-type UnavailableReason = "off" | "daily_limit" | "error";
-
-const UNAVAILABLE_AR: Record<UnavailableReason, string> = {
+const UNAVAILABLE_AR: Record<NoAnswerReason, string> = {
   off: "شرح الـ AI مش متاح في النسخة دي، والكلمة دي مش من الكلمات اللي شرحها جاهز.",
   daily_limit:
     "خلصت طلبات الـ AI بتاعة النهارده، وهترجع بعد نص الليل بتوقيت القاهرة. تقدر تحفظ الكلمة دلوقتي وشرحها هيوصل لوحده.",
   error: "الـ AI مش بيرد دلوقتي. جرّب تاني، أو احفظ الكلمة وشرحها هيوصل لوحده.",
 };
 
-const UNAVAILABLE_WITH_SAVED_MEANING_AR: Record<UnavailableReason, string> = {
+const UNAVAILABLE_WITH_SAVED_MEANING_AR: Record<NoAnswerReason, string> = {
   off: "شرح الـ AI مش متاح في النسخة دي، فده المعنى المحفوظ عندك.",
   daily_limit:
     "خلصت طلبات الـ AI بتاعة النهارده، وهترجع بعد نص الليل بتوقيت القاهرة. ده المعنى المحفوظ عندك.",
@@ -274,7 +245,7 @@ function buildFallbackWordLookup(
     sentence: string;
     existingItem?: VocabItemDto | null;
   },
-  reason: UnavailableReason,
+  reason: NoAnswerReason,
 ): WordLookupResponse {
   const cleanedWord = params.word.trim();
   const normalized = normalizeLemma(cleanedWord);
@@ -421,95 +392,50 @@ function buildFallbackHighlightAction(params: {
   };
 }
 
-function parseJsonFromGemini<T>(rawText: string): T {
-  const cleaned = rawText
-    .trim()
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/```$/i, "")
-    .trim();
-  return JSON.parse(cleaned) as T;
-}
+/** Fields the lookup can do without stay optional: a word without an IPA is still explained. */
+const wordAnalysisShape = z.object({
+  term: z.string(),
+  normalizedLemma: z.string().default(""),
+  ipa: z.string().default(""),
+  contextMeaningAr: z.string(),
+  contextExplanationAr: z.string().default(""),
+  allMeanings: z
+    .array(
+      z.object({
+        partOfSpeech: z.string().default(""),
+        meaningAr: z.string(),
+        nuanceAr: z.string().optional(),
+        exampleEn: z.string().default(""),
+        exampleAr: z.string().optional(),
+      }),
+    )
+    .default([]),
+  collocations: z.array(z.string()).default([]),
+  cefrLevel: z.enum(["A1", "A2", "B1", "B2", "C1", "C2"]).optional(),
+});
 
-async function runGeminiJson<T>(params: {
-  task: AiTask;
-  /** The learner the call is for; it counts against their daily AI limit. */
-  userId: string;
-  cacheInput: string;
-  cacheParams?: Record<string, unknown>;
-  context: PromptTaskContext;
-  prompt: string;
-  /** A file (PDF, image) the model reads alongside the prompt. */
-  attachment?: { mimeType: string; base64: string };
-  /** Limit for each model call: a stuck primary model hands over to the fallback model. */
-  timeoutMs?: number;
-  /** For text that is saved: refuse an answer with letters of another script that the prompt does not have. */
-  rejectForeignLetters?: boolean;
-}): Promise<{ data: T; cached: boolean }> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    throw new Error("GEMINI_API_KEY is not configured");
-  }
+const highlightShape = z.object({
+  answerAr: z.string().trim().min(1),
+  examples: z
+    .array(
+      z.object({
+        sentenceEn: z.string(),
+        meaningAr: z.string(),
+        contextTag: z.enum(["everyday", "tech", "ielts", "slang"]).optional(),
+      }),
+    )
+    .optional(),
+});
 
-  const cacheKey = buildAiCacheKey(
-    params.task,
-    params.cacheInput,
-    params.cacheParams ?? {},
-  );
-  const cacheStore = createRuntimeAiCacheStore(params.task);
-  const systemInstruction = buildEgyptianArabicSystemPrompt(params.context);
-
-  const result = await executeWithCacheAndFallback<T>({
-    cacheKey,
-    cacheStore,
-    task: params.task,
-    primaryModel: PRIMARY_GEMINI_MODEL,
-    fallbackModel: FALLBACK_GEMINI_MODEL,
-    runModel: async (model) => {
-      const response = await generateForTask(ai, params.userId, params.task, {
-        model,
-        contents: params.attachment
-          ? [
-              {
-                role: "user",
-                parts: [
-                  {
-                    inlineData: {
-                      mimeType: params.attachment.mimeType,
-                      data: params.attachment.base64,
-                    },
-                  },
-                  { text: params.prompt },
-                ],
-              },
-            ]
-          : params.prompt,
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          temperature: 0.3,
-          ...(params.timeoutMs ? { abortSignal: AbortSignal.timeout(params.timeoutMs) } : {}),
-        },
-      });
-      const text = response.text ?? "";
-      const data = parseJsonFromGemini<T>(text);
-      if (params.rejectForeignLetters && addsForeignLetters(JSON.stringify(data), params.prompt)) {
-        throw new GarbledAnswerError(`${model} mixed letters of another script into its answer.`);
-      }
-      return data;
-    },
-  });
-
-  return { data: result.data, cached: result.cached };
-}
-
-/** Thrown when slide import is asked for but no Gemini key is configured. */
-export class AiUnavailableError extends Error {
-  constructor() {
-    super("AI import needs a Gemini API key on the server.");
-    this.name = "AiUnavailableError";
-  }
-}
+const drillShape = highlightShape.extend({
+  microDrill: z.object({
+    type: z.enum(["fill_blank", "rewrite"]),
+    promptEn: z.string(),
+    hintAr: z.string(),
+    answerEn: z.string(),
+    explanationAr: z.string(),
+  }),
+});
 
 /**
  * Reads one session's material (slide or page text, or a PDF / image the model
@@ -520,23 +446,18 @@ export async function extractSessionContent(
   source: { slideText: string } | { file: { mimeType: string; base64: string } },
   userId: string,
 ): Promise<SessionImportPreview> {
-  if (!isGeminiConfigured()) throw new AiUnavailableError();
   const isFile = "file" in source;
-  // The shared cache key lowercases its input; a digest keeps the content case-exact.
-  const digest = createHash("sha256")
-    .update(isFile ? `${source.file.mimeType}:${source.file.base64}` : source.slideText)
-    .digest("hex");
-  const { data } = await runGeminiJson<unknown>({
+  const answer = await askAi({
     task: "session_extract",
     userId,
-    cacheInput: digest,
-    // Raise when the prompt's fields change, so older cached answers aren't reused.
-    cacheParams: { version: 2 },
     context: "grammar",
     prompt: buildSessionExtractionPrompt(isFile ? { attached: true } : { slideText: source.slideText }),
     attachment: isFile ? source.file : undefined,
+    // `normalizeSessionPreview` keeps the usable words of a partly wrong answer.
+    shape: z.unknown(),
   });
-  return normalizeSessionPreview(data);
+  if (!answer.ok) throw answer.error;
+  return normalizeSessionPreview(answer.data);
 }
 
 /** One word is a short answer; past this the model is stuck (seen: 36s and more in production). */
@@ -557,16 +478,17 @@ export async function analyzeWordWithAi(params: {
   sentence: string;
   targetCefr?: string;
 }): Promise<{ data: WordAnalysis; cached: boolean }> {
-  return runGeminiJson<WordAnalysis>({
+  const answer = await askAi({
     task: "word_lookup",
     userId: params.userId,
-    cacheInput: `${params.word}::${params.sentence}`,
-    cacheParams: { targetCefr: params.targetCefr ?? "B2" },
     context: "vocab",
     prompt: buildWordLookupPrompt(params),
+    shape: wordAnalysisShape,
     timeoutMs: WORD_LOOKUP_TIMEOUT_MS,
     rejectForeignLetters: true,
   });
+  if (!answer.ok) throw answer.error;
+  return answer;
 }
 
 /**
@@ -620,11 +542,7 @@ export async function lookupWordInContext(params: {
       cached,
     };
   } catch (error) {
-    const overDailyLimit = error instanceof AiQuotaExceededError;
-    if (!overDailyLimit) {
-      console.warn("[word-lookup] the AI failed:", error instanceof Error ? error.message : error);
-    }
-    return buildFallbackWordLookup(params, overDailyLimit ? "daily_limit" : "error");
+    return buildFallbackWordLookup(params, error instanceof AiQuotaExceededError ? "daily_limit" : "error");
   }
 }
 
@@ -662,34 +580,19 @@ export async function runHighlightAction(params: {
     return generated;
   }
 
-  try {
-    const { data, cached } = await runGeminiJson<{
-      answerAr: string;
-      examples?: VocabExample[];
-      microDrill?: HighlightActionResponse["microDrill"];
-    }>({
-      task: "highlight_action",
-      userId: params.userId,
-      cacheInput: `${params.selection}::${params.sentence}`,
-      cacheParams: {
-        action: params.action,
-        question: params.question ?? "",
-      },
-      context: "highlight",
-      prompt: buildHighlightActionPrompt(params),
-    });
+  const question = {
+    task: "highlight_action",
+    userId: params.userId,
+    context: "highlight",
+    prompt: buildHighlightActionPrompt(params),
+  } as const;
+  const answer =
+    params.action === "practice_now"
+      ? await askAi({ ...question, shape: drillShape })
+      : await askAi({ ...question, shape: highlightShape });
+  if (!answer.ok) return buildFallbackHighlightAction(params);
 
-    return {
-      action: params.action,
-      selection: params.selection,
-      answerAr: data.answerAr,
-      examples: data.examples,
-      microDrill: data.microDrill,
-      cached,
-    };
-  } catch {
-    return buildFallbackHighlightAction(params);
-  }
+  return { action: params.action, selection: params.selection, ...answer.data, cached: answer.cached };
 }
 
 /**
