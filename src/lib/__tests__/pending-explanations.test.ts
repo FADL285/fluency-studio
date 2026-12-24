@@ -201,7 +201,7 @@ describe("an inflected word saved while the AI is down", () => {
     expect(saved[0].sourceContexts).toHaveLength(2);
   });
 
-  it.each(["edited", "reviewed"])("changes nothing when either word is %s after it was read", async (change) => {
+  it.each(["edited", "explained", "reviewed"])("changes nothing when either word is %s after it was read", async (change) => {
     aiNames("mull over");
     const { item } = await say("mull over", "I need to mull over it.");
     aiIsDown();
@@ -225,6 +225,8 @@ describe("an inflected word saved while the AI is down", () => {
       vi.spyOn(getDb(), "batch").mockImplementationOnce((async (queries: Parameters<typeof batch>[0]) => {
         if (change === "edited") {
           await getDb().update(vocabItems).set({ updatedAt: new Date(`2031-01-0${id === item.id ? 1 : 2}`) }).where(eq(vocabItems.id, id));
+        } else if (change === "explained") {
+          await getDb().update(vocabItems).set({ primaryMeaningAr: `شرح ${id}` }).where(eq(vocabItems.id, id));
         } else {
           await getDb().update(fsrsCards).set({ reps: 1 }).where(eq(fsrsCards.itemId, id));
         }

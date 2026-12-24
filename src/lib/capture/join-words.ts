@@ -3,7 +3,7 @@ import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { hasSavedMeaning, withoutPlaceholders } from "@/lib/ai/placeholder";
 import { isPgError, ROLLED_BACK, rollBackUnless, type BatchQueries } from "@/lib/capture/save-words";
-import { nextUpdatedAt } from "@/lib/capture/vocab-text";
+import { nextUpdatedAt, vocabTextUnchanged } from "@/lib/capture/vocab-text";
 import { getDb, rowToFsrsCardDto, schema } from "@/lib/db";
 import { mergeExamples } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost } from "@/lib/fsrs/scheduler";
@@ -53,8 +53,9 @@ export async function joinWords(
       .where(
         and(
           eq(vocabItems.id, row.id),
-          // The hourly job renames a word without touching updated_at.
+          // The hourly job renames and explains a word without touching updated_at.
           eq(vocabItems.normalizedLemma, row.normalizedLemma),
+          vocabTextUnchanged(row),
           sql`${vocabItems.updatedAt}::text = ${readVersion}`,
         ),
       )})`;
