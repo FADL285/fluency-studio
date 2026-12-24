@@ -1,16 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isRateLimitError } from "@/lib/ai/cache";
-import {
-  FALLBACK_GEMINI_MODEL,
-  getGeminiClient,
-  isGeminiConfigured,
-  PRIMARY_GEMINI_MODEL,
-} from "@/lib/ai/client";
-import { generateForTask } from "@/lib/ai/generate";
-import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
-import { AiQuotaExceededError, aiQuotaMessage } from "@/lib/ai/quota";
+import { askAi, refusalFor, type AiAnswer } from "@/lib/ai/ask";
+import { readBase64Upload, type AiAttachment } from "@/lib/ai/attachment";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { isDemoMode } from "@/lib/db";
 import { mapEfSetScore, roundIeltsBand, toStandardCefr } from "@/lib/ielts/scoring";
 import { safeFetchText } from "@/lib/security/safe-fetch";
 import { getWeaknessInsightsForUser, saveBenchmarkForUser } from "@/lib/ielts/store";
@@ -47,33 +40,13 @@ const extractedCertificateSchema = z.object({
 
 type ExtractedCertificate = z.infer<typeof extractedCertificateSchema>;
 
-function normalizeFilePayload(
-  rawBase64?: string,
-  rawMimeType?: string,
-): { base64: string; mimeType: string } | null {
-  const trimmed = rawBase64?.trim();
-  if (!trimmed) return null;
-
-  let base64 = trimmed;
-  let inferredMime = rawMimeType?.trim() || "image/png";
-
-  const dataUrlMatch = /^data:([^;,]+)(?:;[^,]*)?,(.*)$/i.exec(trimmed);
-  if (dataUrlMatch) {
-    inferredMime = rawMimeType?.trim() || dataUrlMatch[1] || "image/png";
-    base64 = dataUrlMatch[2]?.trim() ?? "";
-  }
-
-  if (!base64) return null;
-  const cleanMime =
-    inferredMime.split(";")[0]?.trim().toLowerCase() || "image/png";
-  return { base64, mimeType: cleanMime };
-}
-
+/** Reads a score written as text. Without one, returns null or, for the demo, a sample result. */
 function parseCertificateFromTextHints(params: {
   text: string;
   certificateUrl?: string;
   fileName?: string;
-}): ExtractedCertificate {
+  sampleWhenMissing: boolean;
+}): ExtractedCertificate | null {
   const combined = `${params.certificateUrl ?? ""} ${params.fileName ?? ""} ${params.text}`;
   const lower = combined.toLowerCase();
 
@@ -82,9 +55,11 @@ function parseCertificateFromTextHints(params: {
     /\b(\d{1,3})\s*(?:\/\s*100|out of 100)\b/i.exec(combined) ??
     /\bscore[:\s]+(\d{1,3})\b/i.exec(combined);
 
-  // Check for IELTS band like "Band 7.5" or "7.5"
+  // Check for IELTS band like "Band 3" or "IELTS 7.5". A low whole number needs the word
+  // "band": in "IELTS 2 years ago" it is not a score.
   const ieltsBandMatch =
-    /\b(?:ielts|band)[:\s]*([4-9](?:\.0|\.5)?)\b/i.exec(combined);
+    /\bband[:\s]*(\d(?:\.[05])?)\b(?!\.\d)/i.exec(combined) ??
+    /\bielts[:\s]*([4-9](?:\.[05])?|[0-3]\.[05])\b/i.exec(combined);
 
   // Check for CEFR string
   const cefrMatch = /\b(A1|A2|B1|B2|C1|C2)\b/i.exec(combined);
@@ -119,7 +94,7 @@ function parseCertificateFromTextHints(params: {
   }
 
   if (score100 === null) {
-    // Deterministic fallback when image/URL contains no machine-readable text
+    if (!params.sampleWhenMissing) return null;
     const hash = combined
       .split("")
       .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 1000, 17);
@@ -160,20 +135,14 @@ function parseCertificateFromTextHints(params: {
   };
 }
 
-async function extractCertificateWithGemini(params: {
+function readCertificateWithAi(params: {
   userId: string;
-  file?: { base64: string; mimeType: string } | null;
+  file?: AiAttachment | null;
   fetchedPageText?: string;
   certificateUrl?: string;
   manualNotes?: string;
-}): Promise<ExtractedCertificate> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    throw new Error("GEMINI_API_KEY is not configured.");
-  }
-
-  const systemInstruction = buildEgyptianArabicSystemPrompt("ielts");
-  const promptText = [
+}): Promise<AiAnswer<ExtractedCertificate>> {
+  const prompt = [
     "Extract English proficiency test / certificate details from the provided file or webpage content.",
     params.certificateUrl ? `Certificate URL: ${params.certificateUrl}` : "",
     params.manualNotes ? `User notes: ${params.manualNotes}` : "",
@@ -194,79 +163,16 @@ async function extractCertificateWithGemini(params: {
     .filter(Boolean)
     .join("\n");
 
-  const parts: Array<
-    { text: string } | { inlineData: { mimeType: string; data: string } }
-  > = [];
-  if (params.file) {
-    parts.push({
-      inlineData: {
-        mimeType: params.file.mimeType,
-        data: params.file.base64,
-      },
-    });
-  }
-  parts.push({ text: promptText });
-
-  const callModel = async (model: string) => {
-    const response = await generateForTask(ai, params.userId, "certificate_extract", {
-      model,
-      contents: [{ role: "user", parts }],
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-        responseJsonSchema: {
-          type: "object",
-          properties: {
-            source: {
-              type: "string",
-              enum: ["external_efset", "ielts_official", "other"],
-            },
-            title: { type: "string" },
-            testDate: { type: "string" },
-            overallScore100: { type: ["number", "null"] },
-            cefrLevel: {
-              type: "string",
-              enum: ["A1", "A2", "B1", "B2", "C1", "C2"],
-            },
-            ieltsEquiv: { type: "number" },
-            skillScores: {
-              type: "object",
-              additionalProperties: { type: "number" },
-            },
-            extractionNoteAr: { type: "string" },
-          },
-          required: [
-            "source",
-            "title",
-            "overallScore100",
-            "cefrLevel",
-            "ieltsEquiv",
-            "skillScores",
-            "extractionNoteAr",
-          ],
-        },
-        temperature: 0.1,
-      },
-    });
-
-    const cleaned = (response.text ?? "")
-      .trim()
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```$/i, "")
-      .trim();
-
-    return extractedCertificateSchema.parse(JSON.parse(cleaned));
-  };
-
-  try {
-    return await callModel(PRIMARY_GEMINI_MODEL);
-  } catch (error) {
-    if (isRateLimitError(error)) {
-      return await callModel(FALLBACK_GEMINI_MODEL);
-    }
-    throw error;
-  }
+  return askAi({
+    task: "certificate_extract",
+    userId: params.userId,
+    context: "ielts",
+    prompt,
+    attachment: params.file,
+    shape: extractedCertificateSchema,
+    temperature: 0.1,
+    uncached: true,
+  });
 }
 
 async function fetchUrlMetadataText(url: string): Promise<string> {
@@ -321,43 +227,52 @@ export async function POST(request: Request) {
   const { certificateUrl, fileBase64, mimeType, fileName, manualNotes } =
     parsed.data;
 
-  const normalizedFile = normalizeFilePayload(fileBase64, mimeType);
+  const normalizedFile = readBase64Upload(fileBase64, mimeType, "image/png");
   const fetchedPageText = certificateUrl
     ? await fetchUrlMetadataText(certificateUrl)
     : "";
 
-  let extracted: ExtractedCertificate;
-  let ocrUsed: "gemini_vision" | "url_parser" | "demo_fallback" =
-    certificateUrl && !normalizedFile ? "url_parser" : "demo_fallback";
+  const answer: AiAnswer<ExtractedCertificate> | null =
+    normalizedFile || fetchedPageText
+      ? await readCertificateWithAi({
+          userId: user.id,
+          file: normalizedFile,
+          fetchedPageText,
+          certificateUrl,
+          manualNotes,
+        })
+      : null;
+  // Over the daily limit, wait for the AI rather than settle for what the text gives away.
+  if (answer && !answer.ok && answer.reason === "daily_limit") {
+    const { status, error } = refusalFor(answer);
+    return NextResponse.json({ error }, { status });
+  }
 
-  if (isGeminiConfigured() && (normalizedFile || fetchedPageText)) {
-    try {
-      extracted = await extractCertificateWithGemini({
-        userId: user.id,
-        file: normalizedFile,
-        fetchedPageText,
-        certificateUrl,
-        manualNotes,
-      });
-      ocrUsed = normalizedFile ? "gemini_vision" : "url_parser";
-    } catch (error) {
-      // Over the daily limit the certificate was never read: save nothing rather than guesses.
-      if (error instanceof AiQuotaExceededError) {
-        return NextResponse.json({ error: aiQuotaMessage(error) }, { status: 429 });
-      }
-      extracted = parseCertificateFromTextHints({
+  const extracted = answer?.ok
+    ? answer.data
+    : parseCertificateFromTextHints({
         text: `${fetchedPageText} ${manualNotes ?? ""}`,
         certificateUrl,
         fileName,
+        // Demo Mode never calls the AI, and still has to show what an import looks like.
+        sampleWhenMissing: isDemoMode() && (!answer || answer.reason === "off"),
       });
-    }
-  } else {
-    extracted = parseCertificateFromTextHints({
-      text: `${fetchedPageText} ${manualNotes ?? ""}`,
-      certificateUrl,
-      fileName,
-    });
+  if (!extracted) {
+    return NextResponse.json(
+      {
+        error:
+          'Could not read a score from this certificate, so nothing was saved. Write it in the notes (for example "IELTS 7.5" or "68/100") and try again.',
+      },
+      { status: answer && !answer.ok ? 503 : 422 },
+    );
   }
+
+  const ocrUsed: "gemini_vision" | "url_parser" | "demo_fallback" =
+    answer?.ok && normalizedFile
+      ? "gemini_vision"
+      : certificateUrl && !normalizedFile
+        ? "url_parser"
+        : "demo_fallback";
 
   const mappedFallback =
     extracted.overallScore100 !== null
@@ -384,7 +299,7 @@ export async function POST(request: Request) {
         ? "Extracted automatically via Gemini Vision OCR."
         : ocrUsed === "url_parser"
           ? "Imported from external certificate URL."
-          : "Imported via Demo certificate parser."),
+          : "Imported from the score in the notes or file name."),
   });
 
   const { insights } = await getWeaknessInsightsForUser(user.id);

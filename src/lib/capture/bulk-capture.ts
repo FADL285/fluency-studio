@@ -1,7 +1,8 @@
 import "server-only";
 import { type SQL, and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
-import { analyzeWordWithAi, isGeminiConfigured } from "@/lib/ai/client";
+import { analyzeWordWithAi } from "@/lib/ai/client";
 import { generateEmbedding768, generateEmbeddings768 } from "@/lib/ai/embeddings";
+import { isGeminiConfigured } from "@/lib/ai/gemini";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
 import { getDb, rowToFsrsCardDto, rowToVocabDto, schema } from "@/lib/db";

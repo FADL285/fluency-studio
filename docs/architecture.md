@@ -87,8 +87,8 @@ pages were already dynamic because they read the session.
 
 ## Daily AI limit
 
-Every Gemini text call goes through `generateForTask` (`lib/ai/generate.ts`), and
-each call names the learner it is for. Before calling Gemini it claims one request
+Every Gemini text call goes through `askAi` (`lib/ai/ask.ts`), which calls
+`generateForTask` (`lib/ai/generate.ts`), and each call names the learner it is for. Before calling Gemini it claims one request
 from that learner's daily budget in `ai_usage_daily` (`lib/ai/quota.ts`). The day
 is counted in Cairo time. The default is 50 requests a day, set with
 `AI_DAILY_REQUEST_LIMIT` (`0` turns it off). One conditional upsert both checks
@@ -100,8 +100,8 @@ limit is skipped with a warning in the logs rather than blocking AI.
 
 Past the limit, a feature behaves as it does when Gemini itself is out of quota:
 it uses its built-in fallback, such as the saved meaning from the vault. Lesson
-import has no fallback, so it answers 429 with a message to try again after
-midnight.
+import and anything that needs a recording or certificate read have no fallback,
+so they answer 429 with a message to try again after midnight.
 
 ## Enforced rules
 

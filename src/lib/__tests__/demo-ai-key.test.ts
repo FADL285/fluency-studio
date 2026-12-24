@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { geminiApiKey } from "@/lib/ai/key";
-import { getGeminiClient, isGeminiConfigured } from "@/lib/ai/client";
+import { getGeminiClient, isGeminiConfigured } from "@/lib/ai/gemini";
 
 afterEach(() => {
   vi.unstubAllEnvs();

@@ -1,15 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isRateLimitError } from "@/lib/ai/cache";
-import {
-  FALLBACK_GEMINI_MODEL,
-  getGeminiClient,
-  isGeminiConfigured,
-  PRIMARY_GEMINI_MODEL,
-} from "@/lib/ai/client";
-import { generateForTask } from "@/lib/ai/generate";
-import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { askAi, refusalFor, type AiAnswer } from "@/lib/ai/ask";
+import { readBase64Upload, type AiAttachment } from "@/lib/ai/attachment";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { isDemoMode } from "@/lib/db";
 import { buildTurnMicroTipAr } from "@/lib/speaking/analysis";
 import { getPersonaById } from "@/lib/speaking/store";
 import type { SpeakingPersonaId, SpeakingTurnMessage } from "@/lib/speaking/types";
@@ -49,28 +43,6 @@ const geminiTurnOutputSchema = z.object({
   coachReplyEn: z.string().trim().min(1),
   coachTipAr: z.string().trim().min(1),
 });
-
-function normalizeAudioPayload(
-  rawBase64?: string,
-  rawMimeType?: string,
-): { base64: string; mimeType: string } | null {
-  const trimmed = rawBase64?.trim();
-  if (!trimmed) return null;
-
-  let base64 = trimmed;
-  let inferredMime = rawMimeType?.trim() || "audio/webm";
-
-  const dataUrlMatch = /^data:([^;,]+)(?:;[^,]*)?,(.*)$/i.exec(trimmed);
-  if (dataUrlMatch) {
-    inferredMime = rawMimeType?.trim() || dataUrlMatch[1] || "audio/webm";
-    base64 = dataUrlMatch[2]?.trim() ?? "";
-  }
-
-  if (!base64) return null;
-  const cleanMime =
-    inferredMime.split(";")[0]?.trim().toLowerCase() || "audio/webm";
-  return { base64, mimeType: cleanMime };
-}
 
 function buildDemoTranscriptForAudioTurn(
   personaId: SpeakingPersonaId,
@@ -167,22 +139,16 @@ function buildPersonaFallbackReply(params: {
   return friendFollowUps[userTurnIndex % friendFollowUps.length];
 }
 
-async function generateTurnWithGemini(params: {
+function askCoach(params: {
   userId: string;
   personaId: SpeakingPersonaId;
   accent: AccentPreference;
   history: SpeakingTurnMessage[];
   userText?: string;
-  audio?: { base64: string; mimeType: string } | null;
-}) {
-  const ai = getGeminiClient();
-  if (!ai) {
-    throw new Error("GEMINI_API_KEY is not configured.");
-  }
-
+  audio?: AiAttachment | null;
+}): Promise<AiAnswer<z.infer<typeof geminiTurnOutputSchema>>> {
   const persona = getPersonaById(params.personaId);
-  const systemInstruction = [
-    buildEgyptianArabicSystemPrompt("speaking"),
+  const extraInstructions = [
     `Current roleplay persona: ${persona.name} (${persona.systemPromptHint})`,
     `Target accent: ${params.accent === "UK" ? "British English (UK)" : "American English (US)"}`,
   ].join("\n");
@@ -192,7 +158,7 @@ async function generateTurnWithGemini(params: {
     .map((m) => `${m.role === "user" ? "Learner" : "Coach"}: ${m.textEn}`)
     .join("\n");
 
-  const promptText = [
+  const prompt = [
     recentHistory ? `Recent conversation:\n${recentHistory}` : "",
     params.userText
       ? `Learner's latest spoken/typed message: "${params.userText}"`
@@ -206,59 +172,17 @@ async function generateTurnWithGemini(params: {
     .filter(Boolean)
     .join("\n");
 
-  const parts: Array<
-    | { text: string }
-    | { inlineData: { mimeType: string; data: string } }
-  > = [];
-
-  if (params.audio) {
-    parts.push({
-      inlineData: {
-        mimeType: params.audio.mimeType,
-        data: params.audio.base64,
-      },
-    });
-  }
-  parts.push({ text: promptText });
-
-  const callModel = async (model: string) => {
-    const response = await generateForTask(ai, params.userId, "speaking_turn", {
-      model,
-      contents: [{ role: "user", parts }],
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-        responseJsonSchema: {
-          type: "object",
-          properties: {
-            userTranscript: { type: "string" },
-            coachReplyEn: { type: "string" },
-            coachTipAr: { type: "string" },
-          },
-          required: ["userTranscript", "coachReplyEn", "coachTipAr"],
-        },
-        temperature: 0.45,
-      },
-    });
-
-    const cleaned = (response.text ?? "")
-      .trim()
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```$/i, "")
-      .trim();
-
-    return geminiTurnOutputSchema.parse(JSON.parse(cleaned));
-  };
-
-  try {
-    return await callModel(PRIMARY_GEMINI_MODEL);
-  } catch (error) {
-    if (isRateLimitError(error)) {
-      return await callModel(FALLBACK_GEMINI_MODEL);
-    }
-    throw error;
-  }
+  return askAi({
+    task: "speaking_turn",
+    userId: params.userId,
+    context: "speaking",
+    extraInstructions,
+    prompt,
+    attachment: params.audio,
+    shape: geminiTurnOutputSchema,
+    temperature: 0.45,
+    uncached: true,
+  });
 }
 
 /**
@@ -290,33 +214,33 @@ export async function POST(request: Request) {
   const { personaId, history, userText, audioBase64, mimeType } = parsed.data;
   const persona = getPersonaById(personaId);
   const accent: AccentPreference = parsed.data.accent ?? persona.defaultAccent;
-  const normalizedAudio = normalizeAudioPayload(audioBase64, mimeType);
+  const normalizedAudio = readBase64Upload(audioBase64, mimeType, "audio/webm");
   const normalizedHistory: SpeakingTurnMessage[] = history.map((item) => ({
     role: item.role,
     textEn: item.textEn,
     createdAt: item.createdAt ?? new Date().toISOString(),
   }));
 
-  if (isGeminiConfigured()) {
-    try {
-      const aiResult = await generateTurnWithGemini({
-        userId: user.id,
-        personaId,
-        accent,
-        history: normalizedHistory,
-        userText: userText?.trim() || undefined,
-        audio: normalizedAudio,
-      });
-      return NextResponse.json(aiResult, { status: 200 });
-    } catch {
-      // Fall through cleanly to deterministic persona-aware coaching fallback
-    }
+  const typedText = userText?.trim() || undefined;
+  const answer = await askCoach({
+    userId: user.id,
+    personaId,
+    accent,
+    history: normalizedHistory,
+    userText: typedText,
+    audio: normalizedAudio,
+  });
+  if (answer.ok) return NextResponse.json(answer.data, { status: 200 });
+
+  // Nobody heard the recording, so there is nothing true to reply to.
+  if (!typedText && !(answer.reason === "off" && isDemoMode())) {
+    const { status, error } = refusalFor(answer);
+    return NextResponse.json({ error }, { status });
   }
 
   const userTurnCount = normalizedHistory.filter((m) => m.role === "user").length;
   const userTranscript =
-    userText?.trim() ||
-    buildDemoTranscriptForAudioTurn(personaId, userTurnCount);
+    typedText ?? buildDemoTranscriptForAudioTurn(personaId, userTurnCount);
 
   const coachReplyEn = buildPersonaFallbackReply({
     personaId,

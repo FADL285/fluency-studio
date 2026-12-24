@@ -13,13 +13,18 @@ unavailable.
 
 ## Decision
 
+- Features ask through `askAi` (`lib/ai/ask.ts`). It takes the task, the prompt
+  and the shape of a usable answer, and returns that answer or the reason there
+  is none (off, daily limit, error). Caching, the retry, parsing and validation
+  live there, so no feature can cache its own fallback.
 - Every text call goes through `generateForTask` (`lib/ai/generate.ts`), which
   sets each task's thinking level (thinking tokens are billed) and logs one
   `[ai-usage]` line, without content, for each successful response. Calls that
   Gemini rejects are not logged, so these lines are not a full request count.
-- Answers that do not depend on the learner are cached in `ai_cache` by a hash
-  of the task and input.
-- On a 429 the call is retried once on a cheaper fallback model (Flash-Lite).
+- Answers that may be asked for again are cached in `ai_cache` by a hash of the
+  task and everything the model is sent.
+- When the main model is out of quota, overloaded, too slow or gives an unusable
+  answer, the call is retried once on a cheaper fallback model (Flash-Lite).
 - Each learner may make `AI_DAILY_REQUEST_LIMIT` requests per Cairo day
   (default 50). One conditional upsert in `ai_usage_daily` both checks and
   counts, so parallel requests cannot pass the limit. The owner has no limit.
@@ -27,8 +32,10 @@ unavailable.
   vault, rule-based scoring, templates) for when AI is off, out of quota or over
   the learner's limit. Lesson import has none: it answers 503 without a key and
   429 over the limit. A new word gets no made-up explanation: it is saved with an
-  empty meaning and an hourly job asks the AI again. Certificate import answers 429 over the limit and saves
-  nothing.
+  empty meaning and an hourly job asks the AI again.
+- A fallback never invents what the learner said or scored. A recording or
+  certificate that nobody read is refused (429 or 503) and nothing is saved.
+  Only Local Demo Mode shows sample content.
 
 See [Request flows](../flows.md#asking-the-ai) for the full path.
 
@@ -43,8 +50,9 @@ See [Request flows](../flows.md#asking-the-ai) for the full path.
 
 ## Consequences
 
-- Adding a new AI feature means adding a task to `generate.ts`, a fallback, and
-  usually a cache key.
+- Adding a new AI feature means adding a task to `generate.ts`, a shape, and a
+  fallback or a refusal.
+- A changed prompt starts with an empty cache for that task.
 - Chat, speaking turns and certificate import are personal, so they are not
   cached and always count toward the limit.
 - Live Voice sessions and embeddings are not counted by the daily limit.

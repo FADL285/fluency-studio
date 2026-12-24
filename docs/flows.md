@@ -48,29 +48,37 @@ Every Gemini text call goes through the same steps, whatever the feature.
 
 ```mermaid
 flowchart TD
-  start(["Route calls a lib/ai helper"]) --> demo{"Demo mode or<br/>no GEMINI_API_KEY?"}
-  demo -- yes --> fallback["Deterministic fallback<br/>(saved meaning, rule-based score, template)"]
+  start(["Feature calls askAi<br/>(lib/ai/ask.ts)"]) --> demo{"Demo mode or<br/>no GEMINI_API_KEY?"}
+  demo -- yes --> none["No answer, with the reason<br/>(off, daily limit, error)"]
   demo -- no --> cache{"Answer in ai_cache?<br/>(lib/ai/cache.ts)"}
   cache -- hit --> done(["Return answer"])
   cache -- miss --> quota{"Learner under today's limit?<br/>(lib/ai/quota.ts)"}
-  quota -- "no (AiQuotaExceededError)" --> fallback
+  quota -- "no (AiQuotaExceededError)" --> none
   quota -- yes --> primary["generateForTask on the primary model<br/>(lib/ai/generate.ts)"]
-  primary -- ok --> save["Save to ai_cache"] --> done
-  primary -- "429 / quota" --> lite["Retry once on the fallback model<br/>(Flash-Lite)"]
+  primary -- "fits the asked shape" --> save["Save to ai_cache"] --> done
+  primary -- "429, overloaded, too slow<br/>or unusable answer" --> lite["Retry once on the fallback model<br/>(Flash-Lite)"]
   lite -- ok --> save
-  lite -- error --> fallback
-  fallback --> done
+  lite -- error --> none
+  none --> choice{"Can the feature help<br/>without the AI?"}
+  choice -- yes --> fallback(["Its fallback, never cached<br/>(saved meaning, rule-based score, template)"])
+  choice -- no --> refuse(["429 or 503, nothing saved"])
 ```
 
 - `generateForTask` sets each task's thinking level and logs the token use of
   each successful response as one `[ai-usage]` line, without content.
+- `askAi` returns an answer that fits the shape the feature asked for, or the
+  reason there is none. It never makes one up. The cache key covers everything
+  the model is sent, so a changed prompt or recording is a new question.
 - Chat, speaking turns and certificate import are personal, so they skip the
   cache.
-- Two features do not take the fallback branch. Lesson import
-  (`/api/import/preview`) answers 503 without a Gemini key, demo mode included,
+- A recording or certificate that the AI could not read gets no invented
+  content. A voice-only journal entry, a voice-only speaking turn and a
+  shadowing recording answer 429 or 503, and the learner can try again. A
+  certificate is saved without the AI only if its score is written in the
+  notes, link or file name. Local Demo Mode shows sample content instead.
+- Lesson import (`/api/import/preview`) has no fallback either. It answers 503 without a Gemini key, demo mode included,
   and asks the learner to add the lesson and paste words by hand; over the
-  limit it answers 429. Certificate import answers 429 over the limit and saves
-  nothing. Without a key it still uses its deterministic reader.
+  limit it answers 429.
 - Live Voice is separate: the server mints a short-lived token
   (`/api/live/token`) and the browser talks to Gemini directly.
 

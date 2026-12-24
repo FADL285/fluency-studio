@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { AiUnavailableError, extractSessionContent } from "@/lib/ai/client";
+import { AiUnavailableError } from "@/lib/ai/ask";
+import { extractSessionContent } from "@/lib/ai/client";
 import { AiQuotaExceededError, aiQuotaMessage } from "@/lib/ai/quota";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { BodyTooLargeError, readLimitedBody, readLimitedJson } from "@/lib/http/limited-body";

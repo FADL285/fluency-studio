@@ -2,21 +2,10 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  buildAiCacheKey,
-  createRuntimeAiCacheStore,
-  executeWithCacheAndFallback,
-} from "@/lib/ai/cache";
-import {
-  FALLBACK_GEMINI_MODEL,
-  getGeminiClient,
-  isGeminiConfigured,
-  PRIMARY_GEMINI_MODEL,
-} from "@/lib/ai/client";
-import { generateForTask } from "@/lib/ai/generate";
-import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { askAi, refusalFor, type AiAnswer } from "@/lib/ai/ask";
+import { readBase64Upload, type AiAttachment } from "@/lib/ai/attachment";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { getDb, schema } from "@/lib/db";
+import { getDb, isDemoMode, schema } from "@/lib/db";
 import type { ShadowingEvaluationResult } from "@/lib/media/types";
 
 export const runtime = "nodejs";
@@ -456,29 +445,6 @@ interface WordAnalysisMatch {
   priority: number;
 }
 
-function normalizeAudioPayload(
-  rawBase64?: string,
-  rawMimeType?: string,
-): { base64: string; mimeType: string } | null {
-  const trimmed = rawBase64?.trim();
-  if (!trimmed) return null;
-
-  let base64 = trimmed;
-  let inferredMime = rawMimeType?.trim() || "audio/webm";
-
-  const dataUrlMatch = /^data:([^;,]+)(?:;[^,]*)?,(.*)$/i.exec(trimmed);
-  if (dataUrlMatch) {
-    inferredMime = rawMimeType?.trim() || dataUrlMatch[1] || "audio/webm";
-    base64 = dataUrlMatch[2]?.trim() ?? "";
-  }
-
-  if (!base64) return null;
-
-  const cleanMime =
-    inferredMime.split(";")[0]?.trim().toLowerCase() || "audio/webm";
-  return { base64, mimeType: cleanMime };
-}
-
 function tokenizeWords(text: string): string[] {
   return text.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g) ?? [];
 }
@@ -866,130 +832,34 @@ function buildGeminiShadowingPrompt(params: {
     .join("\n");
 }
 
-async function evaluateWithGemini(params: {
+async function evaluateWithAi(params: {
   userId: string;
   targetText: string;
   accent: "US" | "UK";
-  audioBase64: string;
-  mimeType: string;
+  audio: AiAttachment;
   spokenTranscript?: string;
-}): Promise<ShadowingEvaluationResult> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    throw new Error("GEMINI_API_KEY is not configured.");
-  }
-
-  const audioHash = createHash("sha256")
-    .update(params.audioBase64)
-    .digest("hex");
-
-  const cacheKey = buildAiCacheKey("shadowing_evaluate", params.targetText, {
-    accent: params.accent,
-    audioHash,
-    mimeType: params.mimeType,
-  });
-
-  const cacheStore = createRuntimeAiCacheStore("shadowing_evaluate");
-  const systemInstruction = buildEgyptianArabicSystemPrompt("speaking");
-  const prompt = buildGeminiShadowingPrompt({
-    targetText: params.targetText,
-    accent: params.accent,
-    spokenTranscript: params.spokenTranscript,
-  });
-
-  const result = await executeWithCacheAndFallback<ShadowingEvaluationResult>({
-    cacheKey,
-    cacheStore,
+}): Promise<AiAnswer<ShadowingEvaluationResult>> {
+  const answer = await askAi({
     task: "shadowing_evaluate",
-    primaryModel: PRIMARY_GEMINI_MODEL,
-    fallbackModel: FALLBACK_GEMINI_MODEL,
-    runModel: async (model) => {
-      const response = await generateForTask(ai, params.userId, "shadowing_evaluate", {
-        model,
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                inlineData: {
-                  mimeType: params.mimeType,
-                  data: params.audioBase64,
-                },
-              },
-              { text: prompt },
-            ],
-          },
-        ],
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseJsonSchema: {
-            type: "object",
-            properties: {
-              score: { type: "number", minimum: 0, maximum: 100 },
-              stressFeedbackAr: { type: "string" },
-              connectedSpeechFeedbackAr: { type: "string" },
-              intonationFeedbackAr: { type: "string" },
-              mispronouncedWords: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    word: { type: "string" },
-                    targetIpa: { type: "string" },
-                    tipAr: { type: "string" },
-                  },
-                  required: ["word", "targetIpa", "tipAr"],
-                },
-              },
-              detectedWeakSound: {
-                type: "object",
-                properties: {
-                  phonemeOrPattern: { type: "string" },
-                  exampleWord: { type: "string" },
-                  tipAr: { type: "string" },
-                },
-                required: ["phonemeOrPattern", "exampleWord", "tipAr"],
-              },
-            },
-            required: [
-              "score",
-              "stressFeedbackAr",
-              "connectedSpeechFeedbackAr",
-              "intonationFeedbackAr",
-              "mispronouncedWords",
-            ],
-          },
-          temperature: 0.25,
-        },
-      });
-
-      const rawText = response.text ?? "";
-      const cleaned = rawText
-        .trim()
-        .replace(/^```json\s*/i, "")
-        .replace(/^```\s*/i, "")
-        .replace(/```$/i, "")
-        .trim();
-
-      const parsedJson = geminiEvaluationResponseSchema.parse(
-        JSON.parse(cleaned),
-      );
-
-      return {
-        score: Math.round(Math.min(100, Math.max(0, parsedJson.score))),
-        stressFeedbackAr: parsedJson.stressFeedbackAr,
-        connectedSpeechFeedbackAr: parsedJson.connectedSpeechFeedbackAr,
-        intonationFeedbackAr: parsedJson.intonationFeedbackAr,
-        mispronouncedWords: parsedJson.mispronouncedWords.slice(0, 5),
-        ...(parsedJson.detectedWeakSound
-          ? { detectedWeakSound: parsedJson.detectedWeakSound }
-          : {}),
-      };
-    },
+    userId: params.userId,
+    context: "speaking",
+    prompt: buildGeminiShadowingPrompt(params),
+    attachment: params.audio,
+    shape: geminiEvaluationResponseSchema,
+    temperature: 0.25,
   });
+  if (!answer.ok) return answer;
 
-  return result.data;
+  const { score, mispronouncedWords, detectedWeakSound, ...feedback } = answer.data;
+  return {
+    ...answer,
+    data: {
+      ...feedback,
+      score: Math.round(score),
+      mispronouncedWords: mispronouncedWords.slice(0, 5),
+      ...(detectedWeakSound ? { detectedWeakSound } : {}),
+    },
+  };
 }
 
 async function persistDetectedWeakness(
@@ -1059,37 +929,25 @@ export async function POST(request: Request) {
   const { targetText, accent, audioBase64, mimeType, spokenTranscript } =
     parsed.data;
 
-  const normalizedAudio = normalizeAudioPayload(audioBase64, mimeType);
-  let evaluation: ShadowingEvaluationResult;
+  const audio = readBase64Upload(audioBase64, mimeType, "audio/webm");
+  const answer = audio
+    ? await evaluateWithAi({ userId: user.id, targetText, accent, audio, spokenTranscript })
+    : null;
 
-  if (isGeminiConfigured() && normalizedAudio) {
-    try {
-      evaluation = await evaluateWithGemini({
-        userId: user.id,
-        targetText,
-        accent,
-        audioBase64: normalizedAudio.base64,
-        mimeType: normalizedAudio.mimeType,
-        spokenTranscript,
-      });
-    } catch {
-      evaluation = evaluateDeterministically({
-        targetText,
-        accent,
-        audioBytesEstimate: Math.floor((normalizedAudio.base64.length * 3) / 4),
-        spokenTranscript,
-      });
-    }
-  } else {
-    evaluation = evaluateDeterministically({
-      targetText,
-      accent,
-      audioBytesEstimate: normalizedAudio
-        ? Math.floor((normalizedAudio.base64.length * 3) / 4)
-        : 0,
-      spokenTranscript,
-    });
+  // Nobody heard the recording, so any score for it would be made up. The browser keeps it.
+  if (answer && !answer.ok && !spokenTranscript && !(answer.reason === "off" && isDemoMode())) {
+    const { status, error } = refusalFor(answer);
+    return NextResponse.json({ error }, { status });
   }
+
+  const evaluation = answer?.ok
+    ? answer.data
+    : evaluateDeterministically({
+        targetText,
+        accent,
+        audioBytesEstimate: audio ? Math.floor((audio.base64.length * 3) / 4) : 0,
+        spokenTranscript,
+      });
 
   if (evaluation.detectedWeakSound) {
     await persistDetectedWeakness(user.id, evaluation.detectedWeakSound);

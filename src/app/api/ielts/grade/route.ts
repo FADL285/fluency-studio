@@ -1,18 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  buildAiCacheKey,
-  createRuntimeAiCacheStore,
-  executeWithCacheAndFallback,
-} from "@/lib/ai/cache";
-import {
-  FALLBACK_GEMINI_MODEL,
-  getGeminiClient,
-  isGeminiConfigured,
-  PRIMARY_GEMINI_MODEL,
-} from "@/lib/ai/client";
-import { generateForTask } from "@/lib/ai/generate";
-import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { askAi } from "@/lib/ai/ask";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   calculateIeltsOverallBand,
@@ -92,227 +80,88 @@ const geminiSpeakingSchema = z.object({
   band85ModelAnswer: z.string().trim().min(1),
 });
 
-async function gradeWritingWithGemini(params: {
+async function gradeWritingWithAi(params: {
   userId: string;
   track: "general" | "academic";
   section: "writing_t1" | "writing_t2";
   prompt: string;
   response: string;
-}): Promise<IeltsWritingGradingResult> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    throw new Error("GEMINI_API_KEY is not configured.");
-  }
-
-  const cacheKey = buildAiCacheKey("ielts_writing_grade", params.response, {
-    track: params.track,
-    section: params.section,
-    prompt: params.prompt,
-  });
-  const cacheStore = createRuntimeAiCacheStore("ielts_writing_grade");
-  const systemInstruction = buildEgyptianArabicSystemPrompt("ielts");
-
-  const result = await executeWithCacheAndFallback({
-    cacheKey,
-    cacheStore,
+}): Promise<IeltsWritingGradingResult | null> {
+  const answer = await askAi({
     task: "ielts_writing_grade",
-    primaryModel: PRIMARY_GEMINI_MODEL,
-    fallbackModel: FALLBACK_GEMINI_MODEL,
-    runModel: async (model) => {
-      const response = await generateForTask(ai, params.userId, "ielts_writing_grade", {
-        model,
-        contents: [
-          `Grade this IELTS ${params.track.toUpperCase()} ${params.section === "writing_t1" ? "Task 1" : "Task 2"} submission strictly against the 4 official IELTS criteria.`,
-          `Prompt:\n${params.prompt}`,
-          `Candidate response:\n${params.response}`,
-          "Instructions:",
-          "- Score each of the 4 criteria in 0.5 increments (0–9): taskResponse, coherenceCohesion, lexicalResource, grammaticalRangeAccuracy.",
-          "- Provide feedbackAr in warm, direct Egyptian Arabic (العامية المصرية).",
-          "- Provide 2–5 concrete lineByLineFixes with original, improved, and reasonAr in Egyptian Arabic.",
-          "- Provide band85Rewrite: a complete Band 8.5 personalized rewrite preserving the candidate's core ideas and voice.",
-        ].join("\n\n"),
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseJsonSchema: {
-            type: "object",
-            properties: {
-              criteria: {
-                type: "object",
-                properties: {
-                  taskResponse: { type: "number" },
-                  coherenceCohesion: { type: "number" },
-                  lexicalResource: { type: "number" },
-                  grammaticalRangeAccuracy: { type: "number" },
-                },
-                required: [
-                  "taskResponse",
-                  "coherenceCohesion",
-                  "lexicalResource",
-                  "grammaticalRangeAccuracy",
-                ],
-              },
-              feedbackAr: { type: "string" },
-              lineByLineFixes: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    original: { type: "string" },
-                    improved: { type: "string" },
-                    reasonAr: { type: "string" },
-                  },
-                  required: ["original", "improved", "reasonAr"],
-                },
-              },
-              band85Rewrite: { type: "string" },
-            },
-            required: [
-              "criteria",
-              "feedbackAr",
-              "lineByLineFixes",
-              "band85Rewrite",
-            ],
-          },
-          temperature: 0.25,
-        },
-      });
-
-      const cleaned = (response.text ?? "")
-        .trim()
-        .replace(/^```json\s*/i, "")
-        .replace(/^```\s*/i, "")
-        .replace(/```$/i, "")
-        .trim();
-
-      return geminiWritingSchema.parse(JSON.parse(cleaned));
-    },
+    userId: params.userId,
+    context: "ielts",
+    prompt: [
+      `Grade this IELTS ${params.track.toUpperCase()} ${params.section === "writing_t1" ? "Task 1" : "Task 2"} submission strictly against the 4 official IELTS criteria.`,
+      `Prompt:\n${params.prompt}`,
+      `Candidate response:\n${params.response}`,
+      "Instructions:",
+      "- Score each of the 4 criteria in 0.5 increments (0–9): taskResponse, coherenceCohesion, lexicalResource, grammaticalRangeAccuracy.",
+      "- Provide feedbackAr in warm, direct Egyptian Arabic (العامية المصرية).",
+      "- Provide 2–5 concrete lineByLineFixes with original, improved, and reasonAr in Egyptian Arabic.",
+      "- Provide band85Rewrite: a complete Band 8.5 personalized rewrite preserving the candidate's core ideas and voice.",
+    ].join("\n\n"),
+    shape: geminiWritingSchema,
+    temperature: 0.25,
   });
+  if (!answer.ok) return null;
+  const graded = answer.data;
 
   const normalizedCriteria = {
-    taskResponse: roundIeltsBand(result.data.criteria.taskResponse),
-    coherenceCohesion: roundIeltsBand(result.data.criteria.coherenceCohesion),
-    lexicalResource: roundIeltsBand(result.data.criteria.lexicalResource),
+    taskResponse: roundIeltsBand(graded.criteria.taskResponse),
+    coherenceCohesion: roundIeltsBand(graded.criteria.coherenceCohesion),
+    lexicalResource: roundIeltsBand(graded.criteria.lexicalResource),
     grammaticalRangeAccuracy: roundIeltsBand(
-      result.data.criteria.grammaticalRangeAccuracy,
+      graded.criteria.grammaticalRangeAccuracy,
     ),
   };
 
   return {
     overallBand: calculateIeltsOverallBand(normalizedCriteria),
     criteria: normalizedCriteria,
-    feedbackAr: result.data.feedbackAr,
-    lineByLineFixes: result.data.lineByLineFixes,
-    band85Rewrite: result.data.band85Rewrite,
+    feedbackAr: graded.feedbackAr,
+    lineByLineFixes: graded.lineByLineFixes,
+    band85Rewrite: graded.band85Rewrite,
   };
 }
 
-async function gradeSpeakingWithGemini(params: {
+async function gradeSpeakingWithAi(params: {
   userId: string;
   part: "part1" | "part2" | "part3";
   prompt: string;
   response: string;
 }) {
-  const ai = getGeminiClient();
-  if (!ai) {
-    throw new Error("GEMINI_API_KEY is not configured.");
-  }
-
-  const cacheKey = buildAiCacheKey("ielts_speaking_grade", params.response, {
-    part: params.part,
-    prompt: params.prompt,
-  });
-  const cacheStore = createRuntimeAiCacheStore("ielts_speaking_grade");
-  const systemInstruction = buildEgyptianArabicSystemPrompt("ielts");
-
-  const result = await executeWithCacheAndFallback({
-    cacheKey,
-    cacheStore,
+  const answer = await askAi({
     task: "ielts_speaking_grade",
-    primaryModel: PRIMARY_GEMINI_MODEL,
-    fallbackModel: FALLBACK_GEMINI_MODEL,
-    runModel: async (model) => {
-      const response = await generateForTask(ai, params.userId, "ielts_speaking_grade", {
-        model,
-        contents: [
-          `Evaluate this IELTS Speaking ${params.part.toUpperCase()} response against official IELTS Speaking criteria.`,
-          `Examiner Prompt:\n${params.prompt}`,
-          `Candidate Answer:\n${params.response}`,
-          "Score fluencyCoherence, lexicalResource, grammaticalRangeAccuracy, and pronunciation in 0.5 increments. Give feedbackAr and lineByLineFixes in conversational Egyptian Arabic plus a natural Band 8.5 spoken model answer.",
-        ].join("\n\n"),
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseJsonSchema: {
-            type: "object",
-            properties: {
-              criteria: {
-                type: "object",
-                properties: {
-                  fluencyCoherence: { type: "number" },
-                  lexicalResource: { type: "number" },
-                  grammaticalRangeAccuracy: { type: "number" },
-                  pronunciation: { type: "number" },
-                },
-                required: [
-                  "fluencyCoherence",
-                  "lexicalResource",
-                  "grammaticalRangeAccuracy",
-                  "pronunciation",
-                ],
-              },
-              feedbackAr: { type: "string" },
-              lineByLineFixes: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    original: { type: "string" },
-                    improved: { type: "string" },
-                    reasonAr: { type: "string" },
-                  },
-                  required: ["original", "improved", "reasonAr"],
-                },
-              },
-              band85ModelAnswer: { type: "string" },
-            },
-            required: [
-              "criteria",
-              "feedbackAr",
-              "lineByLineFixes",
-              "band85ModelAnswer",
-            ],
-          },
-          temperature: 0.25,
-        },
-      });
-
-      const cleaned = (response.text ?? "")
-        .trim()
-        .replace(/^```json\s*/i, "")
-        .replace(/^```\s*/i, "")
-        .replace(/```$/i, "")
-        .trim();
-
-      return geminiSpeakingSchema.parse(JSON.parse(cleaned));
-    },
+    userId: params.userId,
+    context: "ielts",
+    prompt: [
+      `Evaluate this IELTS Speaking ${params.part.toUpperCase()} response against official IELTS Speaking criteria.`,
+      `Examiner Prompt:\n${params.prompt}`,
+      `Candidate Answer:\n${params.response}`,
+      "Score fluencyCoherence, lexicalResource, grammaticalRangeAccuracy, and pronunciation in 0.5 increments. Give feedbackAr and lineByLineFixes in conversational Egyptian Arabic plus a natural Band 8.5 spoken model answer.",
+    ].join("\n\n"),
+    shape: geminiSpeakingSchema,
+    temperature: 0.25,
   });
+  if (!answer.ok) return null;
+  const graded = answer.data;
 
   const normalizedCriteria = {
-    fluencyCoherence: roundIeltsBand(result.data.criteria.fluencyCoherence),
-    lexicalResource: roundIeltsBand(result.data.criteria.lexicalResource),
+    fluencyCoherence: roundIeltsBand(graded.criteria.fluencyCoherence),
+    lexicalResource: roundIeltsBand(graded.criteria.lexicalResource),
     grammaticalRangeAccuracy: roundIeltsBand(
-      result.data.criteria.grammaticalRangeAccuracy,
+      graded.criteria.grammaticalRangeAccuracy,
     ),
-    pronunciation: roundIeltsBand(result.data.criteria.pronunciation),
+    pronunciation: roundIeltsBand(graded.criteria.pronunciation),
   };
 
   return {
     overallBand: calculateIeltsOverallBand(normalizedCriteria),
     criteria: normalizedCriteria,
-    feedbackAr: result.data.feedbackAr,
-    lineByLineFixes: result.data.lineByLineFixes,
-    band85ModelAnswer: result.data.band85ModelAnswer,
+    feedbackAr: graded.feedbackAr,
+    lineByLineFixes: graded.lineByLineFixes,
+    band85ModelAnswer: graded.band85ModelAnswer,
   };
 }
 
@@ -345,16 +194,8 @@ export async function POST(request: Request) {
 
   // 1. Writing Task 1 or Task 2
   if (data.section === "writing_t1" || data.section === "writing_t2") {
-    let grading: IeltsWritingGradingResult;
-    if (isGeminiConfigured()) {
-      try {
-        grading = await gradeWritingWithGemini({ ...data, userId: user.id });
-      } catch {
-        grading = gradeIeltsWritingDeterministic(data);
-      }
-    } else {
-      grading = gradeIeltsWritingDeterministic(data);
-    }
+    const grading =
+      (await gradeWritingWithAi({ ...data, userId: user.id })) ?? gradeIeltsWritingDeterministic(data);
 
     const attempt = await saveIeltsAttemptForUser(user.id, {
       track: data.track,
@@ -384,27 +225,10 @@ export async function POST(request: Request) {
 
   // 2. Speaking Part 1-3 Mock
   if (data.section === "speaking") {
-    let grading;
-    if (isGeminiConfigured()) {
-      try {
-        grading = await gradeSpeakingWithGemini({
-          userId: user.id,
-          part: data.part,
-          prompt: data.prompt,
-          response: data.response,
-        });
-      } catch {
-        grading = gradeIeltsSpeakingDeterministic({
-          prompt: data.prompt,
-          response: data.response,
-        });
-      }
-    } else {
-      grading = gradeIeltsSpeakingDeterministic({
-        prompt: data.prompt,
-        response: data.response,
-      });
-    }
+    const { part, prompt, response } = data;
+    const grading =
+      (await gradeSpeakingWithAi({ userId: user.id, part, prompt, response })) ??
+      gradeIeltsSpeakingDeterministic({ prompt, response });
 
     const attempt = await saveIeltsAttemptForUser(user.id, {
       track: data.track,

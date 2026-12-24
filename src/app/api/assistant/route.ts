@@ -1,14 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isRateLimitError } from "@/lib/ai/cache";
-import {
-  FALLBACK_GEMINI_MODEL,
-  getGeminiClient,
-  isGeminiConfigured,
-  PRIMARY_GEMINI_MODEL,
-} from "@/lib/ai/client";
-import { generateForTask } from "@/lib/ai/generate";
-import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { askAi, type AiAnswer } from "@/lib/ai/ask";
 import { resolveRequestUser } from "@/lib/auth/session";
 import {
   appendAssistantTurnForUser,
@@ -197,18 +189,12 @@ function buildDeterministicRagReply(
   };
 }
 
-async function generateRagReplyWithGemini(
+function askTutor(
   userId: string,
   query: string,
   history: AssistantMessageDto[],
   ctx: LearnerRagContext,
-): Promise<z.infer<typeof assistantAiResponseSchema>> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    throw new Error("GEMINI_API_KEY is not configured.");
-  }
-
-  const systemInstruction = buildEgyptianArabicSystemPrompt("general");
+): Promise<AiAnswer<z.infer<typeof assistantAiResponseSchema>>> {
   const recentHistory = history
     .slice(-6)
     .map((m) => `${m.role === "user" ? "Learner" : "Coach"}: ${m.content}`)
@@ -263,55 +249,15 @@ async function generateRagReplyWithGemini(
     .filter(Boolean)
     .join("\n\n");
 
-  const callModel = async (model: string) => {
-    const response = await generateForTask(ai, userId, "assistant_chat", {
-      model,
-      contents: prompt,
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-        responseJsonSchema: {
-          type: "object",
-          properties: {
-            content: { type: "string" },
-            citations: { type: "array", items: { type: "string" } },
-            suggestedVocab: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  term: { type: "string" },
-                  meaningAr: { type: "string" },
-                  exampleEn: { type: "string" },
-                },
-                required: ["term", "meaningAr", "exampleEn"],
-              },
-            },
-          },
-          required: ["content", "citations", "suggestedVocab"],
-        },
-        temperature: 0.35,
-      },
-    });
-
-    const cleaned = (response.text ?? "")
-      .trim()
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```$/i, "")
-      .trim();
-
-    return assistantAiResponseSchema.parse(JSON.parse(cleaned));
-  };
-
-  try {
-    return await callModel(PRIMARY_GEMINI_MODEL);
-  } catch (error) {
-    if (isRateLimitError(error)) {
-      return await callModel(FALLBACK_GEMINI_MODEL);
-    }
-    throw error;
-  }
+  return askAi({
+    task: "assistant_chat",
+    userId,
+    context: "general",
+    prompt,
+    shape: assistantAiResponseSchema,
+    temperature: 0.35,
+    uncached: true,
+  });
 }
 
 /**
@@ -372,16 +318,8 @@ export async function POST(request: Request) {
     buildRagContextAndRetrieve(user.id, message),
   ]);
 
-  let reply: z.infer<typeof assistantAiResponseSchema>;
-  if (isGeminiConfigured()) {
-    try {
-      reply = await generateRagReplyWithGemini(user.id, message, state.messages, ragCtx);
-    } catch {
-      reply = buildDeterministicRagReply(message, ragCtx);
-    }
-  } else {
-    reply = buildDeterministicRagReply(message, ragCtx);
-  }
+  const answer = await askTutor(user.id, message, state.messages, ragCtx);
+  const reply = answer.ok ? answer.data : buildDeterministicRagReply(message, ragCtx);
 
   try {
     const saved = await appendAssistantTurnForUser(user.id, {

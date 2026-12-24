@@ -1,19 +1,8 @@
 import "server-only";
 import { asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
-import {
-  buildAiCacheKey,
-  createRuntimeAiCacheStore,
-  executeWithCacheAndFallback,
-  readMemoryAiCache,
-} from "@/lib/ai/cache";
-import {
-  FALLBACK_GEMINI_MODEL,
-  getGeminiClient,
-  isGeminiConfigured,
-  PRIMARY_GEMINI_MODEL,
-} from "@/lib/ai/client";
-import { generateForTask } from "@/lib/ai/generate";
-import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { z } from "zod";
+import { askAi } from "@/lib/ai/ask";
+import { buildAiCacheKey, createRuntimeAiCacheStore, readMemoryAiCache } from "@/lib/ai/cache";
 import { safeFetchText } from "@/lib/security/safe-fetch";
 import {
   CURATED_PODCAST_FEEDS,
@@ -37,7 +26,6 @@ import type {
   YouTubeChannelSource,
 } from "@/lib/media/types";
 import { getDb, schema } from "@/lib/db";
-import { AiQuotaExceededError } from "@/lib/ai/quota";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
 
 interface StoredMediaMetadata {
@@ -432,84 +420,53 @@ function buildStarterListeningSegments(params: {
   );
 }
 
-function parseJsonFromGemini<T>(raw: string): T {
-  const cleaned = raw
-    .trim()
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/```$/i, "")
-    .trim();
-  return JSON.parse(cleaned) as T;
-}
+const segmentTranslationsShape = z.array(
+  z.object({ segmentIndex: z.number().int(), translationAr: z.string() }),
+);
 
-async function enrichSegmentsWithGemini(params: {
+/** A question the app can mark: one of its own options has to be the right one. */
+const quizShape = z
+  .array(
+    z
+      .object({
+        id: z.string().optional(),
+        type: z.enum(["comprehension", "gap_fill", "vocab"]),
+        question: z.string().trim().min(1),
+        options: z.array(z.string()).min(2).max(4),
+        correctIndex: z.number().int().min(0).max(3),
+        explanationAr: z.string().trim().min(1),
+      })
+      .refine((question) => question.correctIndex < question.options.length),
+  )
+  .min(2);
+
+async function translateSegments(params: {
   userId: string;
   title: string;
   segments: MediaTranscriptSegmentDto[];
 }): Promise<MediaTranscriptSegmentDto[]> {
-  if (!isGeminiConfigured() || params.segments.length === 0) {
-    return params.segments;
-  }
-  const ai = getGeminiClient();
-  if (!ai) return params.segments;
-
   const sample = params.segments.slice(0, 10);
-  const cacheKey = buildAiCacheKey("media_translate_segments", params.title, {
-    texts: sample.map((s) => s.textEn),
+  if (sample.length === 0) return params.segments;
+
+  const answer = await askAi({
+    task: "media_translate_segments",
+    userId: params.userId,
+    context: "general",
+    prompt: [
+      `Translate each English transcript line from "${params.title}" into natural, conversational Egyptian Arabic (العامية المصرية).`,
+      "Return ONLY a JSON array of objects: [{ \"segmentIndex\": number, \"translationAr\": string }].",
+      JSON.stringify(sample.map((s) => ({ segmentIndex: s.segmentIndex, textEn: s.textEn }))),
+    ].join("\n"),
+    shape: segmentTranslationsShape,
+    temperature: 0.2,
   });
-  const cacheStore = createRuntimeAiCacheStore("media_translate_segments");
+  if (!answer.ok) return params.segments;
 
-  try {
-    const result = await executeWithCacheAndFallback<
-      Array<{ segmentIndex: number; translationAr: string }>
-    >({
-      cacheKey,
-      cacheStore,
-      task: "media_translate_segments",
-      primaryModel: PRIMARY_GEMINI_MODEL,
-      fallbackModel: FALLBACK_GEMINI_MODEL,
-      runModel: async (model) => {
-        const prompt = [
-          `Translate each English transcript line from "${params.title}" into natural, conversational Egyptian Arabic (العامية المصرية).`,
-          "Return ONLY a JSON array of objects: [{ \"segmentIndex\": number, \"translationAr\": string }].",
-          JSON.stringify(
-            sample.map((s) => ({
-              segmentIndex: s.segmentIndex,
-              textEn: s.textEn,
-            })),
-          ),
-        ].join("\n");
-
-        const response = await generateForTask(ai, params.userId, "media_translate_segments", {
-          model,
-          contents: prompt,
-          config: {
-            systemInstruction: buildEgyptianArabicSystemPrompt("general"),
-            responseMimeType: "application/json",
-            temperature: 0.2,
-          },
-        });
-        return parseJsonFromGemini<
-          Array<{ segmentIndex: number; translationAr: string }>
-        >(response.text ?? "[]");
-      },
-    });
-
-    const translationMap = new Map<number, string>();
-    for (const row of result.data) {
-      if (typeof row?.segmentIndex === "number" && row.translationAr) {
-        translationMap.set(row.segmentIndex, row.translationAr);
-      }
-    }
-
-    return params.segments.map((seg) => ({
-      ...seg,
-      translationAr:
-        seg.translationAr ?? translationMap.get(seg.segmentIndex) ?? null,
-    }));
-  } catch {
-    return params.segments;
-  }
+  const translations = new Map(answer.data.map((row) => [row.segmentIndex, row.translationAr]));
+  return params.segments.map((seg) => ({
+    ...seg,
+    translationAr: seg.translationAr ?? (translations.get(seg.segmentIndex) || null),
+  }));
 }
 
 function buildDeterministicQuizQuestions(
@@ -597,8 +554,8 @@ function buildDeterministicQuizQuestions(
 }
 
 /**
- * Generates or retrieves a cached 3-question Auto-Quiz (comprehension, gap-fill, vocab)
- * via `executeWithCacheAndFallback` backed by `ai_cache`.
+ * A 3-question quiz (comprehension, gap fill, vocab) written by the AI, or the item's own
+ * questions when it gives none. Only the AI's quiz is cached, so a failure is retried next time.
  */
 export async function generateOrGetMediaQuiz(params: {
   userId: string;
@@ -609,123 +566,49 @@ export async function generateOrGetMediaQuiz(params: {
   model: string;
 }> {
   const { mediaItem } = params;
-  const transcriptSummary = mediaItem.segments
+  const transcript = mediaItem.segments
     .map((s) => s.textEn)
     .join(" ")
     .slice(0, 2500);
 
-  const cacheKey = buildAiCacheKey("media_auto_quiz", mediaItem.id, {
-    title: mediaItem.title,
-    segmentCount: mediaItem.segments.length,
-    transcriptHashSeed: transcriptSummary.slice(0, 120),
-  });
-  const cacheStore = createRuntimeAiCacheStore("media_auto_quiz");
-
-  const fallbackQuestions = () =>
-    mediaItem.comprehensionCheck && mediaItem.comprehensionCheck.length > 0
-      ? mediaItem.comprehensionCheck
-      : buildDeterministicQuizQuestions(mediaItem);
-
-  const result = await executeWithCacheAndFallback<MediaQuizQuestionDto[]>({
-    cacheKey,
-    cacheStore,
+  const answer = await askAi({
     task: "media_auto_quiz",
-    primaryModel: PRIMARY_GEMINI_MODEL,
-    fallbackModel: FALLBACK_GEMINI_MODEL,
-    runModel: async (model) => {
-      if (!isGeminiConfigured()) {
-        if (
-          mediaItem.comprehensionCheck &&
-          mediaItem.comprehensionCheck.length >= 3
-        ) {
-          return mediaItem.comprehensionCheck;
-        }
-        return buildDeterministicQuizQuestions(mediaItem);
-      }
-
-      const ai = getGeminiClient();
-      if (!ai) {
-        return buildDeterministicQuizQuestions(mediaItem);
-      }
-
-      const prompt = [
-        `Create 3 high-value English listening/reading quiz questions for "${mediaItem.title}" (${mediaItem.cefrLevel}).`,
-        "Include exactly 1 'comprehension', 1 'gap_fill', and 1 'vocab' question.",
-        "Write ALL 'explanationAr' values in natural conversational Egyptian Arabic (العامية المصرية).",
-        `Transcript:\n${transcriptSummary}`,
-        "Return ONLY valid JSON matching:",
-        JSON.stringify([
-          {
-            id: "q1",
-            type: "comprehension",
-            question: "Question text",
-            options: ["A", "B", "C", "D"],
-            correctIndex: 0,
-            explanationAr: "شرح بالعامية المصرية",
-          },
-        ]),
-      ].join("\n\n");
-
-      try {
-        const response = await generateForTask(ai, params.userId, "media_auto_quiz", {
-          model,
-          contents: prompt,
-          config: {
-            systemInstruction: buildEgyptianArabicSystemPrompt("general"),
-            responseMimeType: "application/json",
-            temperature: 0.3,
-          },
-        });
-        const parsed = parseJsonFromGemini<MediaQuizQuestionDto[]>(
-          response.text ?? "[]",
-        );
-        if (Array.isArray(parsed) && parsed.length >= 2) {
-          return parsed.slice(0, 5).map((q, idx) => ({
-            id: q.id || `${mediaItem.id}-ai-q-${idx + 1}`,
-            type:
-              q.type === "gap_fill" || q.type === "vocab"
-                ? q.type
-                : "comprehension",
-            question: q.question,
-            options: Array.isArray(q.options) ? q.options.slice(0, 4) : [],
-            correctIndex: typeof q.correctIndex === "number" ? q.correctIndex : 0,
-            explanationAr:
-              q.explanationAr || "الإجابة الصح بناءً على السياق في النص.",
-          }));
-        }
-      } catch (err) {
-        // The learner's daily limit is not a model failure: never cache a fallback for it.
-        if (err instanceof AiQuotaExceededError) throw err;
-        // Re-throw 429 rate limits so executeWithCacheAndFallback switches to fallbackModel.
-        if (
-          err &&
-          typeof err === "object" &&
-          ("status" in err || "message" in err) &&
-          /429|RESOURCE_EXHAUSTED|quota|rate/i.test(
-            String((err as { message?: unknown }).message ?? ""),
-          )
-        ) {
-          throw err;
-        }
-      }
-
-      return fallbackQuestions();
-    },
-  }).catch((error: unknown) => {
-    // Over the daily limit: answer from the saved or built-in questions without caching
-    // them, so the quiz is generated once the limit resets.
-    if (error instanceof AiQuotaExceededError) return null;
-    throw error;
+    userId: params.userId,
+    context: "general",
+    prompt: [
+      `Create 3 high-value English listening/reading quiz questions for "${mediaItem.title}" (${mediaItem.cefrLevel}).`,
+      "Include exactly 1 'comprehension', 1 'gap_fill', and 1 'vocab' question.",
+      "Write ALL 'explanationAr' values in natural conversational Egyptian Arabic (العامية المصرية).",
+      `Transcript:\n${transcript}`,
+      "Return ONLY valid JSON matching:",
+      JSON.stringify([
+        {
+          id: "q1",
+          type: "comprehension",
+          question: "Question text",
+          options: ["A", "B", "C", "D"],
+          correctIndex: 0,
+          explanationAr: "شرح بالعامية المصرية",
+        },
+      ]),
+    ].join("\n\n"),
+    shape: quizShape,
   });
 
-  if (!result) {
-    return { questions: fallbackQuestions(), cached: false, model: "fallback" };
+  if (!answer.ok) {
+    const ownQuestions = mediaItem.comprehensionCheck ?? [];
+    return {
+      questions: ownQuestions.length > 0 ? ownQuestions : buildDeterministicQuizQuestions(mediaItem),
+      cached: false,
+      model: "fallback",
+    };
   }
-
   return {
-    questions: result.data,
-    cached: result.cached,
-    model: result.model,
+    questions: answer.data
+      .slice(0, 5)
+      .map((question, idx) => ({ ...question, id: question.id || `${mediaItem.id}-ai-q-${idx + 1}` })),
+    cached: answer.cached,
+    model: answer.model,
   };
 }
 
@@ -889,7 +772,7 @@ export async function ingestAndSaveMedia(
       }
     }
 
-    segments = await enrichSegmentsWithGemini({
+    segments = await translateSegments({
       userId: input.userId,
       title: resolvedTitle,
       segments,
@@ -980,7 +863,7 @@ export async function ingestAndSaveMedia(
           sourceLabel: creatorName,
         });
 
-    segments = await enrichSegmentsWithGemini({
+    segments = await translateSegments({
       userId: input.userId,
       title: resolvedTitle,
       segments,
@@ -1060,7 +943,7 @@ export async function ingestAndSaveMedia(
 
   let segments = annotateSegmentHighlights(buildSegmentsFromText(articleBody));
 
-  segments = await enrichSegmentsWithGemini({
+  segments = await translateSegments({
       userId: input.userId,
     title: articleTitle,
     segments,

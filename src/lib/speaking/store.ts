@@ -1,18 +1,8 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import {
-  buildAiCacheKey,
-  createRuntimeAiCacheStore,
-  executeWithCacheAndFallback,
-} from "@/lib/ai/cache";
-import {
-  FALLBACK_GEMINI_MODEL,
-  getGeminiClient,
-  PRIMARY_GEMINI_MODEL,
-} from "@/lib/ai/client";
-import { generateForTask } from "@/lib/ai/generate";
-import { buildEgyptianArabicSystemPrompt } from "@/lib/ai/prompts";
+import { askAi } from "@/lib/ai/ask";
+import { buildAiCacheKey, createRuntimeAiCacheStore } from "@/lib/ai/cache";
 import { getDb, schema } from "@/lib/db";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import {
@@ -666,92 +656,27 @@ function buildDeterministicJournalAnalysis(entryText: string): z.infer<
   };
 }
 
-async function analyzeJournalWithGeminiOrFallback(params: {
+async function analyzeJournal(params: {
   userId: string;
   entryText: string;
   promptEn: string;
   mood?: string;
 }): Promise<z.infer<typeof journalAiOutputSchema>> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    return buildDeterministicJournalAnalysis(params.entryText);
-  }
-
-  try {
-    const cacheKey = buildAiCacheKey("speaking_journal", params.entryText, {
-      promptEn: params.promptEn,
-    });
-    const cacheStore = createRuntimeAiCacheStore("speaking_journal");
-    const systemInstruction = buildEgyptianArabicSystemPrompt("speaking");
-
-    const result = await executeWithCacheAndFallback({
-      cacheKey,
-      cacheStore,
-      task: "speaking_journal",
-      primaryModel: PRIMARY_GEMINI_MODEL,
-      fallbackModel: FALLBACK_GEMINI_MODEL,
-      runModel: async (model) => {
-        const response = await generateForTask(ai, params.userId, "speaking_journal", {
-          model,
-          contents: [
-            `Prompt: "${params.promptEn}"`,
-            params.mood ? `Learner mood: ${params.mood}` : "",
-            `Learner's 1-minute journal: "${params.entryText}"`,
-            "Rewrite this naturally as a confident native speaker would say it, give warm practical coaching in Egyptian Arabic (العامية المصرية), and extract 2-3 useful phrase/grammar takeaways.",
-          ]
-            .filter(Boolean)
-            .join("\n"),
-          config: {
-            systemInstruction,
-            responseMimeType: "application/json",
-            responseJsonSchema: {
-              type: "object",
-              properties: {
-                correctedText: { type: "string" },
-                feedbackAr: { type: "string" },
-                cefrEstimate: {
-                  type: "string",
-                  enum: ["A1", "A2", "B1", "B2", "C1", "C2"],
-                },
-                keyTakeaways: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    properties: {
-                      phrase: { type: "string" },
-                      meaningAr: { type: "string" },
-                      explanationAr: { type: "string" },
-                    },
-                    required: ["phrase", "meaningAr", "explanationAr"],
-                  },
-                },
-              },
-              required: [
-                "correctedText",
-                "feedbackAr",
-                "cefrEstimate",
-                "keyTakeaways",
-              ],
-            },
-            temperature: 0.3,
-          },
-        });
-
-        const cleaned = (response.text ?? "")
-          .trim()
-          .replace(/^```json\s*/i, "")
-          .replace(/^```\s*/i, "")
-          .replace(/```$/i, "")
-          .trim();
-
-        return journalAiOutputSchema.parse(JSON.parse(cleaned));
-      },
-    });
-
-    return result.data;
-  } catch {
-    return buildDeterministicJournalAnalysis(params.entryText);
-  }
+  const answer = await askAi({
+    task: "speaking_journal",
+    userId: params.userId,
+    context: "speaking",
+    prompt: [
+      `Prompt: "${params.promptEn}"`,
+      params.mood ? `Learner mood: ${params.mood}` : "",
+      `Learner's 1-minute journal: "${params.entryText}"`,
+      "Rewrite this naturally as a confident native speaker would say it, give warm practical coaching in Egyptian Arabic (العامية المصرية), and extract 2-3 useful phrase/grammar takeaways.",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    shape: journalAiOutputSchema,
+  });
+  return answer.ok ? answer.data : buildDeterministicJournalAnalysis(params.entryText);
 }
 
 /**
@@ -808,7 +733,7 @@ export async function createJournalEntryForUser(
     "Explain one thing you worked on, learned, or noticed today in 60 seconds.";
   const mood = validated.mood?.trim() || null;
 
-  const analysis = await analyzeJournalWithGeminiOrFallback({
+  const analysis = await analyzeJournal({
     userId,
     entryText: validated.entryText,
     promptEn,
