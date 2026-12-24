@@ -110,6 +110,28 @@ test.describe("offline", () => {
       .toBe(true);
   });
 
+  test("pages reached after starting without a connection are saved once it returns", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    await waitForServiceWorker(page);
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    await context.setOffline(true);
+    await page.goto("/");
+    // Let the profile request use up its retries.
+    await page.waitForTimeout(4_000);
+    await context.setOffline(false);
+
+    const nav = page.getByRole("navigation").filter({ visible: true }).first();
+    await nav.getByRole("link", { name: /^Review/ }).click();
+    await expect(page).toHaveURL(/\/vault$/);
+    await expect
+      .poll(() => page.evaluate(async () => Boolean(await caches.match(`${location.origin}/vault`))))
+      .toBe(true);
+  });
+
   test("a page never opened on this device shows an offline notice", async ({
     page,
     context,

@@ -22,6 +22,7 @@ import {
 } from "@/lib/offline/page-cache";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { confirmedAccount } from "@/lib/query/account";
+import { queryKeys } from "@/lib/query/keys";
 import { isAnsweredHere, useMeQuery } from "@/lib/query/study-queries";
 import type { DailyPlanSummary } from "@/lib/types/domain";
 import {
@@ -64,27 +65,41 @@ export function AppShell({ children, initialDemoMode = false, userId = "anonymou
  * Keeps an offline copy of each page the learner reaches, its query included. Pages reached
  * before the server has confirmed the account wait until it has.
  */
-function VisitedPageSaver({ account }: { account: string | undefined }) {
+function VisitedPageSaver({
+  account,
+  askedUnder,
+  onStaleAnswer,
+}: {
+  account: string | undefined;
+  /** The account marker when the server was asked who is signed in. */
+  askedUnder: string | null;
+  onStaleAnswer: () => void;
+}) {
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const waiting = React.useRef(new Set<string>());
-  const marked = React.useRef<Promise<void>>(Promise.resolve());
+  const marked = React.useRef<Promise<boolean>>(Promise.resolve(false));
 
-  // Only now may this account's pages be saved and served. Marked once, not on every page:
+  // Only now may this account's pages be saved and served. Marked per answer, not per page:
   // a tab left open after the session ended elsewhere must not mark the account again.
   React.useEffect(() => {
-    if (account) marked.current = setOfflineAccount(account);
-  }, [account]);
+    if (!account) return;
+    marked.current = setOfflineAccount(account, askedUnder);
+    void marked.current.then((current) => {
+      if (!current) onStaleAnswer();
+    });
+  }, [account, askedUnder, onStaleAnswer]);
 
   React.useEffect(() => {
     waiting.current.add(window.location.href);
     if (!account) return;
-    const visited = [...waiting.current];
-    waiting.current.clear();
-    void marked.current.then(() =>
-      Promise.all(visited.map((href) => saveVisitedPage(account, href))),
-    );
-  }, [account, pathname, search]);
+    void marked.current.then((current) => {
+      if (!current) return;
+      const visited = [...waiting.current];
+      waiting.current.clear();
+      for (const href of visited) void saveVisitedPage(account, href);
+    });
+  }, [account, askedUnder, pathname, search]);
   return null;
 }
 
@@ -134,6 +149,10 @@ function StudioShell({
       // Storage blocked: the shell's profile check still catches an account change.
     }
   }, [confirmedUserId]);
+
+  const askWhoIsSignedIn = React.useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.me() });
+  }, [queryClient]);
 
   const loadSession = React.useCallback(async () => {
     await invalidateStudyData(queryClient);
@@ -217,7 +236,11 @@ function StudioShell({
       </button>
 
       <React.Suspense fallback={null}>
-        <VisitedPageSaver account={confirmedUserId ? cacheBuster(confirmedUserId) : undefined} />
+        <VisitedPageSaver
+          account={confirmedUserId ? cacheBuster(confirmedUserId) : undefined}
+          askedUnder={meQuery.data?.askedUnder ?? null}
+          onStaleAnswer={askWhoIsSignedIn}
+        />
       </React.Suspense>
 
       <QuickCaptureSheet

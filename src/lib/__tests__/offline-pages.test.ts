@@ -6,6 +6,7 @@ import {
   ACCOUNT_KEY,
   PAGE_CACHE_PREFIX,
   clearOfflinePages,
+  markerGeneration,
   pageCacheName,
   saveVisitedPage,
   setOfflineAccount,
@@ -17,6 +18,7 @@ function fakeCaches(initial: Record<string, Record<string, string>> = {}) {
   const store = new Map(
     Object.entries(initial).map(([name, entries]) => [name, new Map(Object.entries(entries))]),
   );
+  const headers = new Map<string, Headers>();
   const api = {
     store,
     keys: vi.fn(async () => [...store.keys()]),
@@ -26,8 +28,11 @@ function fakeCaches(initial: Record<string, Record<string, string>> = {}) {
       const entries = store.get(name)!;
       return {
         match: async (key: string) =>
-          entries.has(key) ? new Response(entries.get(key)) : undefined,
+          entries.has(key)
+            ? new Response(entries.get(key), { headers: headers.get(`${name} ${key}`) })
+            : undefined,
         put: async (key: string, response: Response) => {
+          headers.set(`${name} ${key}`, response.headers);
           entries.set(key, await response.text());
         },
       };
@@ -236,11 +241,11 @@ it("a late cleanup keeps the marker another account writes while it runs", async
   vi.stubGlobal("caches", caches);
   vi.stubGlobal("window", {});
   vi.stubGlobal("navigator", { locks: fakeLocks() });
-  let marking: Promise<void> | undefined;
+  let marking: Promise<boolean> | undefined;
   const remove = caches.delete.getMockImplementation()!;
   caches.delete.mockImplementation(async (name) => {
     // Mona signs in after the cleanup has read Ali's marker, before it is deleted.
-    marking ??= setOfflineAccount("v1:mona");
+    marking ??= setOfflineAccount("v1:mona", null);
     await new Promise((resolve) => setTimeout(resolve, 5));
     return remove(name);
   });
@@ -257,4 +262,38 @@ it("keeps a newer copy the service worker saved during the background fetch", as
 
   await saveVisitedPage("v1:ali", VAULT);
   expect(caches.store.get(pageCacheName("v1:ali"))!.get(VAULT)).toBe("newer copy");
+});
+
+it("ignores an answer about who is signed in that is older than the marker", async () => {
+  const caches = fakeCaches();
+  vi.stubGlobal("caches", caches);
+  vi.stubGlobal("window", {});
+  const marked = () => caches.store.get(ACCOUNT_CACHE_NAME)?.get(ACCOUNT_KEY);
+
+  const aliAsked = await markerGeneration();
+  const monaAsked = await markerGeneration();
+  expect(await setOfflineAccount("v1:mona", monaAsked)).toBe(true);
+  expect(await setOfflineAccount("v1:ali", aliAsked)).toBe(false);
+  expect(marked()).toBe("v1:mona");
+
+  // Asked again after the change, the answer counts.
+  expect(await setOfflineAccount("v1:ali", await markerGeneration())).toBe(true);
+  expect(marked()).toBe("v1:ali");
+});
+
+it("keeps the copies of an account that signed in again during a background fetch", async () => {
+  const caches = fakeCaches();
+  vi.stubGlobal("caches", caches);
+  vi.stubGlobal("window", {});
+  await setOfflineAccount("v1:ali", null);
+  vi.stubGlobal("fetch", async () => {
+    await clearOfflinePages();
+    await setOfflineAccount("v1:ali", null);
+    (await caches.open(pageCacheName("v1:ali"))).put("https://x.test/media", new Response("new"));
+    return new Response("", { status: 401 });
+  });
+
+  await saveVisitedPage("v1:ali", VAULT);
+  expect(caches.store.get(ACCOUNT_CACHE_NAME)?.get(ACCOUNT_KEY)).toBe("v1:ali");
+  expect(caches.store.get(pageCacheName("v1:ali"))?.has("https://x.test/media")).toBe(true);
 });

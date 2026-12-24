@@ -61,21 +61,48 @@ async function changeMarker(change: () => Promise<void>): Promise<void> {
   else await change();
 }
 
-/** Marks `account` as the one whose pages may be saved and served. */
-export async function setOfflineAccount(account: string): Promise<void> {
-  if (typeof caches === "undefined" || typeof window === "undefined") return;
+const GENERATION_HEADER = "X-Marker-Generation";
+
+/** Identifies the current marker: every marking gets a new one, even for the same account. */
+export async function markerGeneration(): Promise<string | null> {
+  if (typeof caches === "undefined") return null;
+  try {
+    const marker = await (await caches.open(ACCOUNT_CACHE_NAME)).match(ACCOUNT_KEY);
+    return marker ? marker.headers.get(GENERATION_HEADER) ?? "" : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Marks `account` as the one whose pages may be saved and served. `seen` is the marker's
+ * generation when the server was asked who is signed in. If the marker has changed since,
+ * that answer may be older than the change: nothing is marked and this resolves false, so
+ * the caller asks again.
+ */
+export async function setOfflineAccount(account: string, seen: string | null): Promise<boolean> {
+  if (typeof caches === "undefined" || typeof window === "undefined") return true;
+  let current = true;
   try {
     await changeMarker(async () => {
       if ((await readAccount()) === account) return;
+      current = (await markerGeneration()) === seen;
+      if (!current) return;
       const cache = await caches.open(ACCOUNT_CACHE_NAME);
       await cache.put(
         ACCOUNT_KEY,
-        new Response(account, { headers: { "Content-Type": "text/plain" } }),
+        new Response(account, {
+          headers: {
+            "Content-Type": "text/plain",
+            [GENERATION_HEADER]: `${Date.now()}-${Math.random()}`,
+          },
+        }),
       );
     });
   } catch {
     // Offline copies are a convenience: the app works without them.
   }
+  return current;
 }
 
 /**
@@ -115,10 +142,15 @@ function savePage(account: string, url: URL, pages: Cache): Promise<void> {
  * the end of the session has just deleted.
  */
 async function fetchPage(account: string, url: URL, pages: Cache): Promise<void> {
+  const generation = await markerGeneration();
+  // The same account may have signed in again meanwhile: its new copies stay.
+  const endSession = async () => {
+    if ((await markerGeneration()) === generation) await clearOfflinePages(account);
+  };
   const response = await fetch(url.pathname + url.search, { credentials: "same-origin" });
   const sentToSignIn = response.redirected && new URL(response.url).pathname.startsWith("/login");
   if (response.status === 401 || sentToSignIn) {
-    await clearOfflinePages(account);
+    await endSession();
     return;
   }
   if (
@@ -130,7 +162,7 @@ async function fetchPage(account: string, url: URL, pages: Cache): Promise<void>
   }
   const owner = pageOwner(await response.clone().text());
   if (owner && owner !== accountMetaContent(account)) {
-    await clearOfflinePages(account);
+    await endSession();
   } else if (
     owner &&
     // A full page load may have saved a newer copy meanwhile.

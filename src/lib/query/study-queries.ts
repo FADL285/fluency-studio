@@ -4,6 +4,7 @@ import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanst
 import type { DailyPlanResponse } from "@/lib/daily-plan/summary";
 import type { UserProfileDto } from "@/lib/types/domain";
 import { rememberDeviceTimeZone } from "@/lib/fsrs/daily-limit";
+import { markerGeneration } from "@/lib/offline/page-cache";
 import { errorMessage, fetchJson } from "./fetch-json";
 import { queryKeys } from "./keys";
 
@@ -16,6 +17,8 @@ export interface MeResponse {
   dailyPlanError?: string;
   /** Which client asked for it (see `isAnsweredHere`): a copy restored from the device keeps the old one. */
   askedBy?: string;
+  /** The offline account marker when it was asked for (see `setOfflineAccount`). */
+  askedUnder?: string | null;
 }
 
 const clientIds = new WeakMap<QueryClient, string>();
@@ -67,10 +70,18 @@ export function keepLastGoodPlan(previous: MeResponse | undefined, next: MeRespo
 export function meQueryOptions(client: QueryClient) {
   return queryOptions({
     queryKey: queryKeys.me(),
-    queryFn: async ({ signal }): Promise<MeResponse> => ({
-      ...keepLastGoodPlan(client.getQueryData<MeResponse>(queryKeys.me()), await fetchMe(signal)),
-      askedBy: clientId(client),
-    }),
+    queryFn: async ({ signal }): Promise<MeResponse> => {
+      const askedUnder = await markerGeneration();
+      const me = await fetchMe(signal);
+      return {
+        ...keepLastGoodPlan(client.getQueryData<MeResponse>(queryKeys.me()), me),
+        askedBy: clientId(client),
+        askedUnder,
+      };
+    },
+    // Off by default with networkMode "always", but a start without a connection leaves the
+    // account unconfirmed until the server answers.
+    refetchOnReconnect: "always",
     // A restored copy is shown at once, but the account is confirmed only by a new answer.
     refetchOnMount: (query) => (isAnsweredHere(client, query.state.data) ? true : "always"),
   });

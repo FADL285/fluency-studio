@@ -5,6 +5,7 @@ import {
   QueryClient,
   defaultShouldDehydrateQuery,
   type Query,
+  onlineManager,
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { HttpError } from "./fetch-json";
@@ -84,6 +85,11 @@ export function QueryProvider({
   React.useEffect(() => {
     onUnauthorizedRef.current = onUnauthorized;
   }, [onUnauthorized]);
+
+  React.useEffect(() => {
+    // React Query assumes it starts online, so it would miss the first reconnection.
+    if (!navigator.onLine) onlineManager.setOnline(false);
+  }, []);
 
   React.useEffect(() => {
     // A 401 from any screen's query (not only the shell's) means the session is gone, even
