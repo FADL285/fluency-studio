@@ -1,0 +1,465 @@
+// @env browser
+import {
+  cacheDueCards,
+  enqueueOfflineReview,
+  getCachedDueCards,
+  getPendingOfflineReviews,
+  removeCachedDueCard,
+  syncPendingReviews,
+} from "@/lib/fsrs/offline-db";
+import { DEFAULT_REVIEW_SETTINGS, rememberDeviceTimeZone } from "@/lib/fsrs/daily-limit";
+import type { FsrsDueCardView, FsrsRatingKey, VocabItemDto } from "@/lib/types/domain";
+
+export interface FsrsReviewScope {
+  lessonId?: string;
+  courseId?: string;
+}
+
+interface ReviewSessionState {
+  /** The card on screen, or null while loading, on a break or when the queue is done. */
+  current: FsrsDueCardView | null;
+  /** Between chunks: cards are left, but the learner gets a break screen first. */
+  onBreak: boolean;
+  queue: FsrsDueCardView[];
+  flipped: boolean;
+  loading: boolean;
+  loadError: string | null;
+  submitting: boolean;
+  syncing: boolean;
+  online: boolean;
+  /** Reviews kept on this device until the server takes them. */
+  pendingCount: number;
+  /** The queue came from this device's saved copy. */
+  offlineCopy: boolean;
+  practiceAll: boolean;
+  completedCount: number;
+  chunkDone: number;
+  chunkTotal: number;
+  sessionSize: number;
+  /** All cards the learner owns; null while unknown (e.g. offline copy). */
+  deckSize: number | null;
+  /** Due new cards the daily limit held back for the next days. */
+  newHeldBack: number;
+  newCardsPerDay: number | null;
+  scopeLabel: string | null;
+}
+
+export type ReviewNotice = { kind: "success" | "info" | "warning" | "error"; text: string };
+
+export interface ReviewSessionOptions {
+  userId: string;
+  scope?: FsrsReviewScope;
+  onNotice: (notice: ReviewNotice) => void;
+  /** Reviews were saved or queued, so other screens' study data is out of date. */
+  onStudyDataChanged: () => void;
+}
+
+export interface ReviewSession {
+  subscribe: (listener: () => void) => () => void;
+  getState: () => ReviewSessionState;
+  /** Loads the cards and keeps waiting reviews retried until the returned function is called. */
+  start: () => () => void;
+  /** Starts over with the due cards, or every card. Sends waiting offline reviews first. */
+  load: (practiceAll?: boolean) => Promise<void>;
+  /** Brings in cards saved or changed elsewhere without losing the learner's place. */
+  refresh: () => Promise<void>;
+  flip: (flipped?: boolean) => void;
+  rate: (rating: FsrsRatingKey) => Promise<void>;
+  /** The learner asked to send the waiting reviews now. */
+  syncNow: () => Promise<void>;
+  setOnline: (online: boolean) => void;
+  startNextChunk: () => void;
+  /** Shows a corrected word in place. */
+  replaceWord: (item: VocabItemDto) => void;
+}
+
+const SESSION_SIZE_STORAGE_KEY = "fs_review_session_size";
+const FIRST_RETRY_MS = 30_000;
+const MAX_RETRY_MS = 5 * 60_000;
+
+function readSavedSessionSize(): number | null {
+  try {
+    const value = Number(window.localStorage.getItem(SESSION_SIZE_STORAGE_KEY));
+    return Number.isInteger(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionSize(size: number): void {
+  try {
+    window.localStorage.setItem(SESSION_SIZE_STORAGE_KEY, String(size));
+  } catch {
+    // Storage may be unavailable (private mode); the size still applies this visit.
+  }
+}
+
+const reviews = (count: number): string => `${count} offline review${count === 1 ? "" : "s"}`;
+
+type Snapshot =
+  | { status: "error"; error: string }
+  | { status: "offline"; cards: FsrsDueCardView[] }
+  | {
+      status: "ok";
+      cards: FsrsDueCardView[];
+      userId?: string;
+      details: Pick<
+        ReviewSessionState,
+        "deckSize" | "newHeldBack" | "newCardsPerDay" | "sessionSize" | "scopeLabel"
+      >;
+    };
+
+async function fetchCards(
+  practiceAll: boolean,
+  scope: FsrsReviewScope | undefined,
+): Promise<Snapshot> {
+  const isScoped = Boolean(scope?.lessonId || scope?.courseId);
+  const params = new URLSearchParams();
+  if (practiceAll) params.set("includeAll", "true");
+  if (scope?.lessonId) params.set("lessonId", scope.lessonId);
+  else if (scope?.courseId) params.set("courseId", scope.courseId);
+
+  try {
+    rememberDeviceTimeZone();
+    const response = await fetch(`/api/fsrs/cards${params.size > 0 ? `?${params}` : ""}`);
+    if (response.status === 401 || response.status === 403) {
+      return { status: "error", error: "Sign in to load your review cards." };
+    }
+    if (isScoped && response.status === 404) {
+      return { status: "error", error: "This lesson or course doesn't exist anymore." };
+    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = (await response.json()) as {
+      userId?: string;
+      dueCards?: FsrsDueCardView[];
+      totalCards?: number;
+      scopeLabel?: string;
+      newHeldBack?: number;
+      newCardsPerDay?: number;
+      sessionSize?: number;
+    };
+    return {
+      status: "ok",
+      cards: data.dueCards ?? [],
+      userId: data.userId,
+      details: {
+        deckSize: data.totalCards ?? null,
+        newHeldBack: data.newHeldBack ?? 0,
+        newCardsPerDay: data.newCardsPerDay ?? null,
+        sessionSize: data.sessionSize ?? DEFAULT_REVIEW_SETTINGS.sessionSize,
+        scopeLabel: data.scopeLabel ?? null,
+      },
+    };
+  } catch {
+    // The saved copy holds the full due queue, so it can't stand in for one lesson.
+    return isScoped
+      ? {
+          status: "error",
+          error: "Couldn't load these cards. Check your connection and try again.",
+        }
+      : { status: "offline", cards: [] };
+  }
+}
+
+/**
+ * One learner's review session: the queue, its short chunks, and the reviews waiting on this
+ * device. Holds no React, so the rules can be tested without a screen.
+ *
+ * - A rating the server didn't take is queued, then sent on the next load, when the
+ *   connection returns, or by a retry that waits longer each time.
+ * - Only `load` starts the session over. Anything that happens during a review goes through
+ *   `refresh`, which keeps the card on screen, the progress and the practice mode.
+ */
+export function createReviewSession(options: ReviewSessionOptions): ReviewSession {
+  const { userId, scope, onNotice, onStudyDataChanged } = options;
+  const isScoped = Boolean(scope?.lessonId || scope?.courseId);
+  const listeners = new Set<() => void>();
+  /** Rated in this session: a card list fetched before the rating must not bring them back. */
+  const ratedIds = new Set<string>();
+
+  let state: ReviewSessionState = {
+    current: null,
+    onBreak: false,
+    queue: [],
+    flipped: false,
+    loading: true,
+    loadError: null,
+    submitting: false,
+    syncing: false,
+    // Same on the server and in the browser's first render; `start` reads the real value.
+    online: true,
+    pendingCount: 0,
+    offlineCopy: false,
+    practiceAll: false,
+    completedCount: 0,
+    chunkDone: 0,
+    chunkTotal: 0,
+    sessionSize: DEFAULT_REVIEW_SETTINGS.sessionSize,
+    deckSize: null,
+    newHeldBack: 0,
+    newCardsPerDay: null,
+    scopeLabel: null,
+  };
+  let shownAt = Date.now();
+  let loadSeq = 0;
+  let started = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = FIRST_RETRY_MS;
+  let sending: ReturnType<typeof syncPendingReviews> | null = null;
+
+  function update(patch: Partial<ReviewSessionState>): void {
+    const next = { ...state, ...patch };
+    next.onBreak = next.queue.length > 0 && next.chunkTotal > 0 && next.chunkDone >= next.chunkTotal;
+    next.current = next.onBreak ? null : (next.queue[0] ?? null);
+    if (next.current?.card.id !== state.current?.card.id) {
+      next.flipped = false;
+      shownAt = Date.now();
+    }
+    state = next;
+    for (const listener of listeners) listener();
+  }
+
+  async function refreshPendingCount(): Promise<void> {
+    const pending = await getPendingOfflineReviews(userId).catch(() => []);
+    update({ pendingCount: pending.length });
+  }
+
+  function scheduleRetry(): void {
+    clearTimeout(retryTimer);
+    if (!started || !state.online || state.pendingCount === 0) return;
+    retryTimer = setTimeout(() => void sendInBackground(), retryDelay);
+    retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
+  }
+
+  /** Sends the waiting reviews and says what happened. Calls made meanwhile share one request. */
+  async function send(): ReturnType<typeof syncPendingReviews> {
+    if (sending) return sending;
+    update({ syncing: true });
+    sending = syncPendingReviews("/api/fsrs/sync", userId);
+    try {
+      const result = await sending;
+      await refreshPendingCount();
+      if (result.syncedCount > 0) {
+        onNotice(
+          result.failedCount > 0
+            ? {
+                kind: "warning",
+                text: `Synced ${reviews(result.syncedCount)}. ${result.failedCount} will be tried again.`,
+              }
+            : { kind: "success", text: `Synced ${reviews(result.syncedCount)}.` },
+        );
+        onStudyDataChanged();
+      }
+      if (result.droppedCount > 0) {
+        onNotice({
+          kind: "info",
+          text: `Removed ${reviews(result.droppedCount)} of cards that no longer exist.`,
+        });
+      }
+      if (result.failedCount === 0) retryDelay = FIRST_RETRY_MS;
+      scheduleRetry();
+      return result;
+    } finally {
+      sending = null;
+      update({ syncing: false });
+    }
+  }
+
+  async function sendInBackground(): Promise<void> {
+    if (!state.online) return;
+    const { syncedCount } = await send();
+    if (syncedCount > 0 || state.offlineCopy) await refresh();
+  }
+
+  /** The cards to review, without the ones whose rating is still waiting on this device. */
+  async function readCards(practiceAll: boolean): Promise<Snapshot> {
+    const snapshot = await fetchCards(practiceAll, scope);
+    if (snapshot.status === "error") return snapshot;
+    if (snapshot.status === "offline") {
+      return { ...snapshot, cards: await getCachedDueCards(userId).catch(() => []) };
+    }
+    // Another account signed in from a second tab: a rating here would go to the wrong one.
+    if (snapshot.userId && snapshot.userId !== userId) {
+      return { status: "error", error: "Another account signed in on this browser. Reload the page to see its cards." };
+    }
+    if (practiceAll) return snapshot;
+    const pending = await getPendingOfflineReviews(userId).catch(() => []);
+    const waiting = new Set(pending.map((review) => review.cardId));
+    const cards = snapshot.cards.filter(({ card }) => !waiting.has(card.id));
+    if (!isScoped && snapshot.userId === userId) {
+      await cacheDueCards(cards, userId).catch(() => undefined);
+    }
+    return { ...snapshot, cards };
+  }
+
+  async function load(practiceAll = false): Promise<void> {
+    const seq = ++loadSeq;
+    update({ loading: true, practiceAll });
+    await refreshPendingCount();
+    // First, so the cards come back with these reviews counted.
+    if (state.online && state.pendingCount > 0) await send();
+    const snapshot = await readCards(practiceAll);
+    if (seq !== loadSeq) return;
+
+    const cards = snapshot.status === "error" ? [] : snapshot.cards;
+    const details =
+      snapshot.status === "ok"
+        ? snapshot.details
+        : { deckSize: null, sessionSize: readSavedSessionSize() ?? state.sessionSize };
+    if (snapshot.status === "ok") saveSessionSize(details.sessionSize);
+    ratedIds.clear();
+    shownAt = Date.now();
+    update({
+      ...details,
+      queue: cards,
+      loadError: snapshot.status === "error" ? snapshot.error : null,
+      offlineCopy: snapshot.status === "offline",
+      chunkTotal: Math.min(details.sessionSize, cards.length),
+      chunkDone: 0,
+      completedCount: 0,
+      flipped: false,
+      loading: false,
+    });
+  }
+
+  async function refresh(): Promise<void> {
+    // A load in progress brings the same cards.
+    if (state.loading) return;
+    const seq = ++loadSeq;
+    const snapshot = await readCards(state.practiceAll);
+    if (seq !== loadSeq || snapshot.status !== "ok") return;
+
+    const fresh = new Map(snapshot.cards.map((view) => [view.card.id, view]));
+    const shown = state.queue[0];
+    const kept = state.queue
+      .filter((view) => view === shown || fresh.has(view.card.id))
+      .map((view) => fresh.get(view.card.id) ?? view);
+    const keptIds = new Set(kept.map(({ card }) => card.id));
+    const added = snapshot.cards.filter(({ card }) => !keptIds.has(card.id) && !ratedIds.has(card.id));
+    const queue = [...kept, ...added];
+    const { sessionSize } = snapshot.details;
+    saveSessionSize(sessionSize);
+    update({
+      ...snapshot.details,
+      queue,
+      loadError: null,
+      offlineCopy: false,
+      // A break already reached stays; otherwise the chunk grows with the cards, up to its size.
+      chunkTotal: state.onBreak
+        ? state.chunkTotal
+        : Math.min(Math.max(sessionSize, state.chunkTotal), state.chunkDone + queue.length),
+    });
+  }
+
+  async function rate(rating: FsrsRatingKey): Promise<void> {
+    const { current } = state;
+    if (!current || state.submitting) return;
+    update({ submitting: true });
+
+    const cardId = current.card.id;
+    const durationMs = Math.max(500, Math.min(300_000, Date.now() - shownAt));
+    // One time for this rating, online or queued, so the server can tell a retry apart.
+    const reviewedAt = new Date().toISOString();
+
+    try {
+      let response: Response | null = null;
+      if (state.online) {
+        response = await fetch("/api/fsrs/review", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cardId, rating, durationMs, reviewedAt }),
+        }).catch(() => null);
+      }
+
+      if (response?.status === 404) {
+        onNotice({ kind: "info", text: "This card was deleted, so it was skipped." });
+      } else if (response && !response.ok && response.status < 500) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        onNotice({ kind: "error", text: body?.error || "Could not record review." });
+        return;
+      } else if (!response?.ok) {
+        try {
+          await enqueueOfflineReview({ userId, cardId, rating, reviewedAt, durationMs });
+        } catch {
+          // Neither the server nor this device took the review: keep the card to rate again.
+          onNotice({
+            kind: "error",
+            text: "Could not save this review. Check your connection and try again.",
+          });
+          return;
+        }
+        await refreshPendingCount();
+        onNotice({
+          kind: "info",
+          text: "Saved to offline queue — will sync automatically online.",
+        });
+        scheduleRetry();
+      }
+
+      ratedIds.add(cardId);
+      const counted = response?.status === 404 ? 0 : 1;
+      const queue = state.queue.filter(({ card }) => card.id !== cardId);
+      update({
+        queue,
+        completedCount: state.completedCount + counted,
+        chunkDone: state.chunkDone + counted,
+        chunkTotal: counted
+          ? state.chunkTotal
+          : Math.min(state.chunkTotal, state.chunkDone + queue.length),
+      });
+      // The review is already recorded; a browser storage failure must not block the next card.
+      await removeCachedDueCard(cardId, userId).catch(() => undefined);
+      onStudyDataChanged();
+    } finally {
+      update({ submitting: false });
+    }
+  }
+
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getState: () => state,
+    start() {
+      started = true;
+      update({ online: navigator.onLine });
+      void load();
+      return () => {
+        started = false;
+        clearTimeout(retryTimer);
+      };
+    },
+    load,
+    refresh,
+    flip: (flipped = !state.flipped) => update({ flipped }),
+    rate,
+    async syncNow() {
+      const { syncedCount, droppedCount, failedCount } = await send();
+      if (syncedCount > 0) await refresh();
+      else if (failedCount > 0) {
+        onNotice({ kind: "error", text: `${reviews(failedCount)} could not be synced yet.` });
+      } else if (droppedCount === 0) {
+        onNotice({ kind: "success", text: "Offline queue is already up to date." });
+      }
+    },
+    setOnline(online) {
+      if (online === state.online) return;
+      update({ online });
+      retryDelay = FIRST_RETRY_MS;
+      if (online) void sendInBackground();
+      else clearTimeout(retryTimer);
+    },
+    startNextChunk() {
+      shownAt = Date.now();
+      update({ chunkTotal: Math.min(state.sessionSize, state.queue.length), chunkDone: 0 });
+    },
+    replaceWord(item) {
+      update({
+        queue: state.queue.map((view) =>
+          view.vocab?.id === item.id ? { ...view, vocab: item } : view,
+        ),
+      });
+    },
+  };
+}

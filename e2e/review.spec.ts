@@ -45,4 +45,26 @@ test.describe("flashcard review", () => {
     await expect(page.getByText("Synced 1 offline review.")).toBeVisible();
     await expect(page.getByText(/Queued/)).toHaveCount(0);
   });
+
+  test("a review the server failed to save is sent when the page opens again", async ({ page }) => {
+    await openReview(page);
+    await page.route("**/api/fsrs/review", (route) => route.fulfill({ status: 500 }));
+    await flipAndRate(page, "Good");
+    await expect(page.getByText(/Online · 1 Pending Sync/)).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText("Synced 1 offline review.")).toBeVisible();
+    await expect(page.getByText(/Pending Sync/)).toHaveCount(0);
+  });
+
+  test("a word saved elsewhere during a review keeps the learner's place", async ({ page }) => {
+    await openReview(page);
+    await flipAndRate(page, "Good");
+    await expect.poll(() => reviewedCount(page)).toBe(1);
+
+    const reloaded = page.waitForResponse((response) => response.url().includes("/api/fsrs/cards"));
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("fluency:vocab-updated")));
+    await reloaded;
+    expect(await reviewedCount(page)).toBe(1);
+  });
 });

@@ -4,8 +4,9 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, BookOpen, Layers, Library } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { FsrsPlayer, type FsrsReviewScope } from "@/features/flashcards/fsrs-player";
+import { FsrsPlayer } from "@/features/flashcards/fsrs-player";
 import { GrammarVault } from "@/features/flashcards/grammar-vault";
+import type { FsrsReviewScope } from "@/features/flashcards/review-session";
 import { VocabVault } from "@/features/flashcards/vocab-vault";
 
 export type VaultTabKey = "review" | "vocab" | "grammar";

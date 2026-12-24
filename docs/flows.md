@@ -107,12 +107,12 @@ sequenceDiagram
     F->>I: enqueue pending review
     F-->>U: "Saved to offline queue"
   end
-  Note over F: on the browser's "online" event
+  Note over F: before loading cards, on the browser's "online" event,<br/>and on a timer after a server error
   F->>I: read pending reviews
   F->>S: replay them, oldest first
   S->>DB: record each one with the same module as an online review
   S-->>F: applied, duplicate, unresolved and failed ids
-  F->>I: clear only the acknowledged ones
+  F->>I: clear the saved ones and those whose card was deleted
 ```
 
 The sync route matches each queued review against `review_logs` by card and

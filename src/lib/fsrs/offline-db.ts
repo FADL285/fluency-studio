@@ -197,95 +197,61 @@ async function clearPendingOfflineReviews(ids: string[]): Promise<void> {
   await tx.done;
 }
 
-export interface SyncResponsePayload {
-  syncedCount?: number;
-  skippedCount?: number;
+interface SyncResponsePayload {
+  /** The account the server saved these for. */
+  userId?: string;
   appliedIds?: string[];
   duplicateIds?: string[];
   unresolvedIds?: string[];
-  failedIds?: string[];
 }
 
-/**
- * Resolves which queued review IDs are safe to clear vs. retain after `/api/fsrs/sync`.
- */
-export function resolveSyncBatchIds(
-  pendingIds: string[],
-  payload: SyncResponsePayload | null,
-): { ackedIds: string[]; unresolvedIds: string[] } {
-  if (
-    payload &&
-    (Array.isArray(payload.appliedIds) || Array.isArray(payload.duplicateIds))
-  ) {
-    const ackSet = new Set([
-      ...(payload.appliedIds ?? []),
-      ...(payload.duplicateIds ?? []),
-    ]);
-    return {
-      ackedIds: pendingIds.filter((id) => ackSet.has(id)),
-      unresolvedIds: pendingIds.filter((id) => !ackSet.has(id)),
-    };
-  }
-
-  if (
-    payload &&
-    (payload.skippedCount ?? 0) === 0 &&
-    payload.syncedCount === pendingIds.length
-  ) {
-    return { ackedIds: [...pendingIds], unresolvedIds: [] };
-  }
-
-  return { ackedIds: [], unresolvedIds: [...pendingIds] };
+export interface SyncOutcome {
+  /** The server has them now. */
+  syncedCount: number;
+  /** Their card was deleted, so there is nothing left to record. */
+  droppedCount: number;
+  /** Still on this device, to try again. */
+  failedCount: number;
 }
 
-/**
- * Replays queued offline reviews to `/api/fsrs/sync` and clears only acknowledged entries.
- */
-export async function syncPendingReviews(
-  endpoint = "/api/fsrs/sync",
-  userId?: string,
-): Promise<{ syncedCount: number; failedCount: number; unresolvedIds: string[] }> {
-  const pending = await getPendingOfflineReviews(userId);
-  if (pending.length === 0) {
-    return { syncedCount: 0, failedCount: 0, unresolvedIds: [] };
-  }
+/** The most `/api/fsrs/sync` takes at once. */
+const SYNC_BATCH_SIZE = 500;
 
-  const pendingIds = pending.map((item) => item.id);
+/**
+ * Sends queued offline reviews to `/api/fsrs/sync`, oldest first, and clears the ones that are
+ * settled. Never throws: whatever the server did not answer for stays queued.
+ */
+export async function syncPendingReviews(endpoint: string, userId?: string): Promise<SyncOutcome> {
+  const pending = await getPendingOfflineReviews(userId).catch(() => []);
+  if (pending.length === 0) return { syncedCount: 0, droppedCount: 0, failedCount: 0 };
 
   try {
+    const batch = pending
+      .sort((a, b) => a.reviewedAt.localeCompare(b.reviewedAt))
+      .slice(0, SYNC_BATCH_SIZE);
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reviews: pending }),
+      body: JSON.stringify({ reviews: batch }),
     });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = (await response.json()) as SyncResponsePayload;
 
-    if (!response.ok) {
-      return {
-        syncedCount: 0,
-        failedCount: pending.length,
-        unresolvedIds: pendingIds,
-      };
-    }
-
-    const payload = (await response
-      .json()
-      .catch(() => null)) as SyncResponsePayload | null;
-    const { ackedIds, unresolvedIds } = resolveSyncBatchIds(
-      pendingIds,
-      payload,
+    const saved = new Set([...(payload.appliedIds ?? []), ...(payload.duplicateIds ?? [])]);
+    // A card another account can't see is not a deleted card: that account may have signed in
+    // from a second tab, and these reviews belong to this one.
+    const missing = new Set(
+      payload.userId === normalizeUserScope(userId) ? (payload.unresolvedIds ?? []) : [],
     );
-
-    await clearPendingOfflineReviews(ackedIds);
+    const synced = batch.filter(({ id }) => saved.has(id));
+    const dropped = batch.filter(({ id }) => missing.has(id));
+    await clearPendingOfflineReviews([...synced, ...dropped].map(({ id }) => id));
     return {
-      syncedCount: ackedIds.length,
-      failedCount: unresolvedIds.length,
-      unresolvedIds,
+      syncedCount: synced.length,
+      droppedCount: dropped.length,
+      failedCount: pending.length - synced.length - dropped.length,
     };
   } catch {
-    return {
-      syncedCount: 0,
-      failedCount: pending.length,
-      unresolvedIds: pendingIds,
-    };
+    return { syncedCount: 0, droppedCount: 0, failedCount: pending.length };
   }
 }
