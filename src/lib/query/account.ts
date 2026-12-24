@@ -7,11 +7,12 @@ export function confirmedAccount(state: {
   shellUserId: string;
   fetchedUserId: string | undefined;
   isSuccess: boolean;
-  isFetchedAfterMount: boolean;
+  /** The server gave this tab the answer; it wasn't restored from the device. */
+  isAnsweredHere: boolean;
   isPlaceholderData: boolean;
 }): string | null {
-  const { shellUserId, fetchedUserId, isSuccess, isFetchedAfterMount, isPlaceholderData } = state;
+  const { shellUserId, fetchedUserId, isSuccess, isAnsweredHere, isPlaceholderData } = state;
   if (!fetchedUserId || fetchedUserId !== shellUserId) return null;
-  if (!isSuccess || !isFetchedAfterMount || isPlaceholderData) return null;
+  if (!isSuccess || !isAnsweredHere || isPlaceholderData) return null;
   return fetchedUserId;
 }

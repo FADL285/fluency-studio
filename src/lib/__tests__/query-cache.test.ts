@@ -1,4 +1,4 @@
-import { onlineManager } from "@tanstack/react-query";
+import { dehydrate, hydrate, onlineManager, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { errorMessage, fetchJson, HttpError } from "@/lib/query/fetch-json";
 import { confirmedAccount } from "@/lib/query/account";
@@ -9,7 +9,13 @@ import {
   makeQueryClient,
   shouldPersistQuery,
 } from "@/lib/query/query-provider";
-import { fetchMe, keepLastGoodPlan, type MeResponse } from "@/lib/query/study-queries";
+import {
+  fetchMe,
+  isAnsweredHere,
+  keepLastGoodPlan,
+  meQueryOptions,
+  type MeResponse,
+} from "@/lib/query/study-queries";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -230,12 +236,34 @@ it("fails a first load with no cache instead of pausing while offline", async ()
 });
 
 it("announces an account only after a successful /api/me answer in this tab", () => {
-  const base = { shellUserId: "a", fetchedUserId: "a", isSuccess: true, isFetchedAfterMount: true, isPlaceholderData: false };
+  const base = { shellUserId: "a", fetchedUserId: "a", isSuccess: true, isAnsweredHere: true, isPlaceholderData: false };
   expect(confirmedAccount(base)).toBe("a");
   // Cached A profile kept after this tab's request failed: not proof A is signed in.
   expect(confirmedAccount({ ...base, isSuccess: false })).toBeNull();
   // Restored from the device, no answer yet in this tab.
-  expect(confirmedAccount({ ...base, isFetchedAfterMount: false })).toBeNull();
+  expect(confirmedAccount({ ...base, isAnsweredHere: false })).toBeNull();
   // Server answered for another account.
   expect(confirmedAccount({ ...base, fetchedUserId: "b" })).toBeNull();
+});
+
+it("asks the server again for a just-saved profile restored from the device", async () => {
+  const fetchMock = stubFetch(200, { profile: { userId: "a" }, dailyPlan: null });
+  const earlier = makeQueryClient();
+  await earlier.fetchQuery(meQueryOptions(earlier));
+
+  const client = makeQueryClient();
+  hydrate(client, JSON.parse(JSON.stringify(dehydrate(earlier))));
+  const me = () => client.getQueryData(meQueryOptions(client).queryKey);
+  expect(me()?.profile?.userId).toBe("a");
+  expect(isAnsweredHere(client, me())).toBe(false);
+
+  const observer = new QueryObserver(client, meQueryOptions(client));
+  const stop = observer.subscribe(() => {});
+  await vi.waitFor(() => expect(isAnsweredHere(client, me())).toBe(true));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  stop();
+
+  // A page that mounts later reuses that answer.
+  new QueryObserver(client, meQueryOptions(client)).subscribe(() => {})();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
