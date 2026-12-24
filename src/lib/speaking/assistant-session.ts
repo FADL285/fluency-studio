@@ -7,7 +7,7 @@ import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type { DetectedWeakSound, RuleBasedSpeakingUpgrade } from "@/lib/speaking/analysis";
 import { saveSpeakingSessionForUser } from "@/lib/speaking/store";
 import type { SpeakingPersonaId } from "@/lib/speaking/types";
-import { weakSoundName } from "@/lib/speaking/weak-sounds";
+import { weakSoundKey, weakSoundName } from "@/lib/speaking/weak-sounds";
 import type { CefrLevel } from "@/lib/types/domain";
 
 /** Only a session's most serious corrections become cards, so one talk can't flood the reviews. */
@@ -42,15 +42,16 @@ export interface AssistantSessionResult {
   weakSounds: string[];
 }
 
-/** Each correction once, without the ones that change nothing. */
+/** Each correction once, as its most serious report, without the ones that change nothing. */
 function realCorrections(corrections: RuleBasedSpeakingUpgrade[]): RuleBasedSpeakingUpgrade[] {
-  const seen = new Set<string>();
-  return corrections.filter((item) => {
+  const bySentence = new Map<string, RuleBasedSpeakingUpgrade>();
+  for (const item of corrections) {
     const key = normalizeLemma(item.correctedSentence);
-    if (seen.has(key) || normalizeLemma(item.userSentence) === key) return false;
-    seen.add(key);
-    return true;
-  });
+    if (normalizeLemma(item.userSentence) === key) continue;
+    const known = bySentence.get(key);
+    if (!known || SEVERITY_ORDER[item.severity] < SEVERITY_ORDER[known.severity]) bySentence.set(key, item);
+  }
+  return [...bySentence.values()];
 }
 
 /**
@@ -102,7 +103,11 @@ export async function saveAssistantSession(
       correctionsSaved: corrections.length,
       cards: top.map((item) => item.correctedSentence),
       cardItemIds: saved.cardItemIds,
-      weakSounds: [...new Set(weakSounds.map((sound) => weakSoundName(sound.phonemeOrPattern)))],
+      weakSounds: [
+        ...new Map(
+          weakSounds.map(({ phonemeOrPattern }) => [weakSoundKey(phonemeOrPattern), weakSoundName(phonemeOrPattern)]),
+        ).values(),
+      ],
     };
   } catch (error) {
     // The assistant sent the same call twice at once and the other one saved it.

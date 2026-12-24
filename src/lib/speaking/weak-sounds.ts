@@ -178,7 +178,7 @@ export function weakSoundName(reported: string): string {
 }
 
 /** What makes two reports the same sound. */
-function weakSoundKey(reported: string): string {
+export function weakSoundKey(reported: string): string {
   return weakSoundName(reported).toLowerCase();
 }
 

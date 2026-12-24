@@ -299,6 +299,19 @@ describe("MCP save_speaking_session", () => {
     expect(corrections.map((item) => item.savedToFsrs)).toEqual([true, false]);
   });
 
+  it("counts a mistake or sound reported twice once, the mistake as its most serious report", async () => {
+    const sound = (name: string) => ({ sound: name, exampleWord: "asked", tipAr: "انطق آخر الكلمة." });
+    const saved = await call(
+      "save_speaking_session",
+      session({
+        corrections: [correction(1, "low"), correction(2, "medium"), correction(3, "medium"), correction(4, "medium"), correction(1, "high")],
+        weakSounds: [sound("Dropped endings"), sound("dropped endings")],
+      }),
+    );
+    expect(saved).toMatchObject({ correctionsSaved: 4, weakSounds: ["dropped endings"] });
+    expect(saved.cardsForReview).toEqual(["I am right number 1", "I am right number 2", "I am right number 3"]);
+  });
+
   it("counts no weak sound for a typed chat, and skips corrections that change nothing", async () => {
     const same = { ...correction(1, "high"), correctedSentence: "I wrong number 1" };
     const saved = await call(
