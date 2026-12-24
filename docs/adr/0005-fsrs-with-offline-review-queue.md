@@ -20,8 +20,9 @@ connection must never lose a review.
 - Every review is recorded by one module, `lib/fsrs/review-card.ts`, whether it
   was made online, offline or by an assistant over MCP. It skips a review whose
   exact timestamp `review_logs` already has, so replaying the same queued review
-  twice is safe. A rating that loses the race for its card to a different rating
-  is applied to the card as it is then, not dropped.
+  twice is safe. A rating that carries its own time and loses the race for its
+  card to a different rating is applied to the card as it is then. One without
+  a time cannot be told from a repeat of the rating that won, so it counts as one.
 - The sync route sorts reviews by time and records them one by one. One that
   fails stays queued with the later reviews of its card, and other cards carry
   on. The client clears only the reviews the server acknowledged.

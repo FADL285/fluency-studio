@@ -97,7 +97,7 @@ async function tryReview(
   const { nextCard, revlog } = await reviewFsrsCard(
     rowToFsrsCardDto(cardRow),
     rating,
-    schedulingTime(reviewDate, now),
+    schedulingTime(reviewDate, cardRow.lastReview, now),
   );
 
   // One statement: the card update applies only to the card as it was read, and the log is
@@ -171,9 +171,11 @@ async function tryReview(
 }
 
 /**
- * FSRS schedules from the rating time, but never from a time ahead of the server: a device
- * clock that runs fast must not push the next review further out.
+ * FSRS schedules from the rating time, with two limits. A device clock that runs fast must not
+ * push the next review further out. And FSRS rejects a rating older than the card's last one,
+ * which a queued review is when another device has rated the card since.
  */
-function schedulingTime(reviewedAt: Date, now: Date): Date {
-  return reviewedAt.getTime() > now.getTime() ? now : reviewedAt;
+function schedulingTime(reviewedAt: Date, lastReview: Date | null, now: Date): Date {
+  const notAhead = Math.min(reviewedAt.getTime(), now.getTime());
+  return new Date(Math.max(notAhead, lastReview?.getTime() ?? 0));
 }

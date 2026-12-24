@@ -132,6 +132,22 @@ describe("offline review sync", () => {
     expect(await logTimes(CARD_A)).toEqual([queuedAt, onlineAt]);
   });
 
+  it("applies a review queued days ago to a card another device has rated since", async () => {
+    const queuedAt = minutesAgo(3 * 24 * 60);
+    const onlineAt = minutesAgo(1);
+    await review(request("review", { cardId: CARD_A, rating: "good", reviewedAt: onlineAt }));
+
+    const body = await syncReviews([{ id: "a1", cardId: CARD_A, rating: "hard", reviewedAt: queuedAt }]);
+
+    expect(body.appliedIds).toEqual(["a1"]);
+    const row = await cardRow(CARD_A);
+    expect(row.reps).toBe(2);
+    // The card never goes back in time: it was last seen when the other device rated it.
+    expect(row.lastReview!.toISOString()).toBe(onlineAt);
+    expect(row.due.getTime()).toBeGreaterThan(Date.parse(onlineAt));
+    expect(await logTimes(CARD_A)).toEqual([queuedAt, onlineAt]);
+  });
+
   it("keeps a review that fails queued, with the later ones of its card, and saves the rest", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     scheduler.failFor = CARD_A;
