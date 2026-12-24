@@ -4,14 +4,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as mcpPost } from "@/app/api/mcp/route";
 import { GET as speakingGet } from "@/app/api/speaking/session/route";
 import { DEMO_USER } from "@/lib/auth/session";
+import { correctionCard } from "@/lib/capture/capture-service";
 import { getDb, schema } from "@/lib/db";
 import { coachPlanInstructions } from "@/lib/speaking/practice-plan";
+import { saveSpeakingSessionForUser } from "@/lib/speaking/store";
+import { findWeakSounds } from "@/lib/speaking/weak-sounds";
 
 /** A speaking practice held in an assistant: its plan and saving it, through the MCP endpoint. */
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return { ...actual, after: () => undefined };
 });
+
+vi.mock("@/lib/speaking/weak-sounds", { spy: true });
 
 const raw = async (name: string, args: unknown = {}) => {
   const response = await mcpPost(
@@ -260,6 +265,38 @@ describe("MCP save_speaking_session", () => {
     expect(await struggles()).toBe(before + 1);
     expect(await correctionItems()).toHaveLength(3);
     expect(await errorsOfP()).toBe(1);
+  });
+
+  it("reports the save when reading the weak sounds back fails after it", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(findWeakSounds).mockRejectedValueOnce(new Error("connection lost"));
+    try {
+      const saved = await call("save_speaking_session", session());
+      expect(saved).toMatchObject({ status: "saved", correctionsSaved: 5, weakSounds: ["/p/ vs /b/"] });
+      expect(saved.cardsForReview).toHaveLength(3);
+    } finally {
+      log.mockRestore();
+    }
+    expect(await errorsOfP()).toBe(1);
+  });
+
+  it("marks the corrections it made cards of as saved", async () => {
+    const fix = (n: number) => ({ ...correction(n, "high"), errorType: "grammar" as const, severity: "high" as const });
+    const { corrections } = await saveSpeakingSessionForUser({
+      userId: DEMO_USER.id,
+      personaId: "casual_friend",
+      mode: "text",
+      accent: "US",
+      transcript: "User: hi",
+      durationSec: 60,
+      summaryAr: "تمام",
+      estimatedBand: 6,
+      cefrEstimate: "B2",
+      corrections: [fix(1), fix(2)],
+      detectedWeakSounds: [],
+      cards: [correctionCard(fix(1))],
+    });
+    expect(corrections.map((item) => item.savedToFsrs)).toEqual([true, false]);
   });
 
   it("counts no weak sound for a typed chat, and skips corrections that change nothing", async () => {

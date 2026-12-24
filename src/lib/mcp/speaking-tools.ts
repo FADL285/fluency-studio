@@ -118,7 +118,7 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
       if (saved.alreadySaved) {
         return ok({ status: "already_saved", note: "This conversation was saved before. Nothing was added now." });
       }
-      after(() => indexImportedItems(userId, { vocabIds: cardItemIds, grammarIds: [] }));
+      if (cardItemIds.length > 0) after(() => indexImportedItems(userId, { vocabIds: cardItemIds, grammarIds: [] }));
       return ok({
         status: "saved",
         correctionsSaved: saved.correctionsSaved,

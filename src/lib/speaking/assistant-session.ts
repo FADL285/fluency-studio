@@ -7,6 +7,7 @@ import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type { DetectedWeakSound, RuleBasedSpeakingUpgrade } from "@/lib/speaking/analysis";
 import { saveSpeakingSessionForUser } from "@/lib/speaking/store";
 import type { SpeakingPersonaId } from "@/lib/speaking/types";
+import { weakSoundName } from "@/lib/speaking/weak-sounds";
 import type { CefrLevel } from "@/lib/types/domain";
 
 /** Only a session's most serious corrections become cards, so one talk can't flood the reviews. */
@@ -70,6 +71,7 @@ export async function saveAssistantSession(
   if (await isSaved()) return savedBefore;
 
   const corrections = realCorrections(input.corrections);
+  const weakSounds = input.spoken ? input.weakSounds : [];
   const top = corrections
     .toSorted((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
     .slice(0, MAX_CARDS_PER_SESSION);
@@ -91,7 +93,7 @@ export async function saveAssistantSession(
       estimatedBand: input.estimatedBand,
       cefrEstimate: input.cefrEstimate,
       corrections,
-      detectedWeakSounds: input.spoken ? input.weakSounds : [],
+      detectedWeakSounds: weakSounds,
       cards: top.map(correctionCard),
     });
     return {
@@ -100,7 +102,7 @@ export async function saveAssistantSession(
       correctionsSaved: corrections.length,
       cards: top.map((item) => item.correctedSentence),
       cardItemIds: saved.cardItemIds,
-      weakSounds: saved.detectedWeakSounds.map((sound) => sound.phonemeOrPattern),
+      weakSounds: [...new Set(weakSounds.map((sound) => weakSoundName(sound.phonemeOrPattern)))],
     };
   } catch (error) {
     // The assistant sent the same call twice at once and the other one saved it.

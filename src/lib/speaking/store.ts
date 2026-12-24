@@ -414,6 +414,8 @@ export async function saveSpeakingSessionForUser(params: {
   };
 
   const savedLemmas = await getSavedCorrectionLemmaSet(params.userId);
+  // The cards land with the session, so by the time this returns they are in the vault too.
+  for (const card of params.cards ?? []) savedLemmas.add(normalizeLemma(card.term));
   const correctionDtos: SpeakingCorrectionDto[] = params.corrections.map(
     (item, idx) => ({
       id: crypto.randomUUID(),
@@ -478,7 +480,11 @@ export async function saveSpeakingSessionForUser(params: {
   } else {
     await db.batch([sessionInsert, ...inserts]);
   }
-  const detectedWeakSounds = await findWeakSounds(params.userId, params.detectedWeakSounds);
+  // Everything is saved by now: failing here would make the caller save it again.
+  const detectedWeakSounds = await findWeakSounds(params.userId, params.detectedWeakSounds).catch((error: unknown) => {
+    console.error("Could not read back the saved weak sounds:", error);
+    return [];
+  });
 
   return {
     session,

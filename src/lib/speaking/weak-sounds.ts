@@ -177,6 +177,11 @@ export function weakSoundName(reported: string): string {
   return findKnownSound(reported)?.name ?? reported.trim();
 }
 
+/** What makes two reports the same sound. */
+function weakSoundKey(reported: string): string {
+  return weakSoundName(reported).toLowerCase();
+}
+
 function createStarterSounds() {
   return KNOWN_SOUNDS.flatMap((sound) =>
     sound.starter
@@ -253,9 +258,10 @@ export async function getWeakSoundsForUser(
   const existingPatterns = new Set(
     rows.map((row) => row.phonemeOrPattern.trim().toLowerCase()),
   );
-  const missingSeeds = seeds.filter(
-    (seed) => !existingPatterns.has(seed.phonemeOrPattern.trim().toLowerCase()),
-  );
+  const missingSeeds = seeds
+    .filter((seed) => !existingPatterns.has(seed.phonemeOrPattern.trim().toLowerCase()))
+    // The order weakSoundQueries uses, so a report saved at the same moment can't deadlock with this.
+    .sort((a, b) => (weakSoundKey(a.phonemeOrPattern) < weakSoundKey(b.phonemeOrPattern) ? -1 : 1));
 
   if (missingSeeds.length > 0 || untouchedSeedRows.length > 0) {
     const now = new Date();
@@ -335,7 +341,7 @@ type HeardSound = { phonemeOrPattern: string; label?: string; exampleWord: strin
  */
 export function weakSoundQueries(userId: string, heard: HeardSound[]) {
   // One report can name the same sound twice.
-  const byName = new Map(heard.map((sound) => [weakSoundName(sound.phonemeOrPattern).toLowerCase(), sound]));
+  const byName = new Map(heard.map((sound) => [weakSoundKey(sound.phonemeOrPattern), sound]));
   const pw = schema.pronunciationWeaknesses;
   const now = new Date();
 
@@ -376,7 +382,7 @@ export function weakSoundQueries(userId: string, heard: HeardSound[]) {
 /** The learner's saved rows for these sounds. */
 export async function findWeakSounds(userId: string, heard: HeardSound[]): Promise<WeakSoundRecordDto[]> {
   if (heard.length === 0) return [];
-  const names = new Set(heard.map((sound) => weakSoundName(sound.phonemeOrPattern).toLowerCase()));
+  const names = new Set(heard.map((sound) => weakSoundKey(sound.phonemeOrPattern)));
   return (await getWeakSoundsForUser(userId)).filter((sound) => names.has(sound.phonemeOrPattern.trim().toLowerCase()));
 }
 
