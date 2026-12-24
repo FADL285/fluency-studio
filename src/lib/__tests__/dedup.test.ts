@@ -102,15 +102,16 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
     });
 
     it.each([
-      ["replaces a type guessed from the term", "phrase", "idiom"],
-      ["keeps a type the learner chose", "slang", "slang"],
-    ] as const)("%s when an explanation names its own", async (_name, saved, expected) => {
+      ["replaces a type equal to the guess from the term", "phrase", "idiom", "idiom"],
+      ["keeps a type that differs from the guess", "slang", "idiom", "slang"],
+      ["keeps the word type when a logged mistake matches it", "phrase", "correction", "phrase"],
+    ] as const)("%s", async (_name, saved, named, expected) => {
       const term = "break the ice";
       const result = await mergeOrCreateVocabItem({
         existingItems: [makeExistingItem({ term, normalizedLemma: term, type: saved })],
         userId: "user-1",
         now: fixedNow,
-        incoming: { term, type: "idiom", sourceType: "curriculum", primaryMeaningAr: "يكسر حاجز الكسوف", nuanceAr: "لما تبدأ الكلام." },
+        incoming: { term, type: named, sourceType: "curriculum", primaryMeaningAr: "يكسر حاجز الكسوف", nuanceAr: "لما تبدأ الكلام." },
       });
       expect(result.filled.type).toBe(expected);
     });
