@@ -2,8 +2,9 @@ import "server-only";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
+import { saveWords } from "@/lib/capture/save-words";
 import { getDb, schema } from "@/lib/db";
-import { normalizeLemma } from "@/lib/fsrs/dedup";
+import { normalizeLemma, type IncomingVocabPayload } from "@/lib/fsrs/dedup";
 import {
   extractRuleBasedSpeakingUpgrades,
   journalSubmitSchema,
@@ -385,10 +386,14 @@ export async function saveSpeakingSessionForUser(params: {
   cefrEstimate: CefrLevel;
   corrections: RuleBasedSpeakingUpgrade[];
   detectedWeakSounds: DetectedWeakSound[];
+  /** Corrections to save as review cards with the session. */
+  cards?: IncomingVocabPayload[];
 }): Promise<{
   session: SpeakingSessionDto;
   corrections: SpeakingCorrectionDto[];
   detectedWeakSounds: WeakSoundRecordDto[];
+  /** The vault items of `cards`. */
+  cardItemIds: string[];
 }> {
   const now = new Date();
   const persona = getPersonaById(params.personaId);
@@ -459,13 +464,26 @@ export async function saveSpeakingSessionForUser(params: {
         ]
       : [];
 
-  // All or nothing, so a retry never finds a session without its corrections and sounds.
-  await db.batch([sessionInsert, ...correctionInserts, ...weakSoundQueries(params.userId, params.detectedWeakSounds)]);
+  // All or nothing, so a retry never finds a session without its corrections, sounds and cards.
+  const inserts = [...correctionInserts, ...weakSoundQueries(params.userId, params.detectedWeakSounds)];
+  let cardItemIds: string[] = [];
+  if (params.cards && params.cards.length > 0) {
+    const saved = await saveWords({
+      userId: params.userId,
+      words: params.cards,
+      now,
+      alongside: [sessionInsert, ...inserts],
+    });
+    cardItemIds = saved.map((item) => item.id);
+  } else {
+    await db.batch([sessionInsert, ...inserts]);
+  }
   const detectedWeakSounds = await findWeakSounds(params.userId, params.detectedWeakSounds);
 
   return {
     session,
     corrections: correctionDtos,
     detectedWeakSounds,
+    cardItemIds,
   };
 }

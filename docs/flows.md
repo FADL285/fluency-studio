@@ -189,9 +189,9 @@ An assistant reads the plan with `get_speaking_plan`, holds the conversation
 itself, and sends the result with `save_speaking_session`
 (`lib/speaking/assistant-session.ts`). The session appears on the Speak page like
 any other. Its three most serious corrections become review cards and the rest are
-only logged. The session's id comes from its transcript, so a repeated call saves
-nothing twice and only adds cards that are missing. The session, its corrections and
-its weak sounds are written in one transaction.
+only logged. The session, its corrections, cards and weak sounds are written in one
+transaction, and its id comes from its transcript, so a failed call can be repeated
+and a repeated call changes nothing.
 
 ## Tracking weak sounds
 

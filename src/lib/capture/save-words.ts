@@ -19,6 +19,8 @@ export interface SaveWordsInput {
   now?: Date;
   /** A word already saved is linked, without counting as a struggle or moving its review closer. */
   repeatable?: boolean;
+  /** Queries that land in the same transaction, before the words: all of it is saved or none. */
+  alongside?: BatchQueries[number][];
 }
 
 export interface SavedWord {
@@ -95,7 +97,7 @@ async function saveOnce(input: SaveWordsInput): Promise<SavedWord[]> {
   }
 
   const created = results.filter(({ status }) => status === "created");
-  const queries: BatchQueries[number][] = [];
+  const queries: BatchQueries[number][] = [...(input.alongside ?? [])];
   if (created.length > 0) {
     queries.push(
       db

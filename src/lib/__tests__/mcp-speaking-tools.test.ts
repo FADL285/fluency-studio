@@ -199,20 +199,13 @@ describe("MCP save_speaking_session", () => {
     expect(page.corrections.map((c: { savedToFsrs: boolean }) => c.savedToFsrs)).toEqual([false, true, true, false, true]);
   });
 
-  it("saves a repeated call once, and only adds the cards that are missing", async () => {
+  it("changes nothing when the call is repeated", async () => {
     await call("save_speaking_session", session());
-    const [lost, ...kept] = await correctionItems();
-    await getDb().delete(schema.vocabItems).where(eq(schema.vocabItems.id, lost!.id));
-
-    const again = await call("save_speaking_session", session());
-    expect(again).toMatchObject({ status: "already_saved", correctionsSaved: 5, cardsForReview: [lost!.term] });
+    const before = await correctionItems();
+    expect(await call("save_speaking_session", session())).toMatchObject({ status: "already_saved" });
     expect(await getDb().select().from(schema.speakingSessions)).toHaveLength(1);
     expect(await getDb().select().from(schema.speakingCorrections)).toHaveLength(5);
-    const items = await correctionItems();
-    expect(items).toHaveLength(3);
-    for (const item of kept) {
-      expect(items.find((i) => i.id === item.id)?.lookupStruggleCount).toBe(item.lookupStruggleCount);
-    }
+    expect(await correctionItems()).toEqual(before);
     expect(await errorsOfP()).toBe(1);
   });
 
@@ -243,13 +236,29 @@ describe("MCP save_speaking_session", () => {
     expect(items[0]!.lookupStruggleCount).toBe(first!.lookupStruggleCount + 1);
   });
 
-  it("saves nothing when the sounds can't be saved, so a retry saves everything", async () => {
+  it.each([
+    ["sounds", "pronunciation_weaknesses", "error_count < 0"],
+    ["cards", "vocab_items", "lookup_struggle_count < 0"],
+  ])("saves nothing when the %s can't be saved, so a retry saves and counts everything", async (_, table, never) => {
     const db = getDb();
-    await db.execute(sql`alter table pronunciation_weaknesses add constraint no_sounds check (error_count < 1) not valid`);
-    expect(await raw("save_speaking_session", session())).toMatchObject({ isError: true });
-    expect(await db.select().from(schema.speakingSessions)).toHaveLength(0);
-    await db.execute(sql`alter table pronunciation_weaknesses drop constraint no_sounds`);
+    // One mistake is in the vault already, so this session counts one more struggle with it.
+    await call("save_speaking_session", session({ corrections: [correction(3, "high")], weakSounds: [], transcript: "User: before" }));
+    const struggles = async () =>
+      (await correctionItems()).find((item) => item.term === "I am right number 3")!.lookupStruggleCount;
+    const before = await struggles();
+
+    await db.execute(sql.raw(`alter table ${table} add constraint always_fails check (${never}) not valid`));
+    try {
+      expect(await raw("save_speaking_session", session())).toMatchObject({ isError: true });
+    } finally {
+      await db.execute(sql.raw(`alter table ${table} drop constraint always_fails`));
+    }
+    expect(await db.select().from(schema.speakingSessions)).toHaveLength(1);
+    expect(await struggles()).toBe(before);
+
     expect(await call("save_speaking_session", session())).toMatchObject({ status: "saved", weakSounds: ["/p/ vs /b/"] });
+    expect(await struggles()).toBe(before + 1);
+    expect(await correctionItems()).toHaveLength(3);
     expect(await errorsOfP()).toBe(1);
   });
 
