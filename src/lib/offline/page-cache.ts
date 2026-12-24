@@ -13,6 +13,8 @@
  */
 // v2: copies saved before pages named their account are dropped when the worker updates.
 export const PAGE_CACHE_PREFIX = "fluency-studio-pages-v2:";
+/** Matches every version, so sign-out also removes what a tab on an older version left. */
+const ANY_PAGE_CACHE_PREFIX = "fluency-studio-pages";
 export const ACCOUNT_CACHE_NAME = "fluency-studio-offline-account";
 export const ACCOUNT_KEY = "/__offline-account";
 
@@ -49,16 +51,28 @@ async function readAccount(): Promise<string | null> {
   return marker ? marker.text() : null;
 }
 
+/**
+ * Runs a marker change alone across tabs and the service worker, so a cleanup that read the
+ * old marker can't delete one written since. Browsers without Web Locks run it directly.
+ */
+async function changeMarker(change: () => Promise<void>): Promise<void> {
+  const locks = globalThis.navigator?.locks;
+  if (locks) await locks.request(ACCOUNT_CACHE_NAME, change);
+  else await change();
+}
+
 /** Marks `account` as the one whose pages may be saved and served. */
 export async function setOfflineAccount(account: string): Promise<void> {
   if (typeof caches === "undefined" || typeof window === "undefined") return;
   try {
-    if ((await readAccount()) === account) return;
-    const cache = await caches.open(ACCOUNT_CACHE_NAME);
-    await cache.put(
-      ACCOUNT_KEY,
-      new Response(account, { headers: { "Content-Type": "text/plain" } }),
-    );
+    await changeMarker(async () => {
+      if ((await readAccount()) === account) return;
+      const cache = await caches.open(ACCOUNT_CACHE_NAME);
+      await cache.put(
+        ACCOUNT_KEY,
+        new Response(account, { headers: { "Content-Type": "text/plain" } }),
+      );
+    });
   } catch {
     // Offline copies are a convenience: the app works without them.
   }
@@ -132,14 +146,18 @@ export async function clearOfflinePages(account?: string): Promise<boolean> {
   if (typeof caches === "undefined") return true;
   try {
     if (account === undefined) {
-      await caches.delete(ACCOUNT_CACHE_NAME);
+      await changeMarker(async () => void (await caches.delete(ACCOUNT_CACHE_NAME)));
       const names = await caches.keys();
       await Promise.all(
-        names.filter((name) => name.startsWith(PAGE_CACHE_PREFIX)).map((name) => caches.delete(name)),
+        names
+          .filter((name) => name.startsWith(ANY_PAGE_CACHE_PREFIX))
+          .map((name) => caches.delete(name)),
       );
       return true;
     }
-    if ((await readAccount()) === account) await caches.delete(ACCOUNT_CACHE_NAME);
+    await changeMarker(async () => {
+      if ((await readAccount()) === account) await caches.delete(ACCOUNT_CACHE_NAME);
+    });
     await caches.delete(pageCacheName(account));
     return true;
   } catch {

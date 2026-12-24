@@ -3,6 +3,7 @@ const CACHE_NAME = "fluency-studio-static-v2";
 // offline. Only the account in the marker (set by the app shell, removed when the session
 // ends) has its pages saved or served. Kept in step with src/lib/offline/page-cache.ts.
 const PAGE_CACHE_PREFIX = "fluency-studio-pages-v2:";
+const ANY_PAGE_CACHE_PREFIX = "fluency-studio-pages";
 const ACCOUNT_CACHE_NAME = "fluency-studio-offline-account";
 const ACCOUNT_KEY = "/__offline-account";
 const STATIC_PREFIXES = ["/_next/static/", "/icons/"];
@@ -106,13 +107,25 @@ function pageOwner(html) {
   return /<meta name="offline-account" content="([^"]*)"/.exec(html)?.[1];
 }
 
+/**
+ * Runs a marker change alone across tabs and this worker, so a cleanup that read the old
+ * marker can't delete one written since. Browsers without Web Locks run it directly.
+ */
+async function changeMarker(change) {
+  const locks = self.navigator?.locks;
+  if (locks) await locks.request(ACCOUNT_CACHE_NAME, change);
+  else await change();
+}
+
 /** Removes the account marker and every account's saved pages. */
 async function clearSavedPages() {
   try {
-    await caches.delete(ACCOUNT_CACHE_NAME);
+    await changeMarker(() => caches.delete(ACCOUNT_CACHE_NAME));
     const names = await caches.keys();
     await Promise.all(
-      names.filter((name) => name.startsWith(PAGE_CACHE_PREFIX)).map((name) => caches.delete(name)),
+      names
+        .filter((name) => name.startsWith(ANY_PAGE_CACHE_PREFIX))
+        .map((name) => caches.delete(name)),
     );
   } catch {
     // Nothing more to do: unmarked pages are never served.
@@ -147,12 +160,13 @@ async function pageNetworkFirst(event, request, url) {
           // Opened before the check, so it can't recreate a cache a sign-out just deleted.
           const cache = await caches.open(pageCacheName(account));
           const owner = pageOwner(await copy.clone().text());
-          const stillMarked = (await markedAccount()) === account;
           if (owner && owner !== encodeURIComponent(account)) {
             // Someone else is signed in now: this account's pages must not open offline.
-            if (stillMarked) await caches.delete(ACCOUNT_CACHE_NAME);
+            await changeMarker(async () => {
+              if ((await markedAccount()) === account) await caches.delete(ACCOUNT_CACHE_NAME);
+            });
             await caches.delete(pageCacheName(account));
-          } else if (owner && stillMarked) {
+          } else if (owner && (await markedAccount()) === account) {
             await cache.put(pageKey(url), copy);
           }
         })().catch(() => undefined),

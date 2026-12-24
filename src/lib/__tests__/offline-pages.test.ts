@@ -8,6 +8,7 @@ import {
   clearOfflinePages,
   pageCacheName,
   saveVisitedPage,
+  setOfflineAccount,
 } from "@/lib/offline/page-cache";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 
@@ -51,6 +52,7 @@ it("on sign-out deletes the marker and every account's pages", async () => {
     [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" },
     [pageCacheName("v1:ali")]: { "https://x.test/": "<html>ali</html>" },
     [pageCacheName("v1:mona")]: { "https://x.test/": "<html>mona</html>" },
+    "fluency-studio-pages:v1%3Aali": { "https://x.test/": "<html>saved by an old tab</html>" },
     "fluency-studio-static-v2": {},
   });
   vi.stubGlobal("caches", caches);
@@ -219,4 +221,31 @@ it("ends offline access when a background save finds the session expired", async
 
 it("keeps saved pages when the server only fails", async () => {
   expect(await visitWith(new Response("", { status: 500 }))).toHaveLength(2);
+});
+
+/** Web Locks for one lock name: each request waits for the one before it. */
+function fakeLocks() {
+  let last: Promise<unknown> = Promise.resolve();
+  return {
+    request: (_name: string, work: () => Promise<unknown>) => (last = last.then(work)),
+  };
+}
+
+it("a late cleanup keeps the marker another account writes while it runs", async () => {
+  const caches = fakeCaches({ [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" } });
+  vi.stubGlobal("caches", caches);
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("navigator", { locks: fakeLocks() });
+  let marking: Promise<void> | undefined;
+  const remove = caches.delete.getMockImplementation()!;
+  caches.delete.mockImplementation(async (name) => {
+    // Mona signs in after the cleanup has read Ali's marker, before it is deleted.
+    marking ??= setOfflineAccount("v1:mona");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return remove(name);
+  });
+
+  await clearOfflinePages("v1:ali");
+  await marking;
+  expect(caches.store.get(ACCOUNT_CACHE_NAME)?.get(ACCOUNT_KEY)).toBe("v1:mona");
 });
