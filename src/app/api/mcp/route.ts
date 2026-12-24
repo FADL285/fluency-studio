@@ -51,7 +51,7 @@ function createFluencyMcpServer(userId: string): McpServer {
         contextSentence: args.contextSentence,
         sourceType: args.sourceType ?? "mcp",
         tags: args.tags,
-        meaningArOverride: args.meaningAr,
+        known: { primaryMeaningAr: args.meaningAr },
       });
 
       const meaningAr = result.item.primaryMeaningAr

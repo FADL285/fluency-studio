@@ -1,8 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { saveWordsWithMeaning } from "@/lib/capture/bulk-capture";
 import { captureAndSchedule } from "@/lib/capture/capture-service";
+import { newCardRow, saveWords } from "@/lib/capture/save-words";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import {
@@ -465,7 +465,7 @@ export async function addWordsToLessonForUser(
 interface AddWordsOptions {
   sourceUrl?: string;
   tags?: string[];
-  /** See `BulkSaveInput.repeatable`. */
+  /** See `SaveWordsInput.repeatable`. */
   repeatable?: boolean;
   /**
    * Gets the ids of new words saved with the meaning they came with, without
@@ -515,19 +515,26 @@ export async function addWordsForUser(
   );
   if (readyWords.length > 0) {
     try {
-      const saved = await saveWordsWithMeaning({
+      const saved = await saveWords({
         userId,
         lessonId: lesson?.id,
-        words: readyWords,
-        sourceType,
-        sourceUrl: options.sourceUrl,
-        tags,
+        words: readyWords.map((word) => ({
+          term: word.term,
+          primaryMeaningAr: word.meaning,
+          contextSentence: word.example,
+          ipa: word.ipa,
+          cefrLevel: word.cefrLevel,
+          sourceType,
+          sourceUrl: options.sourceUrl ?? null,
+          tags,
+        })),
         now,
         repeatable: options.repeatable,
       });
-      result.added += saved.created;
-      result.alreadySaved += saved.deduplicated;
-      if (saved.createdIds.length > 0) options.onSavedWithoutDetails?.(saved.createdIds);
+      const createdIds = saved.filter(({ status }) => status === "created").map(({ id }) => id);
+      result.added += createdIds.length;
+      result.alreadySaved += saved.length - createdIds.length;
+      if (createdIds.length > 0) options.onSavedWithoutDetails?.(createdIds);
     } catch (error) {
       console.error("[courses] saving words failed", error);
       readyWords.forEach(fail);
@@ -543,10 +550,9 @@ export async function addWordsForUser(
         url: options.sourceUrl,
         sourceType,
         tags,
-        meaningArOverride: word.meaning,
         contextSentence: word.example || undefined,
+        lessonId: lesson?.id,
       });
-      if (lesson) await linkItemToLesson(lesson, "vocab", capture.item.id, now);
       return { ok: true, status: capture.status === "created" ? "created" : "deduplicated" };
     } catch {
       return { ok: false, word };
@@ -634,23 +640,7 @@ export async function addGrammarForUser(
       createdAt: now,
       updatedAt: now,
     }).onConflictDoNothing().returning({ id: schema.grammarNotes.id });
-  const cardInsert = db.insert(schema.fsrsCards).values({
-      id: card.id,
-      userId,
-      itemType: card.itemType,
-      itemId: card.itemId,
-      state: card.state,
-      due: new Date(card.due),
-      stability: card.stability,
-      difficulty: card.difficulty,
-      elapsedDays: card.elapsedDays,
-      scheduledDays: card.scheduledDays,
-      reps: card.reps,
-      lapses: card.lapses,
-      lastReview: null,
-      createdAt: now,
-      updatedAt: now,
-    }).onConflictDoNothing();
+  const cardInsert = db.insert(schema.fsrsCards).values(newCardRow(card, now)).onConflictDoNothing();
   if (!lesson) {
     const [inserted] = await db.batch([noteInsert, cardInsert]);
     return { note, created: inserted.length > 0 };

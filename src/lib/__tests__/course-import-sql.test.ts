@@ -310,12 +310,16 @@ describe("saving an imported lesson", () => {
 
   it("rolls back words and cards when a later statement in the save fails", async () => {
     await newCourse("import-rollback");
-    const { saveWordsWithMeaning } = await import("@/lib/capture/bulk-capture");
-    const words = lessonWords(2).map(({ term, meaningAr }) => ({ term, meaning: meaningAr }));
+    const { saveWords } = await import("@/lib/capture/save-words");
+    const words = lessonWords(2).map(({ term, meaningAr }) => ({
+      term,
+      primaryMeaningAr: meaningAr,
+      sourceType: "course",
+    }));
 
     // The lesson links are written last and point to a lesson that doesn't exist.
     await expect(
-      saveWordsWithMeaning({ userId: "import-rollback", lessonId: "missing", words, sourceType: "course", tags: [] }),
+      saveWords({ userId: "import-rollback", lessonId: "missing", words }),
     ).rejects.toThrow();
 
     expect(await wordsOf("import-rollback")).toHaveLength(0);
@@ -327,14 +331,12 @@ describe("saving an imported lesson", () => {
 
   it("keeps the new due date and count when another tab reviews and looks up the word mid-save", async () => {
     await newCourse("import-review-race");
-    const { saveWordsWithMeaning } = await import("@/lib/capture/bulk-capture");
+    const { saveWords } = await import("@/lib/capture/save-words");
     const input = {
       userId: "import-review-race",
-      words: [{ term: "bottleneck", meaning: "اختناق" }],
-      sourceType: "course",
-      tags: [],
+      words: [{ term: "bottleneck", primaryMeaningAr: "اختناق", sourceType: "course" }],
     };
-    await saveWordsWithMeaning(input);
+    await saveWords(input);
     const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
     await testDb().update(schema.fsrsCards).set({ due: inDays(5) }).where(eq(schema.fsrsCards.userId, input.userId));
     const reviewedDue = inDays(30);
@@ -349,7 +351,7 @@ describe("saving an imported lesson", () => {
         .where(eq(schema.vocabItems.userId, input.userId));
     };
 
-    await saveWordsWithMeaning(input);
+    await saveWords(input);
 
     expect((await cardsOf(input.userId))[0]!.due.getTime()).toBe(reviewedDue.getTime());
     expect((await wordsOf(input.userId))[0]!.lookupStruggleCount).toBe(2);

@@ -133,23 +133,32 @@ session's copy.
 
 ## Capturing a word
 
-Words reach the vault from several places, and all of them run the same two
-steps: classify the text, then merge it into the vault.
+Words reach the vault from several places. A word that arrives without a meaning
+is looked up first; every word is then saved by one module.
 
 ```mermaid
 flowchart LR
   share["PWA share sheet and Quick Capture<br/>/capture"] --> rest
   rest["POST /api/capture<br/>(session or personal API key)"] --> svc
   mcp["MCP tool save_vocabulary_item<br/>/api/mcp (OAuth)"] --> svc
-  svc["captureAndSchedule<br/>lib/capture/capture-service.ts"] --> ai
-  reader["Save a word while reading<br/>POST /api/vocab"] --> ai
-  ai["classifyCapturedContent<br/>(AI, or fallback)"] --> dedup["mergeOrCreateVocabItem<br/>dedupe by lemma (lib/fsrs/dedup.ts)"]
-  dedup --> card["New FSRS card, due now<br/>(lib/fsrs/scheduler.ts)"]
-  card --> db[("vocab_items + fsrs_cards")]
+  reader["Save a word while reading<br/>POST /api/vocab"] -->|no meaning yet| svc
+  reader -->|has its meaning| save
+  lesson["Lesson import and pasted words<br/>lib/courses/store.ts"] -->|no meaning yet| svc
+  lesson -->|has its meaning| save
+  svc["captureAndSchedule<br/>AI, or built-in dictionary<br/>(lib/capture/capture-service.ts)"] --> save
+  save["saveWord / saveWords<br/>lib/capture/save-words.ts"] --> dedup["mergeOrCreateVocabItem<br/>dedupe by lemma (lib/fsrs/dedup.ts)"]
+  dedup --> db[("vocab_items + fsrs_cards<br/>one transaction")]
 ```
 
 If the learner already has the word, the new context sentence and tags are
-merged into the existing item, and no second card is made.
+merged into the existing item, no second card is made, and its next review moves
+closer. A review that lands in another tab during the save keeps its own due
+date. A new word is saved under its dictionary form ("mulled over" becomes "mull
+over"), and a word saved earlier under either form counts as the same word.
+
+The word and its card are written together, so a failure leaves neither. The
+search embedding is added after that; without it the word is saved and
+reviewable, only missing from semantic search.
 
 If the AI does not answer, the word is saved with an empty meaning, never with
 made-up text, and the app shows that its explanation is not ready yet. Every
