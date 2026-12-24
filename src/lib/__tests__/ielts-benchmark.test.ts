@@ -165,7 +165,7 @@ describe("IELTS & EF SET scoring (@/lib/ielts/scoring)", () => {
       const insights = rankWeaknessInsights({
         struggleVocabCount: 14,
         vocabLookupCount: 14,
-        lapsedCardCount: 9,
+        forgottenWordCount: 9,
         topWeakSoundErrors: [
           {
             phonemeOrPattern: "/θ/ (th)",
@@ -213,7 +213,7 @@ describe("IELTS & EF SET scoring (@/lib/ielts/scoring)", () => {
       const pronunciation = rankWeaknessInsights({
         struggleVocabCount: 0,
         vocabLookupCount: 0,
-        lapsedCardCount: 0,
+        forgottenWordCount: 0,
         topWeakSoundErrors: sounds,
         lowestIeltsCriterion: "taskResponse",
         lowestIeltsBand: 6,
@@ -227,7 +227,7 @@ describe("IELTS & EF SET scoring (@/lib/ielts/scoring)", () => {
       const pronunciationHeavy = rankWeaknessInsights({
         struggleVocabCount: 1,
         vocabLookupCount: 1,
-        lapsedCardCount: 0,
+        forgottenWordCount: 0,
         topWeakSoundErrors: [
           {
             phonemeOrPattern: "/θ/ (th)",

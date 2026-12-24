@@ -3,6 +3,7 @@ import { POST as mcpPost } from "@/app/api/mcp/route";
 import { logGrammarMistakeWithFsrs } from "@/lib/capture/capture-service";
 import { getDb, schema } from "@/lib/db";
 import { DEMO_USER_ID } from "@/lib/demo/seed-data";
+import { buildRagContextAndRetrieve } from "@/lib/ielts/assistant";
 
 vi.mock("@/lib/ai/embeddings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/embeddings")>()),
@@ -132,5 +133,73 @@ describe("MCP get_weaknesses", () => {
     expect(none.pronunciationWeaknesses).toEqual([]);
     expect(categories(none.weaknessInsights)).not.toContain("pronunciation");
     expect(categories(none.weaknessInsights)).not.toContain("grammar");
+  });
+});
+
+describe("a struggling word", () => {
+  const word = (id: string, lookupStruggleCount = 0) => ({
+    id,
+    userId: DEMO_USER_ID,
+    term: id,
+    normalizedLemma: id,
+    type: "word" as const,
+    primaryMeaningAr: "كلمة",
+    lookupStruggleCount,
+  });
+  const card = (itemId: string, itemType: "vocab" | "vocab_listen", lapses: number) => ({
+    id: `${itemId}-${itemType}`,
+    userId: DEMO_USER_ID,
+    itemType,
+    itemId,
+    due: new Date(Date.now() - 60_000),
+    lapses,
+  });
+  /** What Gemini's connector, the in-app tutor and the coaching page each say. */
+  const everyAnswer = async () => {
+    const [connector, tutor] = await Promise.all([
+      getWeaknesses({ category: "vocab" }),
+      buildRagContextAndRetrieve(DEMO_USER_ID, "quiz me"),
+    ]);
+    return {
+      connector: connector.highestStruggleItems.map((item) => item.term),
+      tutor: tutor.strugglingWords.map((item) => item.term),
+      coaching: connector.weaknessInsights.map((insight) => insight.summaryAr).join(),
+    };
+  };
+
+  beforeEach(async () => {
+    const db = getDb();
+    await db.delete(vocabItems);
+    await db.delete(schema.fsrsCards);
+  });
+
+  it("is one looked up again or forgotten in a review, wherever the learner asks", async () => {
+    const db = getDb();
+    await db.insert(vocabItems).values([word("looked-up", 1), word("forgotten"), word("fine")]);
+    await db.insert(schema.fsrsCards).values([
+      card("looked-up", "vocab", 0),
+      card("forgotten", "vocab", 1),
+      card("forgotten", "vocab_listen", 2),
+      card("fine", "vocab", 0),
+    ]);
+    const { connector, tutor, coaching } = await everyAnswer();
+    expect(connector).toEqual(["forgotten", "looked-up"]);
+    expect(tutor).toEqual(["forgotten", "looked-up"]);
+    expect(coaching).toContain("كلمات دوّرت عليها تاني: 1");
+    expect(coaching).toContain("كلمات نسيتها في المراجعة: 1");
+  });
+
+  it("is not a new word whose first review is due", async () => {
+    const db = getDb();
+    await db.insert(vocabItems).values(word("new"));
+    await db.insert(schema.fsrsCards).values(card("new", "vocab", 0));
+    expect(await everyAnswer()).toEqual({ connector: [], tutor: [], coaching: "" });
+  });
+
+  it("is not a repeated grammar mistake", async () => {
+    for (let i = 0; i < 2; i += 1) {
+      await logGrammarMistakeWithFsrs({ userId: DEMO_USER_ID, userSentence: "I am agree", correctedSentence: "I agree" });
+    }
+    expect(await everyAnswer()).toEqual({ connector: [], tutor: [], coaching: "" });
   });
 });

@@ -16,6 +16,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
 import { activeUser, DEMO_USER, extractApiKeyToken, verifyApiKeyHeader } from "@/lib/auth/session";
 import { getDb, isDemoMode, schema } from "@/lib/db";
+import { findStrugglingWords } from "@/lib/fsrs/struggling-words";
 import { getWeaknessInsightsForUser } from "@/lib/ielts/store";
 
 export const runtime = "nodejs";
@@ -267,13 +268,18 @@ function createFluencyMcpServer(userId: string): McpServer {
 
       const { category } = args;
       const errorType = category && CATEGORY_ERROR_TYPES[category];
-      const struggleVocab = snapshot.vocab
-        .filter((item) =>
-          item.type === "correction"
-            ? !category || (errorType !== undefined && item.tags.includes(errorType))
-            : (!category || category === "vocab") && item.lookupStruggleCount > 0,
+      const mistakes = snapshot.vocab
+        .filter(
+          (item) =>
+            item.type === "correction" &&
+            (!category || (errorType !== undefined && item.tags.includes(errorType))),
         )
-        .sort((a, b) => b.lookupStruggleCount - a.lookupStruggleCount)
+        .map((item) => ({ ...item, lapses: cardByItemId.get(item.id)?.lapses ?? 0 }));
+      const struggleVocab = [
+        ...(!category || category === "vocab" ? findStrugglingWords(snapshot.vocab, snapshot.cards) : []),
+        ...mistakes,
+      ]
+        .sort((a, b) => b.lookupStruggleCount + b.lapses - (a.lookupStruggleCount + a.lapses))
         .slice(0, limit)
         .map((item) => {
           const card = cardByItemId.get(item.id);
@@ -284,7 +290,7 @@ function createFluencyMcpServer(userId: string): McpServer {
             cefrLevel: item.cefrLevel,
             primaryMeaningAr: item.primaryMeaningAr,
             lookupStruggleCount: item.lookupStruggleCount,
-            lapses: card?.lapses ?? 0,
+            lapses: item.lapses,
             due: card?.due ?? null,
             isDueNow: card ? new Date(card.due).getTime() <= nowMs : false,
           };

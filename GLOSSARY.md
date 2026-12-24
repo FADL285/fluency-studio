@@ -1,0 +1,12 @@
+# Glossary
+
+Words that mean one exact thing in this app, and the module that decides it.
+
+- **Struggling word**: a saved word the learner looked up again or forgot in a review.
+  A logged mistake is not one, and neither is a word that is only due.
+  Decided in `src/lib/fsrs/struggling-words.ts`.
+- **Weak sound**: a sound the learner got wrong while the AI was listening.
+  A starter drill without errors is not one yet.
+  Decided in `src/lib/speaking/weak-sounds.ts`.
+- **Due card**: a flashcard whose next review time has passed. One word can have up to
+  three cards, each with its own schedule. See `src/lib/fsrs/siblings.ts`.
