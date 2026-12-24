@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as mcpPost } from "@/app/api/mcp/route";
 import { GET as speakingGet } from "@/app/api/speaking/session/route";
@@ -72,6 +72,13 @@ const correctionItems = () =>
     .select()
     .from(schema.vocabItems)
     .where(and(eq(schema.vocabItems.userId, DEMO_USER.id), eq(schema.vocabItems.type, "correction")));
+const errorsOfP = async () => {
+  const [sound] = await getDb()
+    .select()
+    .from(schema.pronunciationWeaknesses)
+    .where(eq(schema.pronunciationWeaknesses.phonemeOrPattern, "/p/ vs /b/"));
+  return sound?.errorCount;
+};
 
 beforeEach(async () => {
   vi.stubEnv("DATABASE_URL", "");
@@ -132,6 +139,15 @@ describe("MCP get_speaking_plan", () => {
     expect(await raw("get_speaking_plan", { lessonId: "missing" })).toMatchObject({ isError: true });
   });
 
+  it("puts every word said lately behind the others, lesson words too", async () => {
+    await addLesson("Said", ["one thing", "other thing"]);
+    for (let i = 0; i < 2; i += 1) await call("save_vocabulary_item", { term: "ballpark figure", meaningAr: "رقم" });
+    await call("save_speaking_session", session({ transcript: "User: one thing and the other thing", corrections: [] }));
+    const { words } = await call("get_speaking_plan");
+    expect(words).toHaveLength(3);
+    expect(words[0]).toMatchObject({ term: "ballpark figure", reason: "struggling" });
+  });
+
   it("still answers for a learner with nothing saved, and gives the site's coach nothing to add", async () => {
     expect(await call("get_speaking_plan")).toMatchObject({ lesson: null, words: [], mistakes: [], weakSounds: [] });
     expect(await coachPlanInstructions(DEMO_USER.id)).toBe("");
@@ -176,17 +192,44 @@ describe("MCP save_speaking_session", () => {
     for (const item of kept) {
       expect(items.find((i) => i.id === item.id)?.lookupStruggleCount).toBe(item.lookupStruggleCount);
     }
-    const [sound] = await getDb()
-      .select()
-      .from(schema.pronunciationWeaknesses)
-      .where(eq(schema.pronunciationWeaknesses.phonemeOrPattern, "/p/ vs /b/"));
-    expect(sound?.errorCount).toBe(1);
+    expect(await errorsOfP()).toBe(1);
   });
 
   it("saves the session once when the same call arrives twice together", async () => {
+    await call("save_speaking_session", session({ transcript: "User: warm up" }));
+    const once = (await correctionItems())[0]!.lookupStruggleCount;
+    for (const table of [schema.speakingCorrections, schema.speakingSessions, schema.pronunciationWeaknesses]) {
+      await getDb().delete(table);
+    }
+    await getDb().delete(schema.fsrsCards);
+    await getDb().delete(schema.vocabItems);
+
     await Promise.all([call("save_speaking_session", session()), call("save_speaking_session", session())]);
     expect(await getDb().select().from(schema.speakingSessions)).toHaveLength(1);
     expect(await getDb().select().from(schema.speakingCorrections)).toHaveLength(5);
+    // One conversation is one struggle, however many times it was sent.
+    expect((await correctionItems()).map((item) => item.lookupStruggleCount)).toEqual(Array(3).fill(once));
+    expect(await errorsOfP()).toBe(1);
+  });
+
+  it("counts a mistake made again in another session as a struggle", async () => {
+    const only = { corrections: [correction(3, "high")] };
+    await call("save_speaking_session", session(only));
+    const [first] = await correctionItems();
+    await call("save_speaking_session", session({ ...only, transcript: "User: another talk" }));
+    const items = await correctionItems();
+    expect(items).toHaveLength(1);
+    expect(items[0]!.lookupStruggleCount).toBe(first!.lookupStruggleCount + 1);
+  });
+
+  it("saves nothing when the sounds can't be saved, so a retry saves everything", async () => {
+    const db = getDb();
+    await db.execute(sql`alter table pronunciation_weaknesses add constraint no_sounds check (error_count < 1) not valid`);
+    expect(await raw("save_speaking_session", session())).toMatchObject({ isError: true });
+    expect(await db.select().from(schema.speakingSessions)).toHaveLength(0);
+    await db.execute(sql`alter table pronunciation_weaknesses drop constraint no_sounds`);
+    expect(await call("save_speaking_session", session())).toMatchObject({ status: "saved", weakSounds: ["/p/ vs /b/"] });
+    expect(await errorsOfP()).toBe(1);
   });
 
   it("counts no weak sound for a typed chat, and skips corrections that change nothing", async () => {

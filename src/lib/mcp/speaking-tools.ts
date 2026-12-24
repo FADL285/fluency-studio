@@ -108,7 +108,7 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ scenario, durationMinutes, estimatedBand, weakSounds, ...session }) => {
-      const { cardItemIds, alreadySaved, failed, cards, ...saved } = await saveAssistantSession(userId, {
+      const { cardItemIds, alreadySaved, cardsFailed, cards, ...saved } = await saveAssistantSession(userId, {
         ...session,
         personaId: scenario,
         durationSec: durationMinutes * 60,
@@ -119,11 +119,10 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
         after(() => indexImportedItems(userId, { vocabIds: cardItemIds, grammarIds: [] }));
       }
       return ok({
-        status: failed.length > 0 ? "partly_saved" : alreadySaved ? "already_saved" : "saved",
+        status: cardsFailed ? "partly_saved" : alreadySaved ? "already_saved" : "saved",
         ...saved,
         cardsForReview: cards,
-        ...(failed.length > 0 ? { failed } : {}),
-        ...(failed.includes("cards") ? { next: "Call again with the same transcript to add the cards." } : {}),
+        ...(cardsFailed ? { next: "The cards were not saved. Call again with the same transcript to add them." } : {}),
       });
     },
   );

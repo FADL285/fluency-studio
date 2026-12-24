@@ -327,30 +327,27 @@ export async function getWeakSoundsForUser(
 /** Where mastery starts the first time a learner gets a sound wrong. */
 const FIRST_ERROR_MASTERY = 45;
 
+type HeardSound = { phonemeOrPattern: string; label?: string; exampleWord: string; tipAr: string };
+
 /**
- * Adds one error for each sound somebody heard the learner get wrong, and returns those sounds.
- * An error is not practice, so it lowers mastery and leaves the last practice date alone.
+ * One query per sound somebody heard the learner get wrong, each adding one error. Run them in
+ * a batch, with what they belong to if it must not be saved without them.
  */
-export async function recordWeakSounds(
-  userId: string,
-  heard: { phonemeOrPattern: string; label?: string; exampleWord: string; tipAr: string }[],
-): Promise<WeakSoundRecordDto[]> {
-  if (heard.length === 0) return [];
+export function weakSoundQueries(userId: string, heard: HeardSound[]) {
   // One report can name the same sound twice.
   const byName = new Map(heard.map((sound) => [weakSoundName(sound.phonemeOrPattern).toLowerCase(), sound]));
   const pw = schema.pronunciationWeaknesses;
-  const savedIds = new Set<string>();
+  const now = new Date();
 
-  for (const sound of byName.values()) {
-    const name = weakSoundName(sound.phonemeOrPattern);
-    const now = new Date();
+  // Sorted, so two reports at the same moment lock their rows in the same order.
+  return [...byName].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, sound]) =>
     // One statement, so two reports at the same moment both count and never make two rows.
-    const [saved] = await getDb()
+    getDb()
       .insert(pw)
       .values({
         id: crypto.randomUUID(),
         userId,
-        phonemeOrPattern: name,
+        phonemeOrPattern: weakSoundName(sound.phonemeOrPattern),
         exampleWord: sound.exampleWord,
         tipAr: sound.tipAr,
         label: sound.label,
@@ -372,12 +369,26 @@ export async function recordWeakSounds(
           tipAr: sound.tipAr,
           updatedAt: now,
         },
-      })
-      .returning({ id: pw.id });
-    savedIds.add(saved.id);
-  }
+      }),
+  );
+}
 
-  return (await getWeakSoundsForUser(userId)).filter((sound) => savedIds.has(sound.id));
+/** The learner's saved rows for these sounds. */
+export async function findWeakSounds(userId: string, heard: HeardSound[]): Promise<WeakSoundRecordDto[]> {
+  if (heard.length === 0) return [];
+  const names = new Set(heard.map((sound) => weakSoundName(sound.phonemeOrPattern).toLowerCase()));
+  return (await getWeakSoundsForUser(userId)).filter((sound) => names.has(sound.phonemeOrPattern.trim().toLowerCase()));
+}
+
+/**
+ * Adds one error for each sound somebody heard the learner get wrong, and returns those sounds.
+ * An error is not practice, so it lowers mastery and leaves the last practice date alone.
+ */
+export async function recordWeakSounds(userId: string, heard: HeardSound[]): Promise<WeakSoundRecordDto[]> {
+  const [first, ...rest] = weakSoundQueries(userId, heard);
+  if (!first) return [];
+  await getDb().batch([first, ...rest]);
+  return findWeakSounds(userId, heard);
 }
 
 /**

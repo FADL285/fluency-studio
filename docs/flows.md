@@ -190,7 +190,8 @@ itself, and sends the result with `save_speaking_session`
 (`lib/speaking/assistant-session.ts`). The session appears on the Speak page like
 any other. Its three most serious corrections become review cards and the rest are
 only logged. The session's id comes from its transcript, so a repeated call saves
-nothing twice and only adds cards that are missing.
+nothing twice and only adds cards that are missing. The session, its corrections and
+its weak sounds are written in one transaction.
 
 ## Tracking weak sounds
 

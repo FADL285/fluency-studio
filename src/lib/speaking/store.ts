@@ -18,7 +18,7 @@ import type {
   SpeakingPersonaId,
   WeakSoundRecordDto,
 } from "@/lib/speaking/types";
-import { getWeakSoundsForUser, recordWeakSounds } from "@/lib/speaking/weak-sounds";
+import { findWeakSounds, getWeakSoundsForUser, weakSoundQueries } from "@/lib/speaking/weak-sounds";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
 
 const SPEAKING_PERSONAS: SpeakingPersona[] = [
@@ -440,29 +440,28 @@ export async function saveSpeakingSessionForUser(params: {
     createdAt: now,
   });
 
-  if (correctionDtos.length > 0) {
-    // The session and its corrections land together, so a retry never finds half of them.
-    await db.batch([
-      sessionInsert,
-      db.insert(schema.speakingCorrections).values(
-        correctionDtos.map((item) => ({
-          id: item.id,
-          sessionId: session.id,
-          userId: params.userId,
-          userSentence: item.userSentence,
-          correctedSentence: item.correctedSentence,
-          errorType: item.errorType,
-          explanationAr: item.explanationAr,
-          severity: item.severity,
-          createdAt: new Date(item.createdAt),
-        })),
-      ),
-    ]);
-  } else {
-    await sessionInsert;
-  }
+  const correctionInserts =
+    correctionDtos.length > 0
+      ? [
+          db.insert(schema.speakingCorrections).values(
+            correctionDtos.map((item) => ({
+              id: item.id,
+              sessionId: session.id,
+              userId: params.userId,
+              userSentence: item.userSentence,
+              correctedSentence: item.correctedSentence,
+              errorType: item.errorType,
+              explanationAr: item.explanationAr,
+              severity: item.severity,
+              createdAt: new Date(item.createdAt),
+            })),
+          ),
+        ]
+      : [];
 
-  const detectedWeakSounds = await recordWeakSounds(params.userId, params.detectedWeakSounds);
+  // All or nothing, so a retry never finds a session without its corrections and sounds.
+  await db.batch([sessionInsert, ...correctionInserts, ...weakSoundQueries(params.userId, params.detectedWeakSounds)]);
+  const detectedWeakSounds = await findWeakSounds(params.userId, params.detectedWeakSounds);
 
   return {
     session,

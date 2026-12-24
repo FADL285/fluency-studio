@@ -8,7 +8,6 @@ import { normalizeLemma } from "@/lib/fsrs/dedup";
 import type { DetectedWeakSound, RuleBasedSpeakingUpgrade } from "@/lib/speaking/analysis";
 import { saveSpeakingSessionForUser } from "@/lib/speaking/store";
 import type { SpeakingPersonaId } from "@/lib/speaking/types";
-import { recordWeakSounds } from "@/lib/speaking/weak-sounds";
 import type { CefrLevel } from "@/lib/types/domain";
 
 /** Only a session's most serious corrections become cards, so one talk can't flood the reviews. */
@@ -40,8 +39,8 @@ export interface AssistantSessionResult {
   /** The new cards' items, for the search index. */
   cardItemIds: string[];
   weakSounds: string[];
-  /** What could not be saved. */
-  failed: ("cards" | "weak_sounds")[];
+  /** The session is saved, but its cards are not. */
+  cardsFailed: boolean;
 }
 
 /** Each correction once, without the ones that change nothing. */
@@ -64,19 +63,22 @@ export async function saveAssistantSession(
   input: AssistantSessionInput,
 ): Promise<AssistantSessionResult> {
   const db = getDb();
-  const { speakingSessions, speakingCorrections, userProfile, vocabItems } = schema;
+  const { speakingSessions, speakingCorrections, userProfile } = schema;
   const sessionId = `assistant-${createHash("sha256").update(JSON.stringify([userId, input.transcript])).digest("hex")}`;
   const isSaved = async () =>
     (await db.select({ id: speakingSessions.id }).from(speakingSessions).where(eq(speakingSessions.id, sessionId))).length > 0;
 
   let alreadySaved = await isSaved();
+  let weakSounds: string[] = [];
+  /** Corrected sentences that were in the vault before this session: getting them wrong again is a struggle. */
+  let repeatedMistakes = new Set<string>();
   if (!alreadySaved) {
     const [profile] = await db
       .select({ accent: userProfile.preferredAccent })
       .from(userProfile)
       .where(eq(userProfile.userId, userId));
     try {
-      await saveSpeakingSessionForUser({
+      const saved = await saveSpeakingSessionForUser({
         id: sessionId,
         userId,
         personaId: input.personaId,
@@ -89,8 +91,12 @@ export async function saveAssistantSession(
         estimatedBand: input.estimatedBand,
         cefrEstimate: input.cefrEstimate,
         corrections: realCorrections(input.corrections),
-        detectedWeakSounds: [],
+        detectedWeakSounds: input.spoken ? input.weakSounds : [],
       });
+      weakSounds = saved.detectedWeakSounds.map((sound) => sound.phonemeOrPattern);
+      repeatedMistakes = new Set(
+        saved.corrections.filter((item) => item.savedToFsrs).map((item) => normalizeLemma(item.correctedSentence)),
+      );
     } catch (error) {
       // The assistant sent the same call twice at once and the other one saved it.
       if (!(await isSaved())) throw error;
@@ -98,7 +104,6 @@ export async function saveAssistantSession(
     }
   }
 
-  const failed: AssistantSessionResult["failed"] = [];
   const stored = await db
     .select()
     .from(speakingCorrections)
@@ -108,33 +113,24 @@ export async function saveAssistantSession(
   let top = stored.sort((a, b) => rank(a.severity) - rank(b.severity)).slice(0, MAX_CARDS_PER_SESSION);
 
   let cardItemIds: string[] = [];
+  let cardsFailed = false;
   try {
-    if (alreadySaved && top.length > 0) {
-      // Saving a card again would count as a new struggle with it.
-      const lemmas = top.map((item) => normalizeLemma(item.correctedSentence));
-      const existing = await db
-        .select({ lemma: vocabItems.normalizedLemma })
-        .from(vocabItems)
-        .where(and(eq(vocabItems.userId, userId), inArray(vocabItems.normalizedLemma, lemmas)));
-      const have = new Set(existing.map((row) => row.lemma));
-      top = top.filter((item) => !have.has(normalizeLemma(item.correctedSentence)));
-    }
-    const saved = await saveWords({ userId, words: top.map(correctionCard), repeatable: alreadySaved });
+    const isRepeated = (item: { correctedSentence: string }) => repeatedMistakes.has(normalizeLemma(item.correctedSentence));
+    if (alreadySaved) top = await withoutCards(userId, top);
+    const saved = [
+      ...(await saveWords({ userId, words: top.filter(isRepeated).map(correctionCard) })),
+      // `repeatable`: the same call sent twice may have just made these cards, which is no struggle.
+      ...(await saveWords({
+        userId,
+        words: top.filter((item) => !isRepeated(item)).map(correctionCard),
+        repeatable: true,
+      })),
+    ];
     cardItemIds = saved.map((item) => item.id);
   } catch (error) {
     console.error("[speaking] saving correction cards failed", error);
-    failed.push("cards");
+    cardsFailed = true;
     top = [];
-  }
-
-  let weakSounds: string[] = [];
-  if (!alreadySaved && input.spoken && input.weakSounds.length > 0) {
-    try {
-      weakSounds = (await recordWeakSounds(userId, input.weakSounds)).map((sound) => sound.phonemeOrPattern);
-    } catch (error) {
-      console.error("[speaking] saving weak sounds failed", error);
-      failed.push("weak_sounds");
-    }
   }
 
   return {
@@ -144,6 +140,19 @@ export async function saveAssistantSession(
     cards: top.map((item) => item.correctedSentence),
     cardItemIds,
     weakSounds,
-    failed,
+    cardsFailed,
   };
+}
+
+/** The corrections that are not in the vault yet. */
+async function withoutCards<Item extends { correctedSentence: string }>(userId: string, items: Item[]): Promise<Item[]> {
+  if (items.length === 0) return items;
+  const { vocabItems } = schema;
+  const lemmas = items.map((item) => normalizeLemma(item.correctedSentence));
+  const existing = await getDb()
+    .select({ lemma: vocabItems.normalizedLemma })
+    .from(vocabItems)
+    .where(and(eq(vocabItems.userId, userId), inArray(vocabItems.normalizedLemma, lemmas)));
+  const have = new Set(existing.map((row) => row.lemma));
+  return items.filter((item) => !have.has(normalizeLemma(item.correctedSentence)));
 }
