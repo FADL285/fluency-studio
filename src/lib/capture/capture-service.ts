@@ -122,6 +122,29 @@ export async function loadUserVaultSnapshot(userId: string): Promise<{
   };
 }
 
+/** The vault item that makes a corrected mistake come back in review. */
+export function correctionCard(mistake: {
+  userSentence: string;
+  correctedSentence: string;
+  explanationAr: string;
+  errorType: string;
+}): IncomingVocabPayload {
+  const { userSentence, correctedSentence, explanationAr, errorType } = mistake;
+  return {
+    term: correctedSentence,
+    type: "correction",
+    register: "work_safe",
+    region: "Both",
+    primaryMeaningAr: explanationAr,
+    nuanceAr: `النسخة اللي اتقالت قبل التصحيح: "${userSentence}"`,
+    examples: [{ sentenceEn: correctedSentence, meaningAr: explanationAr, contextTag: "everyday" }],
+    cefrLevel: "B2",
+    tags: ["correction", errorType, "mcp"],
+    sourceType: "speaking",
+    contextSentence: `Mistake: "${userSentence}" → Better: "${correctedSentence}"`,
+  };
+}
+
 /**
  * Logs a grammar or speaking mistake and creates/updates a correction FSRS item.
  */
@@ -157,25 +180,12 @@ export async function logGrammarMistakeWithFsrs(params: {
   });
 
   const capture = await saveWord(
-    {
-      term: params.correctedSentence,
-      type: "correction",
-      register: "work_safe",
-      region: "Both",
-      primaryMeaningAr: explanationAr,
-      nuanceAr: `النسخة اللي اتقالت قبل التصحيح: "${params.userSentence}"`,
-      examples: [
-        {
-          sentenceEn: params.correctedSentence,
-          meaningAr: explanationAr,
-          contextTag: "everyday",
-        },
-      ],
-      cefrLevel: "B2",
-      tags: ["correction", errorType, "mcp"],
-      sourceType: "speaking",
-      contextSentence: `Mistake: "${params.userSentence}" → Better: "${params.correctedSentence}"`,
-    },
+    correctionCard({
+      userSentence: params.userSentence,
+      correctedSentence: params.correctedSentence,
+      explanationAr,
+      errorType,
+    }),
     { userId: params.userId, now },
   );
 

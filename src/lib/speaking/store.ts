@@ -2,8 +2,9 @@ import "server-only";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
+import { saveWords } from "@/lib/capture/save-words";
 import { getDb, schema } from "@/lib/db";
-import { normalizeLemma } from "@/lib/fsrs/dedup";
+import { normalizeLemma, type IncomingVocabPayload } from "@/lib/fsrs/dedup";
 import {
   extractRuleBasedSpeakingUpgrades,
   journalSubmitSchema,
@@ -18,7 +19,7 @@ import type {
   SpeakingPersonaId,
   WeakSoundRecordDto,
 } from "@/lib/speaking/types";
-import { getWeakSoundsForUser, recordWeakSounds } from "@/lib/speaking/weak-sounds";
+import { findWeakSounds, getWeakSoundsForUser, weakSoundQueries } from "@/lib/speaking/weak-sounds";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
 
 const SPEAKING_PERSONAS: SpeakingPersona[] = [
@@ -371,6 +372,8 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
  * Finalizes and persists a speaking session, its extracted corrections, and detected weak sounds.
  */
 export async function saveSpeakingSessionForUser(params: {
+  /** Set to make a repeated save fail instead of adding the session twice. */
+  id?: string;
   userId: string;
   personaId: SpeakingPersonaId;
   mode: "live" | "push_to_talk" | "ielts_mock" | "text";
@@ -383,14 +386,18 @@ export async function saveSpeakingSessionForUser(params: {
   cefrEstimate: CefrLevel;
   corrections: RuleBasedSpeakingUpgrade[];
   detectedWeakSounds: DetectedWeakSound[];
+  /** Corrections to save as review cards with the session. */
+  cards?: IncomingVocabPayload[];
 }): Promise<{
   session: SpeakingSessionDto;
   corrections: SpeakingCorrectionDto[];
   detectedWeakSounds: WeakSoundRecordDto[];
+  /** The vault items of `cards`. */
+  cardItemIds: string[];
 }> {
   const now = new Date();
   const persona = getPersonaById(params.personaId);
-  const sessionId = crypto.randomUUID();
+  const sessionId = params.id ?? crypto.randomUUID();
 
   const session: SpeakingSessionDto = {
     id: sessionId,
@@ -407,6 +414,8 @@ export async function saveSpeakingSessionForUser(params: {
   };
 
   const savedLemmas = await getSavedCorrectionLemmaSet(params.userId);
+  // The cards land with the session, so by the time this returns they are in the vault too.
+  for (const card of params.cards ?? []) savedLemmas.add(normalizeLemma(card.term));
   const correctionDtos: SpeakingCorrectionDto[] = params.corrections.map(
     (item, idx) => ({
       id: crypto.randomUUID(),
@@ -417,12 +426,13 @@ export async function saveSpeakingSessionForUser(params: {
       explanationAr: item.explanationAr,
       severity: item.severity,
       savedToFsrs: savedLemmas.has(normalizeLemma(item.correctedSentence)),
-      createdAt: new Date(now.getTime() + idx).toISOString(),
+      // Lists show the newest first, so this keeps them in the order they were reported.
+      createdAt: new Date(now.getTime() - idx).toISOString(),
     }),
   );
 
   const db = getDb();
-  await db.insert(schema.speakingSessions).values({
+  const sessionInsert = db.insert(schema.speakingSessions).values({
     id: session.id,
     userId: params.userId,
     topic: session.topic,
@@ -437,27 +447,49 @@ export async function saveSpeakingSessionForUser(params: {
     createdAt: now,
   });
 
-  if (correctionDtos.length > 0) {
-    await db.insert(schema.speakingCorrections).values(
-      correctionDtos.map((item) => ({
-        id: item.id,
-        sessionId: session.id,
-        userId: params.userId,
-        userSentence: item.userSentence,
-        correctedSentence: item.correctedSentence,
-        errorType: item.errorType,
-        explanationAr: item.explanationAr,
-        severity: item.severity,
-        createdAt: now,
-      })),
-    );
-  }
+  const correctionInserts =
+    correctionDtos.length > 0
+      ? [
+          db.insert(schema.speakingCorrections).values(
+            correctionDtos.map((item) => ({
+              id: item.id,
+              sessionId: session.id,
+              userId: params.userId,
+              userSentence: item.userSentence,
+              correctedSentence: item.correctedSentence,
+              errorType: item.errorType,
+              explanationAr: item.explanationAr,
+              severity: item.severity,
+              createdAt: new Date(item.createdAt),
+            })),
+          ),
+        ]
+      : [];
 
-  const detectedWeakSounds = await recordWeakSounds(params.userId, params.detectedWeakSounds);
+  // All or nothing, so a retry never finds a session without its corrections, sounds and cards.
+  const inserts = [...correctionInserts, ...weakSoundQueries(params.userId, params.detectedWeakSounds)];
+  let cardItemIds: string[] = [];
+  if (params.cards && params.cards.length > 0) {
+    const saved = await saveWords({
+      userId: params.userId,
+      words: params.cards,
+      now,
+      alongside: [sessionInsert, ...inserts],
+    });
+    cardItemIds = saved.map((item) => item.id);
+  } else {
+    await db.batch([sessionInsert, ...inserts]);
+  }
+  // Everything is saved by now: failing here would make the caller save it again.
+  const detectedWeakSounds = await findWeakSounds(params.userId, params.detectedWeakSounds).catch((error: unknown) => {
+    console.error("Could not read back the saved weak sounds:", error);
+    return [];
+  });
 
   return {
     session,
     corrections: correctionDtos,
     detectedWeakSounds,
+    cardItemIds,
   };
 }

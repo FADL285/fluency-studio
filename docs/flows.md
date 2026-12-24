@@ -177,6 +177,22 @@ reviewed since it was read, nothing is written and the next run tries again. An
 offline rating still queued on a device for the removed card is dropped when it
 syncs, as for any deleted card.
 
+## Practicing speaking
+
+The learner can practice with the coach on the Speak page or with an assistant
+such as ChatGPT or Gemini. Both follow the same plan
+(`lib/speaking/practice-plan.ts`): the last lesson's topic, words and rules, the
+words the learner struggles with, and mistakes to stop repeating. Words the
+learner said in the last sessions go to the back of the line.
+
+An assistant reads the plan with `get_speaking_plan`, holds the conversation
+itself, and sends the result with `save_speaking_session`
+(`lib/speaking/assistant-session.ts`). The session appears on the Speak page like
+any other. Its three most serious corrections become review cards and the rest are
+only logged. The session, its corrections, cards and weak sounds are written in one
+transaction, and its id comes from its transcript, so a failed call can be repeated
+and a repeated call changes nothing.
+
 ## Tracking weak sounds
 
 `lib/speaking/weak-sounds.ts` is the only place that saves the sounds a learner
@@ -185,7 +201,7 @@ errors add up on one row.
 
 - An error is counted only when a recording or a spoken conversation showed it:
   the AI listened to a shadowing recording, or read the transcript of a spoken
-  session. Tips for a sentence nobody read aloud, a typed conversation and the
+  session, or an assistant reported it after a spoken practice. Tips for a sentence nobody read aloud, a typed conversation and the
   rule-based report used when the AI is down add nothing.
 - An error lowers the sound's mastery. Only a drill sets its last practice date
   and raises mastery.

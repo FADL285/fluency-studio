@@ -4,6 +4,7 @@ import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { LIVE_GEMINI_MODEL } from "@/lib/ai/gemini";
 import { geminiApiKey } from "@/lib/ai/key";
+import { coachPlanInstructions } from "@/lib/speaking/practice-plan";
 import { getPersonaById } from "@/lib/speaking/store";
 import type { AccentPreference } from "@/lib/types/domain";
 
@@ -54,7 +55,10 @@ export async function POST(request: Request) {
     persona.systemPromptHint,
     `Use natural ${accent === "UK" ? "British (UK)" : "American (US)"} English phrasing and pronunciation.`,
     "Keep each reply concise (2-4 sentences) and end with a natural follow-up question so the learner keeps speaking.",
-  ].join(" ");
+    await coachPlanInstructions(user.id),
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   try {
     const expireTime = new Date(Date.now() + 30 * 60 * 1000).toISOString();

@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray } from "drizzle-orm";
 import { captureAndSchedule } from "@/lib/capture/capture-service";
 import { newCardRow, saveWords } from "@/lib/capture/save-words";
 import { mapWithConcurrency } from "@/lib/concurrency";
@@ -428,6 +428,49 @@ export async function getLessonDetailForUser(
     words,
     grammar,
   };
+}
+
+/**
+ * One lesson's title and the ids of its words and rules: the given lesson, or the one used
+ * last that has any. Null when there is none.
+ */
+export async function getLessonItemIds(
+  userId: string,
+  lessonId?: string,
+): Promise<{
+  course: { id: string; title: string };
+  lesson: { id: string; title: string };
+  vocabIds: string[];
+  grammarIds: string[];
+} | null> {
+  const { courses, courseLessons, lessonItems } = schema;
+  const db = getDb();
+  const [found] = await db
+    .select({
+      course: { id: courses.id, title: courses.title },
+      lesson: { id: courseLessons.id, title: courseLessons.title },
+    })
+    .from(courseLessons)
+    .innerJoin(courses, eq(courses.id, courseLessons.courseId))
+    .where(
+      and(
+        eq(courseLessons.userId, userId),
+        lessonId
+          ? eq(courseLessons.id, lessonId)
+          : exists(db.select({ id: lessonItems.id }).from(lessonItems).where(eq(lessonItems.lessonId, courseLessons.id))),
+      ),
+    )
+    .orderBy(desc(courseLessons.updatedAt))
+    .limit(1);
+  if (!found) return null;
+
+  const items = await db
+    .select({ itemType: lessonItems.itemType, itemId: lessonItems.itemId })
+    .from(lessonItems)
+    .where(and(eq(lessonItems.userId, userId), eq(lessonItems.lessonId, found.lesson.id)))
+    .orderBy(asc(lessonItems.createdAt));
+  const idsOf = (type: FsrsItemType) => items.filter((item) => item.itemType === type).map((item) => item.itemId);
+  return { ...found, vocabIds: idsOf("vocab"), grammarIds: idsOf("grammar") };
 }
 
 async function linkItemToLesson(
