@@ -131,7 +131,12 @@ async function fetchPage(account: string, url: URL, pages: Cache): Promise<void>
   const owner = pageOwner(await response.clone().text());
   if (owner && owner !== accountMetaContent(account)) {
     await clearOfflinePages(account);
-  } else if (owner && (await readAccount()) === account) {
+  } else if (
+    owner &&
+    // A full page load may have saved a newer copy meanwhile.
+    !(await pages.match(pageKey(url), { ignoreVary: true })) &&
+    (await readAccount()) === account
+  ) {
     await pages.put(pageKey(url), response);
   }
 }

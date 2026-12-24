@@ -249,3 +249,12 @@ it("a late cleanup keeps the marker another account writes while it runs", async
   await marking;
   expect(caches.store.get(ACCOUNT_CACHE_NAME)?.get(ACCOUNT_KEY)).toBe("v1:mona");
 });
+
+it("keeps a newer copy the service worker saved during the background fetch", async () => {
+  const caches = fakeCaches({ [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" } });
+  vi.stubGlobal("caches", caches);
+  visitVault(() => caches.store.get(pageCacheName("v1:ali"))!.set(VAULT, "newer copy"));
+
+  await saveVisitedPage("v1:ali", VAULT);
+  expect(caches.store.get(pageCacheName("v1:ali"))!.get(VAULT)).toBe("newer copy");
+});

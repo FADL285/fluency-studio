@@ -22,7 +22,7 @@ import {
 } from "@/lib/offline/page-cache";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { confirmedAccount } from "@/lib/query/account";
-import { useMeQuery } from "@/lib/query/study-queries";
+import { isAnsweredHere, useMeQuery } from "@/lib/query/study-queries";
 import type { DailyPlanSummary } from "@/lib/types/domain";
 import {
   StudioSessionContext,
@@ -123,7 +123,7 @@ function StudioShell({
     shellUserId: userId,
     fetchedUserId,
     isSuccess: meQuery.isSuccess,
-    isFetchedAfterMount: meQuery.isFetchedAfterMount,
+    isAnsweredHere: isAnsweredHere(queryClient, meQuery.data),
     isPlaceholderData: meQuery.isPlaceholderData,
   });
   React.useEffect(() => {
