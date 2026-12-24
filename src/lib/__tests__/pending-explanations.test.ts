@@ -236,6 +236,24 @@ describe("an inflected word saved while the AI is down", () => {
     }
   });
 
+  it("stays apart when both words have details of their own", async () => {
+    aiNames("mull over");
+    const { item } = await say("mull over", "I need to mull over it.");
+    aiIsDown();
+    const late = await say("mulled over", "She mulled over the offer.");
+    await getDb().update(vocabItems).set({ nuanceAr: "ملاحظتي" }).where(eq(vocabItems.id, late.item.id));
+    aiNames("mull over");
+    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 1, failed: 0 });
+    const saved = await words("mulled over", "mull over");
+    expect(saved).toHaveLength(2);
+    expect(saved.find(({ id }) => id === late.item.id)).toMatchObject({
+      term: "mulled over",
+      nuanceAr: "ملاحظتي",
+      primaryMeaningAr: "يفكر كويس",
+    });
+    expect(saved.find(({ id }) => id === item.id)).toMatchObject({ term: "mull over" });
+  });
+
   it("stays apart when the learner wrote its explanation while the AI was thinking", async () => {
     aiNames("mull over");
     await say("mull over", "I need to mull over it.");

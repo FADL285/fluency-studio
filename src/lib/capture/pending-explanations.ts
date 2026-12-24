@@ -76,7 +76,7 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
 
       const term = data.term?.trim().replace(/\s+/g, " ") ?? "";
       const lemma = normalizeLemma(term);
-      const renamed = !hasSavedMeaning(row) && lemma !== "" && lemma !== normalizeLemma(row.term);
+      let renamed = !hasSavedMeaning(row) && lemma !== "" && lemma !== normalizeLemma(row.term);
 
       const primaryMeaningAr = hasSavedMeaning(row) ? row.primaryMeaningAr : data.contextMeaningAr;
       const saved = withoutPlaceholders(row);
@@ -110,7 +110,16 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
           .where(
             and(eq(vocabItems.userId, row.userId), eq(vocabItems.normalizedLemma, lemma), ne(vocabItems.id, row.id)),
           );
-        if (word) {
+        // One word holds one of each: with details of its own on both sides, joining would drop some.
+        const other = word && withoutPlaceholders(word.row);
+        if (
+          other &&
+          ((saved.nuanceAr && other.nuanceAr) ||
+            (saved.mnemonicAr && other.mnemonicAr) ||
+            (saved.allMeanings.length > 0 && other.allMeanings.length > 0))
+        ) {
+          renamed = false;
+        } else if (word) {
           if (await joinWords({ row, readVersion }, word, explained)) result.filled += 1;
           failuresInARow = 0;
           continue;

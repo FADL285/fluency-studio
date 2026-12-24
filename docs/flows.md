@@ -170,7 +170,8 @@ Without the AI the app can't tell that "mulled over" is "mull over", so such a
 word keeps the form that was typed until its explanation arrives, and then takes
 its dictionary form. If that form was saved in the meantime, the two are joined
 (`lib/capture/join-words.ts`): contexts, tags, examples and lessons move to one
-word, the card with more reviews stays, and no logged review is lost. The join
+word, the card with more reviews stays, and no logged review is lost. Two words
+that both have a nuance, mnemonic or meanings of their own stay apart. The join
 is one transaction that locks both words and their cards. If either was edited or
 reviewed since it was read, nothing is written and the next run tries again. An
 offline rating still queued on a device for the removed card is dropped when it
