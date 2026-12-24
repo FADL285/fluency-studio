@@ -1,4 +1,7 @@
 import { sql } from "drizzle-orm";
+import type { IeltsAttemptDto } from "@/lib/ielts/types";
+import type { MediaItemDto } from "@/lib/media/types";
+import type { JournalEntryDto } from "@/lib/speaking/types";
 import {
   boolean,
   doublePrecision,
@@ -506,6 +509,10 @@ export const mediaItems = pgTable(
     cefrLevel: text("cefr_level").$type<CefrLevel>().default("B2"),
     tags: jsonb("tags").$type<string[]>().notNull().default([]),
     thumbnailUrl: text("thumbnail_url"),
+    audioUrl: text("audio_url"),
+    accent: text("accent").$type<MediaItemDto["accent"]>(),
+    creatorName: text("creator_name"),
+    comprehensionCheck: jsonb("comprehension_check").$type<MediaItemDto["comprehensionCheck"]>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -593,6 +600,10 @@ export const pronunciationWeaknesses = pgTable(
       .generatedAlwaysAs(sql`lower(btrim(phoneme_or_pattern))`),
     exampleWord: text("example_word").notNull(),
     tipAr: text("tip_ar").notNull(),
+    /** What to call a sound the app has no name of its own for. */
+    label: text("label"),
+    /** 0 to 100, moved by errors and drills. Null: estimate it from the error count. */
+    masteryScore: integer("mastery_score"),
     errorCount: integer("error_count").notNull().default(1),
     lastPracticedAt: timestamp("last_practiced_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -625,6 +636,8 @@ export const ieltsAttempts = pgTable(
       .notNull()
       .default({}),
     feedbackAr: text("feedback_ar").notNull(),
+    modelAnswer: text("model_answer"),
+    lineByLineFixes: jsonb("line_by_line_fixes").$type<IeltsAttemptDto["lineByLineFixes"]>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("ielts_attempts_user_idx").on(t.userId, t.createdAt)],
@@ -753,6 +766,7 @@ export const journalEntries = pgTable(
     entryText: text("entry_text").notNull(),
     correctedText: text("corrected_text"),
     feedbackAr: text("feedback_ar"),
+    keyTakeaways: jsonb("key_takeaways").$type<JournalEntryDto["keyTakeaways"]>(),
     cefrEstimate: text("cefr_estimate").$type<CefrLevel>(),
     mood: text("mood"),
     createdAt: timestamp("created_at").notNull().defaultNow(),

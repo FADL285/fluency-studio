@@ -1,6 +1,5 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { buildAiCacheKey, createRuntimeAiCacheStore } from "@/lib/ai/cache";
 import { getDb, schema } from "@/lib/db";
 import type { WeakSoundRecordDto } from "@/lib/speaking/types";
 
@@ -178,12 +177,6 @@ export function weakSoundName(reported: string): string {
   return findKnownSound(reported)?.name ?? reported.trim();
 }
 
-interface WeakSoundMetadataCache {
-  label: string;
-  masteryScore: number;
-  drillSentences: string[];
-}
-
 function createStarterSounds() {
   return KNOWN_SOUNDS.flatMap((sound) =>
     sound.starter
@@ -192,30 +185,8 @@ function createStarterSounds() {
   );
 }
 
-async function getWeakSoundMeta(
-  userId: string,
-  rowId: string,
-): Promise<WeakSoundMetadataCache | null> {
-  const store = createRuntimeAiCacheStore("weak_sound_meta");
-  const key = buildAiCacheKey("weak_sound_meta", `${userId}::${rowId}`);
-  const raw = await store.get(key);
-  if (!raw || typeof raw !== "object") return null;
-  return raw as WeakSoundMetadataCache;
-}
-
-async function setWeakSoundMeta(
-  userId: string,
-  rowId: string,
-  meta: WeakSoundMetadataCache,
-): Promise<void> {
-  const store = createRuntimeAiCacheStore("weak_sound_meta");
-  const key = buildAiCacheKey("weak_sound_meta", `${userId}::${rowId}`);
-  await store.set(key, meta, { task: "weak_sound_meta", model: "system" });
-}
-
 function mapWeaknessRowToDto(
   row: typeof schema.pronunciationWeaknesses.$inferSelect,
-  meta: WeakSoundMetadataCache | null,
 ): WeakSoundRecordDto {
   const known = findKnownSound(row.phonemeOrPattern);
   const fallbackMastery = Math.max(
@@ -226,22 +197,19 @@ function mapWeaknessRowToDto(
   return {
     id: row.id,
     phonemeOrPattern: row.phonemeOrPattern,
-    label: meta?.label ?? known?.label ?? row.phonemeOrPattern,
+    label: known?.label ?? row.label ?? row.phonemeOrPattern,
     exampleWord: row.exampleWord,
     tipAr: row.tipAr,
     errorCount: row.errorCount,
-    // An untried sound (no errors, never practiced) has no mastery yet,
-    // whatever the best-effort metadata cache says.
+    // An untried sound (no errors, never practiced) has no mastery yet.
     masteryScore:
       row.errorCount === 0 && row.lastPracticedAt === null
         ? 0
-        : (meta?.masteryScore ?? fallbackMastery),
-    drillSentences:
-      meta?.drillSentences && meta.drillSentences.length > 0
-        ? meta.drillSentences
-        : known?.drillSentences ?? [
-            `Practice saying "${row.exampleWord}" slowly and clearly in a full sentence.`,
-          ],
+        : (row.masteryScore ?? fallbackMastery),
+    drillSentences: known?.drillSentences ?? [
+      `Try saying "${row.exampleWord}" clearly in a natural full sentence.`,
+      `Practice linking "${row.exampleWord}" smoothly with the words around it.`,
+    ],
     lastPracticedAt: row.lastPracticedAt
       ? row.lastPracticedAt.toISOString()
       : null,
@@ -293,9 +261,8 @@ export async function getWeakSoundsForUser(
     const now = new Date();
     try {
       for (const row of untouchedSeedRows) {
-        const seed = seedByPattern.get(row.phonemeOrPattern.trim().toLowerCase());
         // Re-check count and updatedAt in the write so a hit logged meanwhile is kept.
-        const resetRows = await db
+        await db
           .update(schema.pronunciationWeaknesses)
           .set({ errorCount: 0, lastPracticedAt: null, updatedAt: now })
           .where(
@@ -304,39 +271,25 @@ export async function getWeakSoundsForUser(
               eq(schema.pronunciationWeaknesses.errorCount, row.errorCount),
               eq(schema.pronunciationWeaknesses.updatedAt, row.updatedAt),
             ),
-          )
-          .returning({ id: schema.pronunciationWeaknesses.id });
-        if (resetRows.length === 0) continue;
-        await setWeakSoundMeta(userId, row.id, {
-          label: seed?.label ?? row.phonemeOrPattern,
-          masteryScore: 0,
-          drillSentences: seed?.drillSentences ?? [],
-        });
+          );
       }
-      for (const seed of missingSeeds) {
-        const newId = crypto.randomUUID();
+      if (missingSeeds.length > 0) {
         // Another request may add the same starter sound at the same moment: keep theirs.
-        const inserted = await db
+        await db
           .insert(schema.pronunciationWeaknesses)
-          .values({
-            id: newId,
-            userId,
-            phonemeOrPattern: seed.phonemeOrPattern,
-            exampleWord: seed.exampleWord,
-            tipAr: seed.tipAr,
-            errorCount: 0,
-            lastPracticedAt: null,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .onConflictDoNothing()
-          .returning({ id: schema.pronunciationWeaknesses.id });
-        if (inserted.length === 0) continue;
-        await setWeakSoundMeta(userId, newId, {
-          label: seed.label,
-          masteryScore: 0,
-          drillSentences: seed.drillSentences,
-        });
+          .values(
+            missingSeeds.map((seed) => ({
+              id: crypto.randomUUID(),
+              userId,
+              phonemeOrPattern: seed.phonemeOrPattern,
+              exampleWord: seed.exampleWord,
+              tipAr: seed.tipAr,
+              errorCount: 0,
+              createdAt: now,
+              updatedAt: now,
+            })),
+          )
+          .onConflictDoNothing();
       }
       rows = await db
         .select()
@@ -368,13 +321,11 @@ export async function getWeakSoundsForUser(
     }
   }
 
-  return Promise.all(
-    rows.map(async (row) => {
-      const meta = await getWeakSoundMeta(userId, row.id);
-      return mapWeaknessRowToDto(row, meta);
-    }),
-  );
+  return rows.map(mapWeaknessRowToDto);
 }
+
+/** Where mastery starts the first time a learner gets a sound wrong. */
+const FIRST_ERROR_MASTERY = 45;
 
 /**
  * Adds one error for each sound somebody heard the learner get wrong, and returns those sounds.
@@ -387,23 +338,23 @@ export async function recordWeakSounds(
   if (heard.length === 0) return [];
   // One report can name the same sound twice.
   const byName = new Map(heard.map((sound) => [weakSoundName(sound.phonemeOrPattern).toLowerCase(), sound]));
-  const before = new Map((await getWeakSoundsForUser(userId)).map((sound) => [sound.id, sound]));
   const pw = schema.pronunciationWeaknesses;
   const savedIds = new Set<string>();
 
   for (const sound of byName.values()) {
     const name = weakSoundName(sound.phonemeOrPattern);
-    const newId = crypto.randomUUID();
     const now = new Date();
     // One statement, so two reports at the same moment both count and never make two rows.
     const [saved] = await getDb()
       .insert(pw)
       .values({
-        id: newId,
+        id: crypto.randomUUID(),
         userId,
         phonemeOrPattern: name,
         exampleWord: sound.exampleWord,
         tipAr: sound.tipAr,
+        label: sound.label,
+        masteryScore: FIRST_ERROR_MASTERY,
         errorCount: 1,
         createdAt: now,
         updatedAt: now,
@@ -412,6 +363,11 @@ export async function recordWeakSounds(
         target: [pw.userId, pw.patternKey],
         set: {
           errorCount: sql`${pw.errorCount} + 1`,
+          // A row without a saved mastery keeps none: the estimate drops with the error count.
+          masteryScore: sql`case
+            when ${pw.errorCount} = 0 and ${pw.lastPracticedAt} is null then ${FIRST_ERROR_MASTERY}::integer
+            when ${pw.masteryScore} is not null then greatest(10, ${pw.masteryScore} - 6)
+          end`,
           exampleWord: sound.exampleWord,
           tipAr: sound.tipAr,
           updatedAt: now,
@@ -419,20 +375,6 @@ export async function recordWeakSounds(
       })
       .returning({ id: pw.id });
     savedIds.add(saved.id);
-
-    const known = before.get(saved.id);
-    // Another request added this sound after the read above: leave its mastery to that request.
-    if (!known && saved.id !== newId) continue;
-    const untried = !known || (known.errorCount === 0 && known.lastPracticedAt === null);
-    await setWeakSoundMeta(userId, saved.id, {
-      label: known?.label ?? findKnownSound(name)?.label ?? sound.label ?? name,
-      masteryScore: untried ? 45 : Math.max(10, known.masteryScore - 6),
-      drillSentences: known?.drillSentences ??
-        findKnownSound(name)?.drillSentences ?? [
-          `Try saying "${sound.exampleWord}" clearly in a natural full sentence.`,
-          `Practice linking "${sound.exampleWord}" smoothly with the words around it.`,
-        ],
-    });
   }
 
   return (await getWeakSoundsForUser(userId)).filter((sound) => savedIds.has(sound.id));
@@ -500,6 +442,7 @@ export async function practiceWeakSoundForUser(
         lastPracticedAt: target.lastPracticedAt
           ? new Date(target.lastPracticedAt)
           : now,
+        masteryScore: target.masteryScore,
         updatedAt: now,
       })
       .where(
@@ -511,12 +454,6 @@ export async function practiceWeakSoundForUser(
       .returning({ id: schema.pronunciationWeaknesses.id });
     // The row went away after the read above (for example merged by migration 0003).
     if (saved.length === 0) return null;
-
-    await setWeakSoundMeta(userId, target.id, {
-      label: target.label,
-      masteryScore: target.masteryScore,
-      drillSentences: target.drillSentences,
-    });
   }
 
   return updated;

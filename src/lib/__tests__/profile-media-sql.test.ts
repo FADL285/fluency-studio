@@ -4,7 +4,6 @@ import { vector } from "@electric-sql/pglite-pgvector";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildAiCacheKey } from "@/lib/ai/cache";
 import * as schema from "@/lib/db/schema";
 
 /**
@@ -181,33 +180,20 @@ describe("listMediaLibrary", () => {
         })),
       ),
     );
-    await db.insert(schema.aiCache).values([
-      {
-        id: "meta-3",
-        cacheKey: buildAiCacheKey("media_meta", "media-3"),
-        task: "media_meta",
-        model: "system",
-        response: { creatorName: "BBC Learning English", accent: "UK" },
-      },
-      {
-        id: "meta-4-expired",
-        cacheKey: buildAiCacheKey("media_meta", "media-4"),
-        task: "media_meta",
-        model: "system",
-        response: { creatorName: "Old Name" },
-        expiresAt: new Date(Date.now() - 60_000),
-      },
-    ]);
+    await db
+      .update(schema.mediaItems)
+      .set({ creatorName: "BBC Learning English", accent: "UK" })
+      .where(eq(schema.mediaItems.id, "media-3"));
   });
 
-  it("loads every item's segments and metadata in a fixed number of queries", async () => {
+  it("loads every item's segments in a fixed number of queries", async () => {
     const { listMediaLibrary } = await import("@/lib/media/store");
     holder.queries = 0;
 
     const library = await listMediaLibrary({ userId: MEDIA_USER });
 
-    // media rows + all segments + all metadata, whatever the item count.
-    expect(holder.queries).toBe(3);
+    // media rows + all segments, whatever the item count.
+    expect(holder.queries).toBe(2);
     const item3 = library.items.find((item) => item.id === "media-3");
     expect(item3?.creatorName).toBe("BBC Learning English");
     expect(item3?.segments.map((s) => s.textEn)).toEqual([
@@ -215,8 +201,6 @@ describe("listMediaLibrary", () => {
       "media-3 line 1",
       "media-3 line 2",
     ]);
-    const item4 = library.items.find((item) => item.id === "media-4");
-    expect(item4?.creatorName).not.toBe("Old Name");
     expect(library.items.filter((item) => ids.includes(item.id))).toHaveLength(12);
   });
 
@@ -226,21 +210,5 @@ describe("listMediaLibrary", () => {
     const library = await listMediaLibrary({ userId: MEDIA_USER, q: "media-7 line 2" });
 
     expect(library.items.map((item) => item.id)).toEqual(["media-7"]);
-  });
-
-  it("falls back to metadata saved by this process when the metadata query fails", async () => {
-    const cache = await import("@/lib/ai/cache");
-    await cache
-      .createRuntimeAiCacheStore("media_meta")
-      .set(cache.buildAiCacheKey("media_meta", "media-5"), { creatorName: "Saved Here", accent: "UK" });
-    const { listMediaLibrary } = await import("@/lib/media/store");
-    await pg.exec("alter table ai_cache rename to ai_cache_offline");
-
-    try {
-      const library = await listMediaLibrary({ userId: MEDIA_USER });
-      expect(library.items.find((item) => item.id === "media-5")?.creatorName).toBe("Saved Here");
-    } finally {
-      await pg.exec("alter table ai_cache_offline rename to ai_cache");
-    }
   });
 });

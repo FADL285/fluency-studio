@@ -2,7 +2,6 @@ import "server-only";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
-import { buildAiCacheKey, createRuntimeAiCacheStore } from "@/lib/ai/cache";
 import { getDb, schema } from "@/lib/db";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import {
@@ -74,27 +73,6 @@ export function getPersonaById(id?: string | null): SpeakingPersona {
     SPEAKING_PERSONAS.find((persona) => persona.id === id) ??
     SPEAKING_PERSONAS[0]
   );
-}
-
-interface JournalMetaCache {
-  keyTakeaways: JournalEntryDto["keyTakeaways"];
-}
-
-async function getJournalMeta(entryId: string): Promise<JournalMetaCache | null> {
-  const store = createRuntimeAiCacheStore("journal_meta");
-  const key = buildAiCacheKey("journal_meta", entryId);
-  const raw = await store.get(key);
-  if (!raw || typeof raw !== "object") return null;
-  return raw as JournalMetaCache;
-}
-
-async function setJournalMeta(
-  entryId: string,
-  meta: JournalMetaCache,
-): Promise<void> {
-  const store = createRuntimeAiCacheStore("journal_meta");
-  const key = buildAiCacheKey("journal_meta", entryId);
-  await store.set(key, meta, { task: "journal_meta", model: "system" });
 }
 
 const journalAiOutputSchema = z.object({
@@ -220,32 +198,20 @@ export async function getJournalEntriesForUser(
     .where(eq(schema.journalEntries.userId, userId))
     .orderBy(desc(schema.journalEntries.createdAt));
 
-  if (rows.length === 0) {
-    return [];
-  }
-
-  return Promise.all(
-    rows.map(async (row) => {
-      const meta = await getJournalMeta(row.id);
-      return {
-        id: row.id,
-        promptEn:
-          row.promptEn ??
-          "Explain something you worked on or learned today in 60 seconds.",
-        entryText: row.entryText,
-        correctedText: row.correctedText ?? row.entryText,
-        feedbackAr:
-          row.feedbackAr ??
-          "محاولة ممتازة للتعبير بالإنجليزي مباشرة — راجع النسخة المصححة واحفظ التعبيرات المهمة.",
-        keyTakeaways:
-          meta?.keyTakeaways ??
-          buildDeterministicJournalAnalysis(row.entryText).keyTakeaways,
-        cefrEstimate: row.cefrEstimate ?? "B2",
-        mood: row.mood,
-        createdAt: row.createdAt.toISOString(),
-      };
-    }),
-  );
+  return rows.map((row) => ({
+    id: row.id,
+    promptEn: row.promptEn ?? "Explain something you worked on or learned today in 60 seconds.",
+    entryText: row.entryText,
+    correctedText: row.correctedText ?? row.entryText,
+    feedbackAr:
+      row.feedbackAr ??
+      "محاولة ممتازة للتعبير بالإنجليزي مباشرة — راجع النسخة المصححة واحفظ التعبيرات المهمة.",
+    keyTakeaways:
+      row.keyTakeaways ?? buildDeterministicJournalAnalysis(row.entryText).keyTakeaways,
+    cefrEstimate: row.cefrEstimate ?? "B2",
+    mood: row.mood,
+    createdAt: row.createdAt.toISOString(),
+  }));
 }
 
 /**
@@ -289,14 +255,11 @@ export async function createJournalEntryForUser(
     entryText: entry.entryText,
     correctedText: entry.correctedText,
     feedbackAr: entry.feedbackAr,
+    keyTakeaways: entry.keyTakeaways,
     cefrEstimate: entry.cefrEstimate,
     mood: entry.mood,
     createdAt: now,
     updatedAt: now,
-  });
-
-  await setJournalMeta(entry.id, {
-    keyTakeaways: entry.keyTakeaways,
   });
 
   return entry;

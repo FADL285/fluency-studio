@@ -1,5 +1,4 @@
 import "server-only";
-import { buildAiCacheKey } from "@/lib/ai/cache-key";
 import type { DemoDatabase } from "@/lib/db/demo";
 import * as schema from "@/lib/db/schema";
 import { upsertCurriculumUnits } from "@/lib/db/curriculum-seed";
@@ -121,23 +120,10 @@ export async function seedDemoDatabase(db: DemoDatabase): Promise<void> {
       bandScore: attempt.bandScore,
       criteriaScores: attempt.criteriaScores,
       feedbackAr: attempt.feedbackAr,
+      modelAnswer: attempt.modelAnswer,
       createdAt: date(attempt.createdAt),
     })),
   );
-  // Model answers live beside the attempt, in the same ai_cache entry the IELTS store reads.
-  const attemptsWithAnswers = createDemoIeltsAttempts().filter((attempt) => attempt.modelAnswer);
-  if (attemptsWithAnswers.length > 0) {
-    await db.insert(schema.aiCache).values(
-      attemptsWithAnswers.map((attempt) => ({
-        id: `demo-attempt-meta-${attempt.id}`,
-        cacheKey: buildAiCacheKey("ielts_attempt_meta", attempt.id),
-        task: "ielts_attempt_meta",
-        model: "system",
-        response: { modelAnswer: attempt.modelAnswer },
-        hitCount: 0,
-      })),
-    );
-  }
 
   await db.insert(schema.speakingSessions).values(
     createDemoSpeakingSessions().map((session) => ({
