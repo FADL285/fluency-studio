@@ -12,6 +12,7 @@ import {
 } from "@/lib/ai/placeholder";
 import { AiQuotaExceededError } from "@/lib/ai/quota";
 import { joinWords } from "@/lib/capture/join-words";
+import { isPgError, UNIQUE_VIOLATION } from "@/lib/capture/save-words";
 import { getDb, schema } from "@/lib/db";
 import { mergeExamples, normalizeLemma } from "@/lib/fsrs/dedup";
 import { refineVocabType } from "@/lib/utils";
@@ -133,8 +134,8 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
     } catch (error) {
       result.failed += 1;
       // One learner's daily limit says nothing about the next learner's word, and an unusable
-      // answer shows that the AI is up.
-      if (error instanceof UnusableAnswerError) failuresInARow = 0;
+      // answer, or its word saved a moment ago (the next run joins them), shows that the AI is up.
+      if (error instanceof UnusableAnswerError || isPgError(error, UNIQUE_VIOLATION)) failuresInARow = 0;
       else if (!(error instanceof AiQuotaExceededError)) failuresInARow += 1;
       console.warn("[pending-words] skipped:", error instanceof Error ? error.message : error);
     }

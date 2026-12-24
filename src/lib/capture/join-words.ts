@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { hasSavedMeaning, withoutPlaceholders } from "@/lib/ai/placeholder";
-import { isPgError, type BatchQueries } from "@/lib/capture/save-words";
+import { isPgError, ROLLED_BACK, rollBackUnless, type BatchQueries } from "@/lib/capture/save-words";
 import { nextUpdatedAt } from "@/lib/capture/vocab-text";
 import { getDb, rowToFsrsCardDto, schema } from "@/lib/db";
 import { mergeExamples } from "@/lib/fsrs/dedup";
@@ -10,7 +10,6 @@ import { applyStruggleBoost } from "@/lib/fsrs/scheduler";
 
 const { vocabItems, fsrsCards, reviewLogs, lessonItems } = schema;
 type VocabRow = typeof vocabItems.$inferSelect;
-const DIVISION_BY_ZERO = "22012";
 
 /** A row and its `updated_at` as text: a Date would drop the microseconds. */
 export interface VersionedWord {
@@ -69,13 +68,10 @@ export async function joinWords(
     )})`;
 
   const queries: BatchQueries[number][] = [
-    // Edits and reviews wait from here on. Dividing by zero is the one way for a batch to
-    // roll itself back.
+    // Edits and reviews wait from here on.
     db.select({ id: vocabItems.id }).from(vocabItems).where(inArray(vocabItems.id, ids)).orderBy(vocabItems.id).for("update"),
     db.select({ id: fsrsCards.id }).from(fsrsCards).where(theirCards).orderBy(fsrsCards.id).for("update"),
-    db.select({
-      unchanged: sql`1 / (case when ${asRead(inflected)} and ${asRead(word)} and ${cardsAsRead} then 1 else 0 end)`,
-    }).from(sql`(select 1) as "check"`),
+    rollBackUnless(sql`${asRead(inflected)} and ${asRead(word)} and ${cardsAsRead}`),
   ];
 
   for (const itemType of new Set(cards.map((card) => card.itemType))) {
@@ -141,7 +137,7 @@ export async function joinWords(
     await db.batch(queries as unknown as BatchQueries);
     return true;
   } catch (error) {
-    if (isPgError(error, DIVISION_BY_ZERO)) return false;
+    if (isPgError(error, ROLLED_BACK)) return false;
     throw error;
   }
 }
