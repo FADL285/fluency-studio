@@ -95,13 +95,20 @@ it("reports a failed page cleanup even when the study data was removed", async (
   await expect(removePersistedQueryCache()).resolves.toBe(false);
 });
 
-/** The learner is on /vault, and the server answers with the given page. */
-function visitVault(onFetch: () => void = () => {}) {
+const VAULT = "https://x.test/vault";
+
+/** A page as the app shell renders it for `account`. */
+function pageOf(account: string): string {
+  return `<html><meta name="offline-account" content="${encodeURIComponent(account)}"/></html>`;
+}
+
+/** The server answers with the page of whoever the session cookie belongs to. */
+function visitVault(onFetch: () => void = () => {}, signedIn = "v1:ali") {
   const fetchPage = vi.fn(async () => {
     onFetch();
-    return new Response("<html>vault</html>", { headers: { "Content-Type": "text/html" } });
+    return new Response(pageOf(signedIn), { headers: { "Content-Type": "text/html" } });
   });
-  vi.stubGlobal("window", { location: { href: "https://x.test/vault" } });
+  vi.stubGlobal("window", {});
   vi.stubGlobal("fetch", fetchPage);
   return fetchPage;
 }
@@ -111,10 +118,10 @@ it("saves a page reached through a link once", async () => {
   vi.stubGlobal("caches", caches);
   const fetchPage = visitVault();
 
-  await saveVisitedPage("v1:ali");
-  await saveVisitedPage("v1:ali");
+  await saveVisitedPage("v1:ali", VAULT);
+  await saveVisitedPage("v1:ali", VAULT);
   expect(caches.store.get(pageCacheName("v1:ali"))!.get("https://x.test/vault")).toBe(
-    "<html>vault</html>",
+    pageOf("v1:ali"),
   );
   expect(fetchPage).toHaveBeenCalledTimes(1);
 });
@@ -126,7 +133,7 @@ it.each<Record<string, Record<string, string>>>([{}, { [ACCOUNT_CACHE_NAME]: { [
     vi.stubGlobal("caches", caches);
     const fetchPage = visitVault();
 
-    await saveVisitedPage("v1:ali");
+    await saveVisitedPage("v1:ali", VAULT);
     expect(fetchPage).not.toHaveBeenCalled();
     expect(caches.store.has(pageCacheName("v1:ali"))).toBe(false);
     expect(caches.store.get(ACCOUNT_CACHE_NAME)?.get(ACCOUNT_KEY)).not.toBe("v1:ali");
@@ -138,6 +145,78 @@ it("drops a page that arrives after the session ended", async () => {
   vi.stubGlobal("caches", caches);
   visitVault(() => caches.store.clear());
 
-  await saveVisitedPage("v1:ali");
+  await saveVisitedPage("v1:ali", VAULT);
   expect(caches.store.has(pageCacheName("v1:ali"))).toBe(false);
+});
+
+it("doesn't recreate the pages of a session that ends during the last account check", async () => {
+  const caches = fakeCaches({ [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" } });
+  vi.stubGlobal("caches", caches);
+  let fetched = false;
+  visitVault(() => {
+    fetched = true;
+  });
+  const open = caches.open.getMockImplementation()!;
+  caches.open.mockImplementation(async (name) => {
+    const cache = await open(name);
+    if (!fetched || name !== ACCOUNT_CACHE_NAME) return cache;
+    return {
+      ...cache,
+      match: async (key: string) => {
+        const marker = await cache.match(key);
+        await clearOfflinePages();
+        return marker;
+      },
+    };
+  });
+
+  await saveVisitedPage("v1:ali", VAULT);
+  expect(caches.store.has(pageCacheName("v1:ali"))).toBe(false);
+});
+
+it("fetches a page once for overlapping visits, and again after a failure", async () => {
+  const caches = fakeCaches({ [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" } });
+  vi.stubGlobal("caches", caches);
+  const fetchPage = visitVault();
+  fetchPage.mockRejectedValueOnce(new Error("network"));
+
+  await Promise.all([saveVisitedPage("v1:ali", VAULT), saveVisitedPage("v1:ali", VAULT)]);
+  expect(fetchPage).toHaveBeenCalledTimes(1);
+
+  await Promise.all([saveVisitedPage("v1:ali", VAULT), saveVisitedPage("v1:ali", VAULT)]);
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  expect(caches.store.get(pageCacheName("v1:ali"))!.has("https://x.test/vault")).toBe(true);
+});
+
+/** Ali is marked and has /media saved; the background fetch of /vault gets `response`. */
+async function visitWith(response: Response) {
+  const caches = fakeCaches({
+    [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" },
+    [pageCacheName("v1:ali")]: { "https://x.test/media": pageOf("v1:ali") },
+  });
+  vi.stubGlobal("caches", caches);
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("fetch", vi.fn(async () => response));
+  await saveVisitedPage("v1:ali", VAULT);
+  return [...caches.store.keys()];
+}
+
+it("ends offline access when a page turns out to be another account's", async () => {
+  const page = new Response(pageOf("v1:mona"), { headers: { "Content-Type": "text/html" } });
+  expect(await visitWith(page)).toEqual([]);
+});
+
+it("ends offline access when a background save finds the session expired", async () => {
+  expect(await visitWith(new Response("", { status: 401 }))).toEqual([]);
+
+  const signIn = new Response("<html>sign in</html>", { headers: { "Content-Type": "text/html" } });
+  Object.defineProperties(signIn, {
+    redirected: { value: true },
+    url: { value: "https://x.test/login?next=%2Fvault" },
+  });
+  expect(await visitWith(signIn)).toEqual([]);
+});
+
+it("keeps saved pages when the server only fails", async () => {
+  expect(await visitWith(new Response("", { status: 500 }))).toHaveLength(2);
 });

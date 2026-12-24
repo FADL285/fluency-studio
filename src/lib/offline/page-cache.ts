@@ -11,13 +11,31 @@
  *
  * Kept in step with the same names in public/sw.js.
  */
-export const PAGE_CACHE_PREFIX = "fluency-studio-pages:";
+// v2: copies saved before pages named their account are dropped when the worker updates.
+export const PAGE_CACHE_PREFIX = "fluency-studio-pages-v2:";
 export const ACCOUNT_CACHE_NAME = "fluency-studio-offline-account";
 export const ACCOUNT_KEY = "/__offline-account";
 
 /** The cache that holds one account's saved pages. */
 export function pageCacheName(account: string): string {
   return PAGE_CACHE_PREFIX + encodeURIComponent(account);
+}
+
+/**
+ * How a page's HTML says whose it is: `<meta name="offline-account">`, rendered by the app
+ * shell. The marker can lag behind the session cookie (another tab may have just signed in
+ * as someone else), so a page is saved only if its own HTML names the account. HTML that
+ * names someone else means the account's session has ended.
+ */
+export const ACCOUNT_META_NAME = "offline-account";
+
+export function accountMetaContent(account: string): string {
+  return encodeURIComponent(account);
+}
+
+/** The account a page's HTML names, in the form of `accountMetaContent`. */
+function pageOwner(html: string): string | undefined {
+  return /<meta name="offline-account" content="([^"]*)"/.exec(html)?.[1];
 }
 
 /** The cache key of a page: its path and query, without the fragment. */
@@ -31,11 +49,7 @@ async function readAccount(): Promise<string | null> {
   return marker ? marker.text() : null;
 }
 
-/**
- * Marks `account` as the one whose pages may be saved and served. When the account is new
- * on this device, the page the learner is on is saved too, because the service worker
- * didn't know whose it was when it loaded.
- */
+/** Marks `account` as the one whose pages may be saved and served. */
 export async function setOfflineAccount(account: string): Promise<void> {
   if (typeof caches === "undefined" || typeof window === "undefined") return;
   try {
@@ -45,41 +59,66 @@ export async function setOfflineAccount(account: string): Promise<void> {
       ACCOUNT_KEY,
       new Response(account, { headers: { "Content-Type": "text/plain" } }),
     );
-    await savePage(account, new URL(window.location.href));
   } catch {
     // Offline copies are a convenience: the app works without them.
   }
 }
 
 /**
- * Saves the page the learner is on if it has no copy yet. The service worker only sees full
+ * Saves a page the learner reached if it has no copy yet. The service worker only sees full
  * page loads: a tap on a link fetches the page's data without its HTML, so without this a
  * page reached only through links would not open offline. It never sets the marker, so a tab
  * left open after the session ended elsewhere saves nothing.
  */
-export async function saveVisitedPage(account: string): Promise<void> {
+export async function saveVisitedPage(account: string, href: string): Promise<void> {
   if (typeof caches === "undefined" || typeof window === "undefined") return;
   try {
-    const url = new URL(window.location.href);
+    const url = new URL(href);
     if ((await readAccount()) !== account) return;
-    const cache = await caches.open(pageCacheName(account));
-    if (await cache.match(pageKey(url), { ignoreVary: true })) return;
-    await savePage(account, url);
+    const pages = await caches.open(pageCacheName(account));
+    if (await pages.match(pageKey(url), { ignoreVary: true })) return;
+    await savePage(account, url, pages);
   } catch {
     // Offline copies are a convenience: the app works without them.
   }
 }
 
-/** Fetches a page's HTML and keeps it, if `account` is still the marked one by then. */
-async function savePage(account: string, url: URL): Promise<void> {
+/** Saves still in flight in this tab, so overlapping visits to a page fetch it once. */
+const pendingSaves = new Map<string, Promise<void>>();
+
+function savePage(account: string, url: URL, pages: Cache): Promise<void> {
+  const key = `${pageCacheName(account)} ${pageKey(url)}`;
+  const pending = pendingSaves.get(key);
+  if (pending) return pending;
+  const save = fetchPage(account, url, pages).finally(() => pendingSaves.delete(key));
+  pendingSaves.set(key, save);
+  return save;
+}
+
+/**
+ * Fetches a page's HTML and keeps it, if `account` is still the marked one by then. `pages`
+ * is opened by the caller, before the fetch: opening it here could recreate a cache that
+ * the end of the session has just deleted.
+ */
+async function fetchPage(account: string, url: URL, pages: Cache): Promise<void> {
   const response = await fetch(url.pathname + url.search, { credentials: "same-origin" });
+  const sentToSignIn = response.redirected && new URL(response.url).pathname.startsWith("/login");
+  if (response.status === 401 || sentToSignIn) {
+    await clearOfflinePages(account);
+    return;
+  }
   if (
-    response.ok &&
-    !response.redirected &&
-    (response.headers.get("content-type") ?? "").includes("text/html") &&
-    (await readAccount()) === account
+    !response.ok ||
+    response.redirected ||
+    !(response.headers.get("content-type") ?? "").includes("text/html")
   ) {
-    await (await caches.open(pageCacheName(account))).put(pageKey(url), response);
+    return;
+  }
+  const owner = pageOwner(await response.clone().text());
+  if (owner && owner !== accountMetaContent(account)) {
+    await clearOfflinePages(account);
+  } else if (owner && (await readAccount()) === account) {
+    await pages.put(pageKey(url), response);
   }
 }
 

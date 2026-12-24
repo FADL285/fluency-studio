@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { BottomNav } from "@/components/layout/bottom-nav";
@@ -14,7 +14,12 @@ import {
   cacheBuster,
   invalidateStudyData,
 } from "@/lib/query/query-provider";
-import { saveVisitedPage, setOfflineAccount } from "@/lib/offline/page-cache";
+import {
+  ACCOUNT_META_NAME,
+  accountMetaContent,
+  saveVisitedPage,
+  setOfflineAccount,
+} from "@/lib/offline/page-cache";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { confirmedAccount } from "@/lib/query/account";
 import { useMeQuery } from "@/lib/query/study-queries";
@@ -53,6 +58,34 @@ export function AppShell({ children, initialDemoMode = false, userId = "anonymou
       </StudioShell>
     </QueryProvider>
   );
+}
+
+/**
+ * Keeps an offline copy of each page the learner reaches, its query included. Pages reached
+ * before the server has confirmed the account wait until it has.
+ */
+function VisitedPageSaver({ account }: { account: string | undefined }) {
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  const waiting = React.useRef(new Set<string>());
+  const marked = React.useRef<Promise<void>>(Promise.resolve());
+
+  // Only now may this account's pages be saved and served. Marked once, not on every page:
+  // a tab left open after the session ended elsewhere must not mark the account again.
+  React.useEffect(() => {
+    if (account) marked.current = setOfflineAccount(account);
+  }, [account]);
+
+  React.useEffect(() => {
+    waiting.current.add(window.location.href);
+    if (!account) return;
+    const visited = [...waiting.current];
+    waiting.current.clear();
+    void marked.current.then(() =>
+      Promise.all(visited.map((href) => saveVisitedPage(account, href))),
+    );
+  }, [account, pathname, search]);
+  return null;
 }
 
 function StudioShell({
@@ -100,14 +133,7 @@ function StudioShell({
     } catch {
       // Storage blocked: the shell's profile check still catches an account change.
     }
-    // Only now may the service worker save and serve this account's pages for offline use.
-    void setOfflineAccount(cacheBuster(confirmedUserId));
   }, [confirmedUserId]);
-
-  const pathname = usePathname();
-  React.useEffect(() => {
-    if (confirmedUserId) void saveVisitedPage(cacheBuster(confirmedUserId));
-  }, [confirmedUserId, pathname]);
 
   const loadSession = React.useCallback(async () => {
     await invalidateStudyData(queryClient);
@@ -134,6 +160,7 @@ function StudioShell({
 
   return (
     <StudioSessionContext.Provider value={contextValue}>
+      <meta name={ACCOUNT_META_NAME} content={accountMetaContent(cacheBuster(userId))} />
       <a
         href="#main-content"
         className="visually-hidden focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
@@ -188,6 +215,10 @@ function StudioShell({
       >
         <Plus className="size-6" aria-hidden="true" />
       </button>
+
+      <React.Suspense fallback={null}>
+        <VisitedPageSaver account={confirmedUserId ? cacheBuster(confirmedUserId) : undefined} />
+      </React.Suspense>
 
       <QuickCaptureSheet
         open={captureOpen}

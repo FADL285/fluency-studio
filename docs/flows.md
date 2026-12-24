@@ -116,8 +116,10 @@ The app itself opens offline: the service worker keeps a copy of every app page
 the browser has loaded in full (network first) and serves it when the network is
 gone. A tap on a link fetches only the page's data, so the app shell saves the
 page itself on its first visit (`lib/offline/page-cache.ts`). A page with no saved
-copy gets a short offline notice with a link to Review. Pages are saved per account, and only for the account the app shell has
-confirmed as signed in: signing out, a 401, or opening the sign-in page removes
+copy gets a short offline notice with a link to Review. Pages are saved per
+account, and only for the account the app shell has confirmed as signed in. Each
+page's HTML also names the account it was rendered for, and a page that names
+another account is never saved and ends the first account's offline access. Signing out, a 401, or opening the sign-in page removes
 that mark and the saved pages, so a later offline visit never shows another
 session's copy.
 

@@ -33,7 +33,8 @@ connection must never lose a review.
   from its IndexedDB copy. A page reached through a link inside the app is saved by
   the app shell on its first visit, because the worker never sees its HTML. A page with no saved copy gets a short offline notice. The
   saved pages are kept per account and served only for the account the app has
-  confirmed as signed in. They are deleted with the rest of the device's study
+  confirmed as signed in. A page is saved only if its own HTML names that account,
+  because another tab may have changed the session. They are deleted with the rest of the device's study
   data on sign-out or a 401, and when the sign-in page is opened.
 - New cards per day and session length are capped per learner
   (`review_settings`).

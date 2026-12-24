@@ -2,7 +2,7 @@ const CACHE_NAME = "fluency-studio-static-v2";
 // The learner's own pages, saved per account as they are opened so the app still opens
 // offline. Only the account in the marker (set by the app shell, removed when the session
 // ends) has its pages saved or served. Kept in step with src/lib/offline/page-cache.ts.
-const PAGE_CACHE_PREFIX = "fluency-studio-pages:";
+const PAGE_CACHE_PREFIX = "fluency-studio-pages-v2:";
 const ACCOUNT_CACHE_NAME = "fluency-studio-offline-account";
 const ACCOUNT_KEY = "/__offline-account";
 const STATIC_PREFIXES = ["/_next/static/", "/icons/"];
@@ -98,6 +98,14 @@ function pageCacheName(account) {
   return PAGE_CACHE_PREFIX + encodeURIComponent(account);
 }
 
+/**
+ * The account a page's own HTML names (see the app shell), URI-encoded. The marker alone can
+ * lag behind the session cookie when another tab has just signed in as someone else.
+ */
+function pageOwner(html) {
+  return /<meta name="offline-account" content="([^"]*)"/.exec(html)?.[1];
+}
+
 /** Removes the account marker and every account's saved pages. */
 async function clearSavedPages() {
   try {
@@ -136,9 +144,17 @@ async function pageNetworkFirst(event, request, url) {
       // is kept only if the session it was fetched for is still the marked one.
       event.waitUntil(
         (async () => {
-          if ((await markedAccount()) !== account) return;
+          // Opened before the check, so it can't recreate a cache a sign-out just deleted.
           const cache = await caches.open(pageCacheName(account));
-          await cache.put(pageKey(url), copy);
+          const owner = pageOwner(await copy.clone().text());
+          const stillMarked = (await markedAccount()) === account;
+          if (owner && owner !== encodeURIComponent(account)) {
+            // Someone else is signed in now: this account's pages must not open offline.
+            if (stillMarked) await caches.delete(ACCOUNT_CACHE_NAME);
+            await caches.delete(pageCacheName(account));
+          } else if (owner && stillMarked) {
+            await cache.put(pageKey(url), copy);
+          }
         })().catch(() => undefined),
       );
     }
@@ -149,8 +165,10 @@ async function pageNetworkFirst(event, request, url) {
     const saved = cache
       ? await cache.match(pageKey(url), { ignoreVary: true }).catch(() => undefined)
       : undefined;
+    const hasPages = Boolean(cache) && (await cache.keys()).length > 0;
+    // The session may have ended, or changed account, while the request was failing.
+    if (!hasPages || (await markedAccount()) !== account) throw error;
     if (saved) return saved;
-    if (url.pathname === "/" || !cache || (await cache.keys()).length === 0) throw error;
     return offlineNotice();
   }
 }

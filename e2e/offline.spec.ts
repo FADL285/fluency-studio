@@ -70,6 +70,46 @@ test.describe("offline", () => {
     await expect(page.getByRole("button", { name: /^Good/ })).toBeVisible();
   });
 
+  test("a link that only changes the query still saves the page it leads to", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    await waitForServiceWorker(page);
+    await page.goto("/vault?lessonId=any-lesson");
+    await page.waitForLoadState("networkidle");
+
+    await page.getByRole("link", { name: "Review everything" }).click();
+    await expect(page).toHaveURL(/\/vault$/);
+    await expect
+      .poll(() => page.evaluate(async () => Boolean(await caches.match(`${location.origin}/vault`))))
+      .toBe(true);
+
+    await context.setOffline(true);
+    const response = await page.goto("/vault");
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+  });
+
+  test("a page left before the account is confirmed is still saved", async ({ page }) => {
+    let confirm = () => {};
+    const confirmed = new Promise<void>((resolve) => (confirm = resolve));
+    await page.route("**/api/me*", async (route) => {
+      await confirmed;
+      await route.continue();
+    });
+    await page.goto("/");
+    const nav = page.getByRole("navigation").filter({ visible: true }).first();
+    await nav.getByRole("link", { name: /^Review/ }).click();
+    await expect(page).toHaveURL(/\/vault$/);
+    await nav.getByRole("link", { name: /^Today/ }).click();
+    await expect(page).toHaveURL(/\/$/);
+    confirm();
+    await expect
+      .poll(() => page.evaluate(async () => Boolean(await caches.match(`${location.origin}/vault`))))
+      .toBe(true);
+  });
+
   test("a page never opened on this device shows an offline notice", async ({
     page,
     context,
@@ -95,7 +135,7 @@ test.describe("offline", () => {
     const savedVault = () =>
       page.evaluate(async () => {
         for (const name of await caches.keys()) {
-          if (!name.startsWith("fluency-studio-pages:")) continue;
+          if (!name.startsWith("fluency-studio-pages")) continue;
           const cache = await caches.open(name);
           if (await cache.match(`${location.origin}/vault`)) return true;
         }
