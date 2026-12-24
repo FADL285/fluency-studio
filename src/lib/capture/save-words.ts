@@ -153,11 +153,13 @@ async function saveOnce(input: SaveWordsInput): Promise<SavedWord[]> {
   return results.map(({ status, item, toastMessage }) => ({ id: item.id, status, toastMessage }));
 }
 
-/** Postgres unique_violation, thrown directly or wrapped by Drizzle. */
-function isUniqueViolation(error: unknown): boolean {
+const UNIQUE_VIOLATION = "23505";
+
+/** A Postgres error with this code, thrown directly or wrapped by Drizzle. */
+export function isPgError(error: unknown, expected: string): boolean {
   if (!error || typeof error !== "object") return false;
   const { code, cause } = error as { code?: unknown; cause?: unknown };
-  return code === "23505" || isUniqueViolation(cause);
+  return code === expected || isPgError(cause, expected);
 }
 
 /**
@@ -175,7 +177,7 @@ export async function saveWords(input: SaveWordsInput): Promise<SavedWord[]> {
     // Only when another tab saved one of these words since the read (unique lemma):
     // nothing was written, so read again and treat it as an existing word. After any
     // other error the batch may have landed, and a retry would boost its new cards.
-    if (!isUniqueViolation(error)) throw error;
+    if (!isPgError(error, UNIQUE_VIOLATION)) throw error;
     return saveOnce(input);
   }
 }

@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { generateForTask } = vi.hoisted(() => ({ generateForTask: vi.fn() }));
@@ -9,6 +9,7 @@ vi.mock("@/lib/ai/key", () => ({ geminiApiKey: () => "test-key" }));
 
 import { GET } from "@/app/api/cron/pending-words/route";
 import { captureAndSchedule } from "@/lib/capture/capture-service";
+import { joinWords } from "@/lib/capture/join-words";
 import { fillPendingExplanations } from "@/lib/capture/pending-explanations";
 import { getDb, rowToVocabDto, schema } from "@/lib/db";
 import { DEMO_USER_ID } from "@/lib/demo/seed-data";
@@ -187,6 +188,52 @@ describe("an inflected word saved while the AI is down", () => {
     expect(await cardsOf(item.id)).toMatchObject([{ id: card.id, reps: 6 }]);
     const logs = await getDb().select().from(reviewLogs).where(eq(reviewLogs.cardId, card.id));
     expect(logs.map(({ id }) => id).sort()).toEqual([`log-${item.id}`, `log-${late.item.id}`].sort());
+  });
+
+  it("explains the joined word when both forms were waiting", async () => {
+    aiIsDown();
+    await say("mulled over", "She mulled over the offer.");
+    const { item } = await say("mull over", "I need to mull over it.");
+    aiNames("mull over");
+    expect(await fillPendingExplanations(soon())).toMatchObject({ pending: 2, failed: 0 });
+    const saved = await words("mulled over", "mull over");
+    expect(saved).toMatchObject([{ id: item.id, primaryMeaningAr: "يفكر كويس", ipa: "/θroʊt/" }]);
+    expect(saved[0].sourceContexts).toHaveLength(2);
+  });
+
+  it.each(["edited", "reviewed"])("changes nothing when either word is %s after it was read", async (change) => {
+    aiNames("mull over");
+    const { item } = await say("mull over", "I need to mull over it.");
+    aiIsDown();
+    const late = await say("mulled over", "She mulled over the offer.");
+    const everything = async () => [
+      await words("mulled over", "mull over"),
+      await getDb().select().from(fsrsCards).orderBy(fsrsCards.id),
+    ];
+    for (const id of [item.id, late.item.id]) {
+      const read = async (wordId: string) => {
+        const [word] = await getDb()
+          .select({ row: vocabItems, readVersion: sql<string>`${vocabItems.updatedAt}::text` })
+          .from(vocabItems)
+          .where(eq(vocabItems.id, wordId));
+        return word;
+      };
+      const [inflected, word] = [await read(late.item.id), await read(item.id)];
+      let changed: unknown;
+      // Between joinWords reading the cards and writing.
+      const batch = getDb().batch.bind(getDb());
+      vi.spyOn(getDb(), "batch").mockImplementationOnce((async (queries: Parameters<typeof batch>[0]) => {
+        if (change === "edited") {
+          await getDb().update(vocabItems).set({ updatedAt: new Date(`2031-01-0${id === item.id ? 1 : 2}`) }).where(eq(vocabItems.id, id));
+        } else {
+          await getDb().update(fsrsCards).set({ reps: 1 }).where(eq(fsrsCards.itemId, id));
+        }
+        changed = await everything();
+        return batch(queries);
+      }) as never);
+      expect(await joinWords(inflected, word, {})).toBe(false);
+      expect(await everything()).toEqual(changed);
+    }
   });
 
   it("stays apart when the learner wrote its explanation while the AI was thinking", async () => {

@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, exists, inArray, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { withoutPlaceholders } from "@/lib/ai/placeholder";
-import type { BatchQueries } from "@/lib/capture/save-words";
+import { hasSavedMeaning, withoutPlaceholders } from "@/lib/ai/placeholder";
+import { isPgError, type BatchQueries } from "@/lib/capture/save-words";
 import { nextUpdatedAt } from "@/lib/capture/vocab-text";
 import { getDb, rowToFsrsCardDto, schema } from "@/lib/db";
 import { mergeExamples } from "@/lib/fsrs/dedup";
@@ -10,112 +10,138 @@ import { applyStruggleBoost } from "@/lib/fsrs/scheduler";
 
 const { vocabItems, fsrsCards, reviewLogs, lessonItems } = schema;
 type VocabRow = typeof vocabItems.$inferSelect;
+const DIVISION_BY_ZERO = "22012";
+
+/** A row and its `updated_at` as text: a Date would drop the microseconds. */
+export interface VersionedWord {
+  row: VocabRow;
+  readVersion: string;
+}
 
 /**
  * Joins `inflected`, a word that was waiting for its explanation, into `word`, the same word
- * already saved under its dictionary form. It counts as saving `word` again: contexts, tags,
- * examples and lessons are added and the review moves closer. Of two review cards, the one with more reviews
- * behind it stays, with the logged reviews of both.
+ * already saved under its dictionary form. It counts as saving `word` again: contexts, tags and
+ * lessons are added, missing details are filled in and the review moves closer. Of two review
+ * cards, the one with more reviews behind it stays, with the logged reviews of both.
  *
- * Does nothing, and returns false, if `inflected` changed after `readVersion` (its `updated_at` as text).
+ * All or nothing: returns false, with nothing written, if either word was edited or reviewed
+ * since it was read.
+ *
+ * @param explained What the AI now says about the word, on top of what the learner saved with it.
  */
 export async function joinWords(
-  { inflected, readVersion, word }: { inflected: VocabRow; readVersion: string; word: VocabRow },
+  inflected: VersionedWord,
+  word: VersionedWord,
+  explained: Partial<VocabRow>,
   now = new Date(),
 ): Promise<boolean> {
   const db = getDb();
-  const { userId } = word;
-  const ids = [word.id, inflected.id];
-  const cards = await db
-    .select()
+  const { userId } = word.row;
+  const wordId = word.row.id;
+  const inflectedId = inflected.row.id;
+  const ids = [wordId, inflectedId];
+  const theirCards = and(
+    eq(fsrsCards.userId, userId),
+    inArray(fsrsCards.itemId, ids),
+    inArray(fsrsCards.itemType, ["vocab", "vocab_reverse", "vocab_listen"]),
+  );
+  const cards = await db.select().from(fsrsCards).where(theirCards);
+
+  const asRead = ({ row, readVersion }: VersionedWord) =>
+    sql`exists (${db
+      .select({ id: vocabItems.id })
+      .from(vocabItems)
+      .where(
+        and(
+          eq(vocabItems.id, row.id),
+          // The hourly job renames a word without touching updated_at.
+          eq(vocabItems.normalizedLemma, row.normalizedLemma),
+          sql`${vocabItems.updatedAt}::text = ${readVersion}`,
+        ),
+      )})`;
+  // A rating adds one to reps, and a graduated card gets new sibling cards.
+  const cardsAsRead = sql`exists (${db
+    .select({ one: sql`1` })
     .from(fsrsCards)
-    .where(
-      and(
-        eq(fsrsCards.userId, userId),
-        inArray(fsrsCards.itemId, ids),
-        inArray(fsrsCards.itemType, ["vocab", "vocab_reverse", "vocab_listen"]),
-      ),
-    );
+    .where(theirCards)
+    .having(
+      sql`count(*) = ${cards.length} and coalesce(sum(${fsrsCards.reps}), 0) = ${cards.reduce((sum, card) => sum + card.reps, 0)}`,
+    )})`;
 
-  const waiting = and(eq(vocabItems.id, inflected.id), sql`${vocabItems.updatedAt}::text = ${readVersion}`);
-  // Every write checks this, and the row itself goes last, so the batch lands whole or not at all.
-  const stillWaiting = exists(db.select({ id: vocabItems.id }).from(vocabItems).where(waiting));
+  const queries: BatchQueries[number][] = [
+    // Edits and reviews wait from here on. Dividing by zero is the one way for a batch to
+    // roll itself back.
+    db.select({ id: vocabItems.id }).from(vocabItems).where(inArray(vocabItems.id, ids)).orderBy(vocabItems.id).for("update"),
+    db.select({ id: fsrsCards.id }).from(fsrsCards).where(theirCards).orderBy(fsrsCards.id).for("update"),
+    db.select({
+      unchanged: sql`1 / (case when ${asRead(inflected)} and ${asRead(word)} and ${cardsAsRead} then 1 else 0 end)`,
+    }).from(sql`(select 1) as "check"`),
+  ];
 
-  const queries: BatchQueries[number][] = [];
   for (const itemType of new Set(cards.map((card) => card.itemType))) {
     const [kept, dropped] = cards
       .filter((card) => card.itemType === itemType)
       .sort((a, b) => b.reps - a.reps || ids.indexOf(a.itemId) - ids.indexOf(b.itemId));
     if (dropped) {
       queries.push(
-        db.update(reviewLogs).set({ cardId: kept.id }).where(and(eq(reviewLogs.cardId, dropped.id), stillWaiting)),
-        db.delete(fsrsCards).where(and(eq(fsrsCards.id, dropped.id), stillWaiting)),
+        db.update(reviewLogs).set({ cardId: kept.id }).where(eq(reviewLogs.cardId, dropped.id)),
+        db.delete(fsrsCards).where(eq(fsrsCards.id, dropped.id)),
       );
     }
-    const boosted = itemType === "vocab" ? await applyStruggleBoost(rowToFsrsCardDto(kept), now) : null;
+    const { due } = itemType === "vocab" ? await applyStruggleBoost(rowToFsrsCardDto(kept), now) : kept;
     queries.push(
-      db
-        .update(fsrsCards)
-        .set({
-          itemId: word.id,
-          // A review since the read has already set a new due date: keep it.
-          ...(boosted
-            ? {
-                due: sql`case when ${fsrsCards.reps} = ${kept.reps} then ${sql.param(new Date(boosted.due), fsrsCards.due)}::timestamp else ${fsrsCards.due} end`,
-              }
-            : {}),
-        })
-        .where(and(eq(fsrsCards.id, kept.id), stillWaiting)),
+      db.update(fsrsCards).set({ itemId: wordId, due: new Date(due), updatedAt: now }).where(eq(fsrsCards.id, kept.id)),
     );
   }
 
   const linked = alias(lessonItems, "linked");
-  const ofInflected = and(
+  const linksOfInflected = and(
     eq(lessonItems.userId, userId),
     eq(lessonItems.itemType, "vocab"),
-    eq(lessonItems.itemId, inflected.id),
-    stillWaiting,
+    eq(lessonItems.itemId, inflectedId),
   );
-  const sentences = new Set(word.sourceContexts.map(({ sentence }) => sentence.trim().toLowerCase()));
-  const contexts = inflected.sourceContexts.filter(({ sentence }) => !sentences.has(sentence.trim().toLowerCase()));
-  const tags = inflected.tags.filter((tag) => !word.tags.includes(tag));
-  const examples = mergeExamples(word.examples, withoutPlaceholders(inflected).examples).slice(word.examples.length);
+  const alreadyLinked = db
+    .select({ id: linked.id })
+    .from(linked)
+    .where(and(eq(linked.lessonId, lessonItems.lessonId), eq(linked.itemType, "vocab"), eq(linked.itemId, wordId)));
+
+  const saved = withoutPlaceholders(word.row);
+  const isExplained = hasSavedMeaning(saved);
+  const added: VocabRow = { ...withoutPlaceholders(inflected.row), ...(isExplained ? {} : explained) };
+  const sentences = new Set(saved.sourceContexts.map(({ sentence }) => sentence.trim().toLowerCase()));
+
   queries.push(
-    db
-      .update(lessonItems)
-      .set({ itemId: word.id })
-      .where(
-        and(
-          ofInflected,
-          notExists(
-            db
-              .select({ id: linked.id })
-              .from(linked)
-              .where(
-                and(
-                  eq(linked.lessonId, lessonItems.lessonId),
-                  eq(linked.itemType, "vocab"),
-                  eq(linked.itemId, word.id),
-                ),
-              ),
-          ),
-        ),
-      ),
-    db.delete(lessonItems).where(ofInflected),
+    db.update(lessonItems).set({ itemId: wordId }).where(and(linksOfInflected, notExists(alreadyLinked))),
+    db.delete(lessonItems).where(linksOfInflected),
     db
       .update(vocabItems)
       .set({
-        sourceContexts: sql`${vocabItems.sourceContexts} || ${sql.param(contexts, vocabItems.sourceContexts)}`,
-        tags: sql`${vocabItems.tags} || ${sql.param(tags, vocabItems.tags)}`,
-        // Details the learner saved with it, before it had a meaning.
-        examples: sql`${vocabItems.examples} || ${sql.param(examples, vocabItems.examples)}`,
-        mnemonicAr: sql`coalesce(${vocabItems.mnemonicAr}, ${inflected.mnemonicAr})`,
-        lookupStruggleCount: sql`${vocabItems.lookupStruggleCount} + ${inflected.lookupStruggleCount + 1}`,
+        ...(isExplained
+          ? {}
+          : { primaryMeaningAr: added.primaryMeaningAr, type: added.type, embedding: added.embedding }),
+        nuanceAr: saved.nuanceAr || added.nuanceAr,
+        ipa: saved.ipa || added.ipa,
+        mnemonicAr: saved.mnemonicAr || added.mnemonicAr,
+        cefrLevel: saved.cefrLevel ?? added.cefrLevel,
+        allMeanings: saved.allMeanings.length > 0 ? saved.allMeanings : added.allMeanings,
+        examples: mergeExamples(saved.examples, added.examples),
+        sourceContexts: [
+          ...saved.sourceContexts,
+          ...added.sourceContexts.filter(({ sentence }) => !sentences.has(sentence.trim().toLowerCase())),
+        ],
+        tags: [...new Set([...saved.tags, ...added.tags])],
+        lookupStruggleCount: saved.lookupStruggleCount + added.lookupStruggleCount + 1,
         updatedAt: nextUpdatedAt(now),
       })
-      .where(and(eq(vocabItems.id, word.id), stillWaiting)),
+      .where(eq(vocabItems.id, wordId)),
+    db.delete(vocabItems).where(eq(vocabItems.id, inflectedId)),
   );
-  const removed = db.delete(vocabItems).where(waiting).returning({ id: vocabItems.id });
-  const results = await db.batch([...queries, removed] as unknown as BatchQueries);
-  return (results.at(-1) as { id: string }[]).length > 0;
+
+  try {
+    await db.batch(queries as unknown as BatchQueries);
+    return true;
+  } catch (error) {
+    if (isPgError(error, DIVISION_BY_ZERO)) return false;
+    throw error;
+  }
 }

@@ -41,9 +41,10 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
 
   const db = getDb();
   const { vocabItems } = schema;
+  // As text: a Date would drop the microseconds the comparisons below need.
+  const versionedWord = { row: vocabItems, readVersion: sql<string>`${vocabItems.updatedAt}::text` };
   const rows = await db
-    // As text: a Date would drop the microseconds the comparison below needs.
-    .select({ row: vocabItems, readVersion: sql<string>`${vocabItems.updatedAt}::text` })
+    .select(versionedWord)
     .from(vocabItems)
     .where(
       and(
@@ -75,47 +76,50 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
       const term = data.term?.trim().replace(/\s+/g, " ") ?? "";
       const lemma = normalizeLemma(term);
       const renamed = !hasSavedMeaning(row) && lemma !== "" && lemma !== normalizeLemma(row.term);
+
+      const primaryMeaningAr = hasSavedMeaning(row) ? row.primaryMeaningAr : data.contextMeaningAr;
+      const saved = withoutPlaceholders(row);
+      const aiMeanings = Array.isArray(data.allMeanings) ? data.allMeanings : [];
+      const allMeanings = saved.allMeanings.length > 0 ? saved.allMeanings : aiMeanings;
+      const fillerMeaning = PLACEHOLDER_MEANING.test(row.primaryMeaningAr);
+      const embedding = await generateEmbedding768(`${renamed ? term : row.term} — ${primaryMeaningAr}`);
+      const explained = {
+        primaryMeaningAr,
+        nuanceAr: saved.nuanceAr || data.contextExplanationAr || null,
+        ipa: saved.ipa || data.ipa || null,
+        allMeanings,
+        type: refineVocabType(row, allMeanings),
+        examples: mergeExamples(
+          saved.examples,
+          aiMeanings.slice(0, 2).map((meaning) => ({
+            sentenceEn: meaning.exampleEn ?? "",
+            meaningAr: meaning.exampleAr ?? meaning.meaningAr,
+            contextTag: "everyday" as const,
+          })),
+        ),
+        // The level saved with a filler meaning was a guess.
+        cefrLevel: (fillerMeaning ? null : row.cefrLevel) ?? data.cefrLevel ?? row.cefrLevel,
+        ...(embedding ? { embedding } : {}),
+      };
+
       if (renamed) {
         const [word] = await db
-          .select()
+          .select(versionedWord)
           .from(vocabItems)
           .where(
             and(eq(vocabItems.userId, row.userId), eq(vocabItems.normalizedLemma, lemma), ne(vocabItems.id, row.id)),
           );
         if (word) {
-          if (await joinWords({ inflected: row, readVersion, word })) result.filled += 1;
+          if (await joinWords({ row, readVersion }, word, explained)) result.filled += 1;
           failuresInARow = 0;
           continue;
         }
       }
 
-      const primaryMeaningAr = hasSavedMeaning(row) ? row.primaryMeaningAr : data.contextMeaningAr;
-      const allMeanings = Array.isArray(data.allMeanings) ? data.allMeanings : [];
-      const saved = withoutPlaceholders(row);
-      const fillerMeaning = PLACEHOLDER_MEANING.test(row.primaryMeaningAr);
-      const embedding = await generateEmbedding768(`${renamed ? term : row.term} — ${primaryMeaningAr}`);
       const updated = await db
         .update(vocabItems)
         // Leaves updated_at alone: the vault sorts by it, and the learner did not touch the word.
-        .set({
-          ...(renamed ? { term, normalizedLemma: lemma } : {}),
-          primaryMeaningAr,
-          nuanceAr: saved.nuanceAr || data.contextExplanationAr || null,
-          ipa: saved.ipa || data.ipa || null,
-          allMeanings: saved.allMeanings.length > 0 ? saved.allMeanings : allMeanings,
-          type: refineVocabType(row, saved.allMeanings.length > 0 ? saved.allMeanings : allMeanings),
-          examples: mergeExamples(
-            saved.examples,
-            allMeanings.slice(0, 2).map((meaning) => ({
-              sentenceEn: meaning.exampleEn ?? "",
-              meaningAr: meaning.exampleAr ?? meaning.meaningAr,
-              contextTag: "everyday" as const,
-            })),
-          ),
-          // The level saved with a filler meaning was a guess.
-          cefrLevel: (fillerMeaning ? null : row.cefrLevel) ?? data.cefrLevel ?? row.cefrLevel,
-          ...(embedding ? { embedding } : {}),
-        })
+        .set({ ...(renamed ? { term, normalizedLemma: lemma } : {}), ...explained })
         .where(
           and(
             eq(vocabItems.id, row.id),
