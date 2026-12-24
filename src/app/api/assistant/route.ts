@@ -86,7 +86,9 @@ function buildDeterministicRagReply(
   // 2. Quiz me on words I struggled with / flashcards
   if (/(quiz|struggle|words|vocab|flashcard|lapsed|اختبر|كلمات)/.test(lower)) {
     const vocabList =
-      topStruggleVocab.length > 0 ? topStruggleVocab : ctx.topVocabMatches.slice(0, 3);
+      topStruggleVocab.length > 0
+        ? topStruggleVocab
+        : ctx.topVocabMatches.filter((v) => v.type !== "correction").slice(0, 3);
     const quizLines = vocabList
       .map(
         (v, idx) =>

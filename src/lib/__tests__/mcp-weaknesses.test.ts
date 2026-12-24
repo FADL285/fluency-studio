@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as assistantPost } from "@/app/api/assistant/route";
 import { POST as mcpPost } from "@/app/api/mcp/route";
 import { logGrammarMistakeWithFsrs } from "@/lib/capture/capture-service";
 import { getDb, schema } from "@/lib/db";
@@ -182,6 +183,8 @@ describe("a struggling word", () => {
       card("forgotten", "vocab_listen", 2),
       card("fine", "vocab", 0),
     ]);
+    const { strugglingWords } = await buildRagContextAndRetrieve(DEMO_USER_ID, "quiz me");
+    expect(strugglingWords[0]).toMatchObject({ term: "forgotten", lapses: 3 });
     const { connector, tutor, coaching } = await everyAnswer();
     expect(connector).toEqual(["forgotten", "looked-up"]);
     expect(tutor).toEqual(["forgotten", "looked-up"]);
@@ -201,5 +204,19 @@ describe("a struggling word", () => {
       await logGrammarMistakeWithFsrs({ userId: DEMO_USER_ID, userSentence: "I am agree", correctedSentence: "I agree" });
     }
     expect(await everyAnswer()).toEqual({ connector: [], tutor: [], coaching: "" });
+  });
+
+  it("is not made up from a saved correction when the tutor quizzes without the AI", async () => {
+    await getDb().insert(vocabItems).values(word("bottleneck"));
+    await logGrammarMistakeWithFsrs({ userId: DEMO_USER_ID, userSentence: "I am agree", correctedSentence: "I agree" });
+    const response = await assistantPost(
+      new Request("http://localhost:3000/api/assistant", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "send", message: "quiz me on my words" }),
+      }),
+    );
+    const { assistantMessage } = await response.json();
+    expect(assistantMessage.citations).toEqual(["Vocab: bottleneck (0x struggle)"]);
   });
 });
