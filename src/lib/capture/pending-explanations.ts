@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, notLike, or, sql } from "drizzle-orm";
+import { and, eq, ne, notLike, or, sql } from "drizzle-orm";
 import { UnusableAnswerError } from "@/lib/ai/cache";
 import { analyzeWordWithAi } from "@/lib/ai/client";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
@@ -11,8 +11,9 @@ import {
   withoutPlaceholders,
 } from "@/lib/ai/placeholder";
 import { AiQuotaExceededError } from "@/lib/ai/quota";
+import { joinWords } from "@/lib/capture/join-words";
 import { getDb, schema } from "@/lib/db";
-import { mergeExamples } from "@/lib/fsrs/dedup";
+import { mergeExamples, normalizeLemma } from "@/lib/fsrs/dedup";
 import { refineVocabType } from "@/lib/utils";
 
 /** Few enough to leave most of Gemini's free daily requests to the learner. */
@@ -30,6 +31,9 @@ export interface FillResult {
  * Explains words that were saved while the AI did not answer. Replaces only what is
  * missing or filler: a learner's own meaning and the review schedule stay as they are, and
  * a word edited while the AI was thinking is left alone.
+ *
+ * Only the AI knows that "mulled over" is "mull over", so the word also gets its dictionary form
+ * here. If that form is already saved, the two are one word and are joined.
  */
 export async function fillPendingExplanations(deadline: number): Promise<FillResult> {
   const result: FillResult = { pending: 0, filled: 0, failed: 0 };
@@ -68,15 +72,33 @@ export async function fillPendingExplanations(deadline: number): Promise<FillRes
       });
       if (!data.contextMeaningAr?.trim()) throw new Error("The AI answered without a meaning.");
 
+      const term = data.term?.trim().replace(/\s+/g, " ") ?? "";
+      const lemma = normalizeLemma(term);
+      const renamed = !hasSavedMeaning(row) && lemma !== "" && lemma !== normalizeLemma(row.term);
+      if (renamed) {
+        const [word] = await db
+          .select()
+          .from(vocabItems)
+          .where(
+            and(eq(vocabItems.userId, row.userId), eq(vocabItems.normalizedLemma, lemma), ne(vocabItems.id, row.id)),
+          );
+        if (word) {
+          if (await joinWords({ inflected: row, readVersion, word })) result.filled += 1;
+          failuresInARow = 0;
+          continue;
+        }
+      }
+
       const primaryMeaningAr = hasSavedMeaning(row) ? row.primaryMeaningAr : data.contextMeaningAr;
       const allMeanings = Array.isArray(data.allMeanings) ? data.allMeanings : [];
       const saved = withoutPlaceholders(row);
       const fillerMeaning = PLACEHOLDER_MEANING.test(row.primaryMeaningAr);
-      const embedding = await generateEmbedding768(`${row.term} — ${primaryMeaningAr}`);
+      const embedding = await generateEmbedding768(`${renamed ? term : row.term} — ${primaryMeaningAr}`);
       const updated = await db
         .update(vocabItems)
         // Leaves updated_at alone: the vault sorts by it, and the learner did not touch the word.
         .set({
+          ...(renamed ? { term, normalizedLemma: lemma } : {}),
           primaryMeaningAr,
           nuanceAr: saved.nuanceAr || data.contextExplanationAr || null,
           ipa: saved.ipa || data.ipa || null,

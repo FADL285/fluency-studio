@@ -66,7 +66,7 @@ export interface MergeOrCreateVocabResult {
 
 type ExplanationFields = Pick<
   VocabItemDto,
-  "type" | "ipa" | "cefrLevel" | "primaryMeaningAr" | "nuanceAr" | "allMeanings" | "examples"
+  "term" | "normalizedLemma" | "type" | "ipa" | "cefrLevel" | "primaryMeaningAr" | "nuanceAr" | "allMeanings" | "examples"
 >;
 
 function buildSourceContext(
@@ -159,6 +159,8 @@ export async function mergeOrCreateVocabItem({
       ...(!existing.ipa && incoming.ipa ? { ipa: incoming.ipa } : {}),
       ...(fillMeaning
         ? {
+            // Found by what was typed: only now does the AI name its dictionary form.
+            ...(existing.normalizedLemma !== normalized ? { term: cleanedTerm, normalizedLemma: normalized } : {}),
             primaryMeaningAr: incoming.primaryMeaningAr,
             // Never the level read earlier: the row may have a newer one by now.
             ...(incoming.cefrLevel ? { cefrLevel: incoming.cefrLevel } : {}),

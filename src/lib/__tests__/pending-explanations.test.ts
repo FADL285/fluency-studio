@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { generateForTask } = vi.hoisted(() => ({ generateForTask: vi.fn() }));
@@ -13,7 +13,7 @@ import { fillPendingExplanations } from "@/lib/capture/pending-explanations";
 import { getDb, rowToVocabDto, schema } from "@/lib/db";
 import { DEMO_USER_ID } from "@/lib/demo/seed-data";
 
-const { vocabItems, fsrsCards } = schema;
+const { vocabItems, fsrsCards, reviewLogs, lessonItems, courses, courseLessons } = schema;
 const soon = () => Date.now() + 60_000;
 
 const answer = {
@@ -96,6 +96,111 @@ describe("saving a word while the AI is down", () => {
     aiAnswers();
     await captureAndSchedule({ userId: DEMO_USER_ID, text: "throat", contextSentence: "My throat is dry." });
     expect(await read(first.item.id)).toMatchObject({ primaryMeaningAr: "الزور", ipa: "/θroʊt/", cefrLevel: "A2" });
+  });
+});
+
+describe("an inflected word saved while the AI is down", () => {
+  const userId = DEMO_USER_ID;
+  const say = (text: string, contextSentence: string) => captureAndSchedule({ userId, text, contextSentence });
+  const aiNames = (term: string) =>
+    generateForTask.mockResolvedValue({ text: JSON.stringify({ ...answer, term, contextMeaningAr: "يفكر كويس" }) });
+  const words = (...lemmas: string[]) =>
+    getDb().select().from(vocabItems).where(and(eq(vocabItems.userId, userId), inArray(vocabItems.normalizedLemma, lemmas)));
+  const cardsOf = (id: string) => getDb().select().from(fsrsCards).where(eq(fsrsCards.itemId, id));
+  beforeEach(async () => {
+    await getDb().delete(schema.aiCache);
+    await getDb().delete(fsrsCards);
+  });
+
+  /** Marks a word's card as reviewed `reps` times, with one logged review. */
+  async function reviewed(itemId: string, reps: number, due: string) {
+    const [card] = await cardsOf(itemId);
+    await getDb().update(fsrsCards).set({ reps, stability: reps, due: new Date(due) }).where(eq(fsrsCards.id, card.id));
+    await getDb().insert(reviewLogs).values({
+      id: `log-${itemId}`, cardId: card.id, userId, rating: 3, state: 2, due: new Date(due), stability: reps, difficulty: 5,
+    });
+  }
+
+  it("takes its dictionary form once the AI explains it", async () => {
+    aiIsDown();
+    const { item } = await say("mulled over", "She mulled over the offer.");
+    aiNames("mull over");
+    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 1, failed: 0 });
+    expect(await read(item.id)).toMatchObject({ term: "mull over", normalizedLemma: "mull over", primaryMeaningAr: "يفكر كويس" });
+    expect(await say("mull over", "I need to mull over it.")).toMatchObject({ status: "deduplicated", item: { id: item.id } });
+  });
+
+  it("takes it as well when the learner saves the word again", async () => {
+    aiIsDown();
+    const { item } = await say("went over", "We went over the plan.");
+    aiNames("go over");
+    await say("went over", "They went over it twice.");
+    expect(await read(item.id)).toMatchObject({ term: "go over", normalizedLemma: "go over" });
+  });
+
+  it("joins the word already saved under its dictionary form, with its contexts, lessons and reviews", async () => {
+    aiIsDown();
+    const early = await say("mulled over", "She mulled over the offer.");
+    await reviewed(early.item.id, 4, "2030-01-01");
+    const mine = { sentenceEn: "Mull it over.", meaningAr: "فكّر فيها", contextTag: "everyday" as const };
+    await getDb().update(vocabItems).set({ mnemonicAr: "مول", examples: [mine] }).where(eq(vocabItems.id, early.item.id));
+    aiNames("mull over");
+    const { item, status } = await say("mull over", "I need to mull over it.");
+    expect(status).toBe("created");
+    const lesson = (id: string, lessonId: string, itemId: string) => ({ id, lessonId, userId, itemType: "vocab" as const, itemId });
+    await getDb().insert(courses).values({ id: "c-merge", userId, title: "Course" });
+    await getDb().insert(courseLessons).values(
+      ["l1", "l2"].map((id) => ({ id, courseId: "c-merge", userId, title: id })),
+    );
+    await getDb().insert(lessonItems).values([
+      lesson("li1", "l1", early.item.id), lesson("li2", "l2", early.item.id), lesson("li3", "l2", item.id),
+    ]);
+
+    expect(await fillPendingExplanations(soon())).toEqual({ pending: 1, filled: 1, failed: 0 });
+
+    const saved = await words("mulled over", "mull over");
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ id: item.id, primaryMeaningAr: "يفكر كويس", lookupStruggleCount: 1, mnemonicAr: "مول" });
+    expect(saved[0].examples).toContainEqual(mine);
+    expect(saved[0].sourceContexts.map(({ sentence }) => sentence).sort()).toEqual([
+      "I need to mull over it.", "She mulled over the offer.",
+    ]);
+    // The schedule with more reviews behind it stays, pulled closer as for any word saved again.
+    const [card, ...others] = await cardsOf(item.id);
+    expect(others).toEqual([]);
+    expect(card).toMatchObject({ id: early.card.id, reps: 4 });
+    expect(card.due.getTime()).toBeLessThan(new Date("2030-01-01").getTime());
+    expect(await cardsOf(early.item.id)).toEqual([]);
+    const links = await getDb().select().from(lessonItems).where(inArray(lessonItems.lessonId, ["l1", "l2"]));
+    expect(links.map(({ lessonId, itemId }) => [lessonId, itemId]).sort()).toEqual([["l1", item.id], ["l2", item.id]]);
+  });
+
+  it("keeps every logged review when the other card has more behind it", async () => {
+    aiNames("mull over");
+    const { item, card } = await say("mull over", "I need to mull over it.");
+    await reviewed(item.id, 6, "2030-01-01");
+    aiIsDown();
+    const late = await say("mulled over", "She mulled over the offer.");
+    await reviewed(late.item.id, 1, "2029-01-01");
+    aiNames("mull over");
+    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 1 });
+    expect(await cardsOf(item.id)).toMatchObject([{ id: card.id, reps: 6 }]);
+    const logs = await getDb().select().from(reviewLogs).where(eq(reviewLogs.cardId, card.id));
+    expect(logs.map(({ id }) => id).sort()).toEqual([`log-${item.id}`, `log-${late.item.id}`].sort());
+  });
+
+  it("stays apart when the learner wrote its explanation while the AI was thinking", async () => {
+    aiNames("mull over");
+    await say("mull over", "I need to mull over it.");
+    aiIsDown();
+    const { item } = await say("mulled over", "She mulled over the offer.");
+    generateForTask.mockImplementation(async () => {
+      await getDb().update(vocabItems).set({ primaryMeaningAr: "معنايا", updatedAt: new Date("2031-01-01") }).where(eq(vocabItems.id, item.id));
+      return { text: JSON.stringify({ ...answer, term: "mull over" }) };
+    });
+    expect(await fillPendingExplanations(soon())).toMatchObject({ filled: 0, failed: 0 });
+    expect(await read(item.id)).toMatchObject({ term: "mulled over", primaryMeaningAr: "معنايا" });
+    expect(await cardsOf(item.id)).toHaveLength(1);
   });
 });
 
@@ -196,6 +301,7 @@ describe("the hourly job", () => {
     generateForTask.mockImplementation(async (_ai, _user, _task, { contents }) => ({
       text: JSON.stringify({
         ...answer,
+        term: contents.includes("bullet") ? "bite the bullet" : "scope creep",
         allMeanings: [{ ...answer.allMeanings[0], partOfSpeech: contents.includes("bullet") ? "idiom" : "noun" }],
       }),
     }));

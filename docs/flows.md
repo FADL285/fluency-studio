@@ -166,6 +166,12 @@ hour `GET /api/cron/pending-words` (`lib/capture/pending-explanations.ts`) asks
 the AI again for up to 10 such words. It fills only what is missing, skips a
 word the learner edited meanwhile, and does not touch the review schedule.
 
+Without the AI the app can't tell that "mulled over" is "mull over", so such a
+word keeps the form that was typed until its explanation arrives, and then takes
+its dictionary form. If that form was saved in the meantime, the two are joined
+(`lib/capture/join-words.ts`): contexts, tags, examples and lessons move to one
+word, the card with more reviews stays, and no logged review is lost.
+
 ## Tracking weak sounds
 
 `lib/speaking/weak-sounds.ts` is the only place that saves the sounds a learner
