@@ -5,6 +5,7 @@ import { readBase64Upload, type AiAttachment } from "@/lib/ai/attachment";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { isDemoMode } from "@/lib/db";
 import { buildTurnMicroTipAr } from "@/lib/speaking/analysis";
+import { coachPlanInstructions } from "@/lib/speaking/practice-plan";
 import { getPersonaById } from "@/lib/speaking/store";
 import type { SpeakingPersonaId, SpeakingTurnMessage } from "@/lib/speaking/types";
 import type { AccentPreference } from "@/lib/types/domain";
@@ -139,7 +140,7 @@ function buildPersonaFallbackReply(params: {
   return friendFollowUps[userTurnIndex % friendFollowUps.length];
 }
 
-function askCoach(params: {
+async function askCoach(params: {
   userId: string;
   personaId: SpeakingPersonaId;
   accent: AccentPreference;
@@ -151,7 +152,10 @@ function askCoach(params: {
   const extraInstructions = [
     `Current roleplay persona: ${persona.name} (${persona.systemPromptHint})`,
     `Target accent: ${params.accent === "UK" ? "British English (UK)" : "American English (US)"}`,
-  ].join("\n");
+    await coachPlanInstructions(params.userId),
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const recentHistory = params.history
     .slice(-8)

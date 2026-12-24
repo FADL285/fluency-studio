@@ -15,6 +15,7 @@ import {
 } from "@/lib/courses/store";
 import { reviewCardForUser } from "@/lib/fsrs/review-card";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
+import { fail, ok } from "@/lib/mcp/answer";
 import { getReminderTimeZone } from "@/lib/reminders/store";
 import type { FsrsDueCardView, FsrsItemType } from "@/lib/types/domain";
 
@@ -79,11 +80,6 @@ const recordReviewSchema = z.object({
     .enum(["again", "hard", "good", "easy"])
     .describe("again: forgot or wrong. hard: right with real effort. good: right. easy: right at once."),
 });
-
-const ok = (data: unknown) => ({
-  content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
-});
-const fail = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
 
 /** What the learner has to do for each kind of card. */
 const ASK: Partial<Record<FsrsItemType, string>> = {

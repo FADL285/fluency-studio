@@ -1,0 +1,176 @@
+import "server-only";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { getLessonItemIds } from "@/lib/courses/store";
+import { getDb, schema } from "@/lib/db";
+import { normalizeLemma } from "@/lib/fsrs/dedup";
+import { findStrugglingWords } from "@/lib/fsrs/struggling-words";
+import { extractUserSpeechFromTranscript } from "@/lib/speaking/analysis";
+
+/**
+ * What the learner should practice in their next conversation. The coach on the Speak page
+ * and assistants such as ChatGPT follow the same plan.
+ */
+export interface PracticePlan {
+  /** The lesson the plan is built on, or null when the learner has none with content. */
+  lesson: { id: string; title: string; courseTitle: string } | null;
+  words: { term: string; meaningAr: string; reason: "lesson" | "struggling" | "recent" }[];
+  grammar: { title: string; explanationAr: string; example: string | null }[];
+  mistakes: { userSentence: string; correctedSentence: string; explanationAr: string }[];
+  weakSounds: { sound: string; exampleWord: string; tipAr: string }[];
+  lastSession: { topic: string; date: string; summaryAr: string } | null;
+}
+
+const MAX_LESSON_WORDS = 5;
+const MAX_WORDS = 8;
+const MAX_RULES = 2;
+const MAX_MISTAKES = 4;
+const MAX_SOUNDS = 2;
+/** Words said in this many last sessions wait behind the others. */
+const RECENT_SESSIONS = 3;
+
+/** Lower case words with single spaces around each, so " risk " never matches "asterisk". */
+const spaced = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, " ").trim()} `;
+
+/** Builds the plan from the given lesson, or the last one used. Null when that lesson doesn't exist. */
+export async function getPracticePlan(userId: string, lessonId?: string): Promise<PracticePlan | null> {
+  const db = getDb();
+  const { vocabItems, fsrsCards, grammarNotes, speakingCorrections, speakingSessions, pronunciationWeaknesses } = schema;
+  const [lesson, vocab, cards, corrections, sounds, sessions] = await Promise.all([
+    getLessonItemIds(userId, lessonId),
+    db
+      .select({
+        id: vocabItems.id,
+        term: vocabItems.term,
+        type: vocabItems.type,
+        meaningAr: vocabItems.primaryMeaningAr,
+        lookupStruggleCount: vocabItems.lookupStruggleCount,
+      })
+      .from(vocabItems)
+      .where(eq(vocabItems.userId, userId))
+      .orderBy(desc(vocabItems.createdAt)),
+    db
+      .select({ itemId: fsrsCards.itemId, itemType: fsrsCards.itemType, lapses: fsrsCards.lapses })
+      .from(fsrsCards)
+      .where(eq(fsrsCards.userId, userId)),
+    db
+      .select()
+      .from(speakingCorrections)
+      .where(eq(speakingCorrections.userId, userId))
+      .orderBy(desc(speakingCorrections.createdAt))
+      .limit(20),
+    db
+      .select()
+      .from(pronunciationWeaknesses)
+      .where(eq(pronunciationWeaknesses.userId, userId))
+      .orderBy(desc(pronunciationWeaknesses.errorCount))
+      .limit(MAX_SOUNDS),
+    db
+      .select({
+        topic: speakingSessions.topic,
+        transcript: speakingSessions.transcript,
+        feedbackAr: speakingSessions.feedbackAr,
+        createdAt: speakingSessions.createdAt,
+      })
+      .from(speakingSessions)
+      .where(eq(speakingSessions.userId, userId))
+      .orderBy(desc(speakingSessions.createdAt))
+      .limit(RECENT_SESSIONS),
+  ]);
+  if (lessonId && !lesson) return null;
+
+  const rules =
+    lesson && lesson.grammarIds.length > 0
+      ? await db
+          .select()
+          .from(grammarNotes)
+          .where(and(eq(grammarNotes.userId, userId), inArray(grammarNotes.id, lesson.grammarIds)))
+          .limit(MAX_RULES)
+      : [];
+
+  const said = sessions.map((session) => spaced(extractUserSpeechFromTranscript(session.transcript))).join("");
+  const wasSaid = (word: { term: string }) => said.includes(spaced(word.term));
+  const unsaidFirst = <Word extends { term: string }>(words: Word[]) => [
+    ...words.filter((word) => !wasSaid(word)),
+    ...words.filter(wasSaid),
+  ];
+
+  const struggling = findStrugglingWords(vocab, cards);
+  const lessonIds = new Set(lesson?.vocabIds);
+  const inLesson = (word: { id: string }) => lessonIds.has(word.id);
+  const strugglingIds = new Set(struggling.map((word) => word.id));
+  const lessonWords = unsaidFirst([
+    ...struggling.filter(inLesson),
+    ...vocab.filter((word) => inLesson(word) && word.type !== "correction" && !strugglingIds.has(word.id)),
+  ]).slice(0, MAX_LESSON_WORDS);
+  const words: PracticePlan["words"] = [
+    ...lessonWords.map((word) => ({ ...word, reason: "lesson" as const })),
+    ...unsaidFirst(struggling.filter((word) => !inLesson(word))).map((word) => ({ ...word, reason: "struggling" as const })),
+  ]
+    .slice(0, MAX_WORDS)
+    .map(({ term, meaningAr, reason }) => ({ term, meaningAr, reason }));
+  if (words.length === 0) {
+    // Nothing from a lesson and nothing hard yet: use what was saved last.
+    const saved = vocab.filter((word) => word.type !== "correction");
+    words.push(
+      ...unsaidFirst(saved)
+        .slice(0, MAX_LESSON_WORDS)
+        .map(({ term, meaningAr }) => ({ term, meaningAr, reason: "recent" as const })),
+    );
+  }
+
+  const seen = new Set<string>();
+  const mistakes = corrections.filter((row) => {
+    const key = normalizeLemma(row.correctedSentence);
+    if (seen.has(key) || normalizeLemma(row.userSentence) === key) return false;
+    seen.add(key);
+    return true;
+  });
+  const serious = (row: { severity: string }) => row.severity === "high";
+
+  const last = sessions[0];
+  return {
+    lesson: lesson && { id: lesson.lesson.id, title: lesson.lesson.title, courseTitle: lesson.course.title },
+    words,
+    grammar: rules.map((rule) => ({
+      title: rule.title,
+      explanationAr: rule.explanationAr,
+      example: rule.examples[0]?.sentenceEn ?? null,
+    })),
+    mistakes: [...mistakes.filter(serious), ...mistakes.filter((row) => !serious(row))]
+      .slice(0, MAX_MISTAKES)
+      .map(({ userSentence, correctedSentence, explanationAr }) => ({ userSentence, correctedSentence, explanationAr })),
+    // Sounds without errors are starter drills, not weaknesses.
+    weakSounds: sounds
+      .filter((row) => row.errorCount > 0)
+      .map((row) => ({ sound: row.phonemeOrPattern, exampleWord: row.exampleWord, tipAr: row.tipAr })),
+    lastSession: last
+      ? { topic: last.topic, date: last.createdAt.toISOString().slice(0, 10), summaryAr: last.feedbackAr }
+      : null,
+  };
+}
+
+/**
+ * The plan as instructions for the coach on the Speak page, or an empty string when there is
+ * nothing to add. A plan that can't be read never stops the conversation.
+ */
+export async function coachPlanInstructions(userId: string): Promise<string> {
+  const plan = await getPracticePlan(userId).catch((error: unknown) => {
+    console.error("[speaking] loading the practice plan failed", error);
+    return null;
+  });
+  if (!plan) return "";
+
+  const lines = [
+    plan.lesson && `- Topic of their last lesson: ${plan.lesson.title}`,
+    plan.words.length > 0 && `- Words to get them to use: ${plan.words.map((word) => word.term).join("; ")}`,
+    plan.grammar.length > 0 && `- Grammar to get them to use: ${plan.grammar.map((rule) => rule.title).join("; ")}`,
+    plan.mistakes.length > 0 &&
+      `- Mistakes they made before: ${plan.mistakes.map((m) => `"${m.userSentence}" (correct: "${m.correctedSentence}")`).join("; ")}`,
+  ].filter(Boolean);
+  if (lines.length === 0) return "";
+  return [
+    "What this learner is practicing now:",
+    ...lines,
+    "Stay in your role. Ask questions that give them a natural chance to use one or two of these at a time, where they fit the conversation. Don't list them or say that you have a plan.",
+  ].join("\n");
+}

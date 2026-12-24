@@ -371,6 +371,8 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
  * Finalizes and persists a speaking session, its extracted corrections, and detected weak sounds.
  */
 export async function saveSpeakingSessionForUser(params: {
+  /** Set to make a repeated save fail instead of adding the session twice. */
+  id?: string;
   userId: string;
   personaId: SpeakingPersonaId;
   mode: "live" | "push_to_talk" | "ielts_mock" | "text";
@@ -390,7 +392,7 @@ export async function saveSpeakingSessionForUser(params: {
 }> {
   const now = new Date();
   const persona = getPersonaById(params.personaId);
-  const sessionId = crypto.randomUUID();
+  const sessionId = params.id ?? crypto.randomUUID();
 
   const session: SpeakingSessionDto = {
     id: sessionId,
@@ -417,12 +419,13 @@ export async function saveSpeakingSessionForUser(params: {
       explanationAr: item.explanationAr,
       severity: item.severity,
       savedToFsrs: savedLemmas.has(normalizeLemma(item.correctedSentence)),
-      createdAt: new Date(now.getTime() + idx).toISOString(),
+      // Lists show the newest first, so this keeps them in the order they were reported.
+      createdAt: new Date(now.getTime() - idx).toISOString(),
     }),
   );
 
   const db = getDb();
-  await db.insert(schema.speakingSessions).values({
+  const sessionInsert = db.insert(schema.speakingSessions).values({
     id: session.id,
     userId: params.userId,
     topic: session.topic,
@@ -438,19 +441,25 @@ export async function saveSpeakingSessionForUser(params: {
   });
 
   if (correctionDtos.length > 0) {
-    await db.insert(schema.speakingCorrections).values(
-      correctionDtos.map((item) => ({
-        id: item.id,
-        sessionId: session.id,
-        userId: params.userId,
-        userSentence: item.userSentence,
-        correctedSentence: item.correctedSentence,
-        errorType: item.errorType,
-        explanationAr: item.explanationAr,
-        severity: item.severity,
-        createdAt: now,
-      })),
-    );
+    // The session and its corrections land together, so a retry never finds half of them.
+    await db.batch([
+      sessionInsert,
+      db.insert(schema.speakingCorrections).values(
+        correctionDtos.map((item) => ({
+          id: item.id,
+          sessionId: session.id,
+          userId: params.userId,
+          userSentence: item.userSentence,
+          correctedSentence: item.correctedSentence,
+          errorType: item.errorType,
+          explanationAr: item.explanationAr,
+          severity: item.severity,
+          createdAt: new Date(item.createdAt),
+        })),
+      ),
+    ]);
+  } else {
+    await sessionInsert;
   }
 
   const detectedWeakSounds = await recordWeakSounds(params.userId, params.detectedWeakSounds);

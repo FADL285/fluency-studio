@@ -166,6 +166,21 @@ hour `GET /api/cron/pending-words` (`lib/capture/pending-explanations.ts`) asks
 the AI again for up to 10 such words. It fills only what is missing, skips a
 word the learner edited meanwhile, and does not touch the review schedule.
 
+## Practicing speaking
+
+The learner can practice with the coach on the Speak page or with an assistant
+such as ChatGPT or Gemini. Both follow the same plan
+(`lib/speaking/practice-plan.ts`): the last lesson's topic, words and rules, the
+words the learner struggles with, and mistakes to stop repeating. Words the
+learner said in the last sessions go to the back of the line.
+
+An assistant reads the plan with `get_speaking_plan`, holds the conversation
+itself, and sends the result with `save_speaking_session`
+(`lib/speaking/assistant-session.ts`). The session appears on the Speak page like
+any other. Its three most serious corrections become review cards and the rest are
+only logged. The session's id comes from its transcript, so a repeated call saves
+nothing twice and only adds cards that are missing.
+
 ## Tracking weak sounds
 
 `lib/speaking/weak-sounds.ts` is the only place that saves the sounds a learner
@@ -174,7 +189,7 @@ errors add up on one row.
 
 - An error is counted only when a recording or a spoken conversation showed it:
   the AI listened to a shadowing recording, or read the transcript of a spoken
-  session. Tips for a sentence nobody read aloud, a typed conversation and the
+  session, or an assistant reported it after a spoken practice. Tips for a sentence nobody read aloud, a typed conversation and the
   rule-based report used when the AI is down add nothing.
 - An error lowers the sound's mastery. Only a drill sets its last practice date
   and raises mastery.

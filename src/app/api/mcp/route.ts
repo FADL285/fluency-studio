@@ -11,6 +11,7 @@ import {
 } from "@/lib/capture/capture-service";
 import { mcpToolSchemas } from "@/lib/capture/schemas";
 import { updateVocabForUser, VocabEditConflictError } from "@/lib/capture/update-vocab";
+import { registerSpeakingTools } from "@/lib/mcp/speaking-tools";
 import { registerStudyTools } from "@/lib/mcp/study-tools";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
@@ -31,10 +32,13 @@ const CATEGORY_ERROR_TYPES = {
 } as const;
 
 function createFluencyMcpServer(userId: string): McpServer {
-  const server = new McpServer({
-    name: "fluency-studio",
-    version: "1.0.0",
-  });
+  const server = new McpServer(
+    { name: "fluency-studio", version: "1.0.0" },
+    {
+      instructions:
+        "Fluency Studio is the learner's English study app. When they want to practice speaking, or ask what to talk about, call get_speaking_plan and hold the conversation yourself. When they finish or ask you to save, call save_speaking_session once.",
+    },
+  );
 
   server.registerTool(
     "save_vocabulary_item",
@@ -158,7 +162,7 @@ function createFluencyMcpServer(userId: string): McpServer {
     {
       title: "Log Grammar or Speaking Mistake",
       description:
-        "Record a learner's English mistake alongside the natural corrected version and Egyptian Arabic explanation, creating an FSRS correction card.",
+        "Record a learner's English mistake alongside the natural corrected version and Egyptian Arabic explanation, creating an FSRS correction card. After a speaking practice, send its corrections with save_speaking_session instead.",
       inputSchema: mcpToolSchemas.log_grammar_mistake,
     },
     async (args) => {
@@ -364,6 +368,7 @@ function createFluencyMcpServer(userId: string): McpServer {
   );
 
   registerStudyTools(server, userId);
+  registerSpeakingTools(server, userId);
   return server;
 }
 
