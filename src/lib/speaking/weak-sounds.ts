@@ -28,6 +28,10 @@ interface KnownSound {
   };
 }
 
+/** Matches `sound`, alone or against `other`. Against any third sound it is a different mistake. */
+const contrast = (sound: string, other: string): RegExp =>
+  new RegExp(`^(?!.*/(?!(?:${sound}|${other})/)[^/\\s]+/).*/${sound}/`);
+
 /** The first match wins, so a name that mentions both "th" sounds is the voiceless one. */
 const KNOWN_SOUNDS: KnownSound[] = [
   {
@@ -49,7 +53,7 @@ const KNOWN_SOUNDS: KnownSound[] = [
   },
   {
     name: "/p/ vs /b/",
-    matches: /\/pʰ?\/|aspirated p/,
+    matches: new RegExp(`${contrast("pʰ?", "b").source}|aspirated p`),
     label: "Aspirated P (/pʰ/) vs /b/",
     drillSentences: [
       "Please prepare the deployment plan and put the paper on the desk.",
@@ -100,7 +104,7 @@ const KNOWN_SOUNDS: KnownSound[] = [
   },
   {
     name: "/v/ vs /f/",
-    matches: /\/v\/(?!.*\/w\/)|^\/f\/ vs/,
+    matches: contrast("v", "f"),
     label: "Voiced Labiodental V (/v/) vs /f/",
     drillSentences: [
       "We verify every server invoice before we leave the office.",
@@ -117,7 +121,7 @@ const KNOWN_SOUNDS: KnownSound[] = [
   },
   {
     name: "/æ/ vs /e/",
-    matches: /\/æ\/(?!.*\/ʌ\/)/,
+    matches: contrast("æ", "[eɛ]"),
     label: "Open-Mid Front Vowel (/æ/) vs /e/",
     drillSentences: [
       "Dan plans to send back a compact crash track sample.",

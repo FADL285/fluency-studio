@@ -13,7 +13,7 @@ import { eq } from "drizzle-orm";
 import { POST as shadowing } from "@/app/api/shadowing/evaluate/route";
 import { POST as finishSession } from "@/app/api/speaking/session/route";
 import { getDb, schema } from "@/lib/db";
-import { getWeakSoundsForUser, practiceWeakSoundForUser, recordWeakSounds } from "@/lib/speaking/weak-sounds";
+import { getWeakSoundsForUser, practiceWeakSoundForUser, recordWeakSounds, weakSoundName } from "@/lib/speaking/weak-sounds";
 
 const USER = "learner-sounds";
 const AUDIO = { audioBase64: "UklGRiQAAABXQVZFZm10IBAAAAABAAEA", mimeType: "audio/webm" };
@@ -48,6 +48,14 @@ it("counts one sound once, whatever name it was reported under", async () => {
 it("keeps sounds apart that only look alike, and sounds it does not know", async () => {
   await recordWeakSounds(USER, [heard("/ð/ vs /z/ (voiced th)"), heard("/v/ vs /w/"), heard("Diphthong /əʊ/")]);
   expect(await errors()).toEqual({ "/ð/ vs /z/": 1, "/v/ vs /w/": 1, "Diphthong /əʊ/": 1 });
+});
+
+it("reads a contrast in either order, and does not mix it up with another one", () => {
+  for (const name of ["/v/ vs /f/", "/f/ vs /v/", "/v/ and /f/", "/v/"]) expect(weakSoundName(name)).toBe("/v/ vs /f/");
+  for (const name of ["/æ/ vs /e/", "/e/ vs /æ/"]) expect(weakSoundName(name)).toBe("/æ/ vs /e/");
+  for (const name of ["/w/ vs /v/", "/v/ vs /b/", "/f/ vs /p/", "/ʌ/ vs /æ/", "/æ/ vs /ʌ/"]) {
+    expect(weakSoundName(name)).toBe(name);
+  }
 });
 
 it("lowers mastery on an error but does not count it as practice", async () => {
