@@ -45,7 +45,7 @@ function buildDeterministicRagReply(
   const lower = query.toLowerCase();
   const { snapshot } = ctx;
   const topCorrections = ctx.recentCorrections.slice(0, 2);
-  const topStruggleVocab = ctx.lapsedOrStruggleVocab.slice(0, 3);
+  const topStruggleVocab = ctx.strugglingWords.slice(0, 3);
   const topWeakSound = ctx.weakSounds[0];
 
   const baseCitations = ctx.retrievedChunks.slice(0, 4).map((c) => c.label);
@@ -86,17 +86,19 @@ function buildDeterministicRagReply(
   // 2. Quiz me on words I struggled with / flashcards
   if (/(quiz|struggle|words|vocab|flashcard|lapsed|اختبر|كلمات)/.test(lower)) {
     const vocabList =
-      topStruggleVocab.length > 0 ? topStruggleVocab : ctx.topVocabMatches.slice(0, 3);
+      topStruggleVocab.length > 0
+        ? topStruggleVocab
+        : ctx.topVocabMatches.filter((v) => v.type !== "correction").slice(0, 3);
     const quizLines = vocabList
       .map(
         (v, idx) =>
-          `${idx + 1}) كلمة "${v.term}" (اتبحثت ${v.lookupStruggleCount}x)${v.primaryMeaningAr ? `: معناها "${v.primaryMeaningAr}"` : ""} — جرّب تستخدمها في جملة عن شغلك أو يومك!`,
+          `${idx + 1}) كلمة "${v.term}" (اتبحثت ${v.lookupStruggleCount}x${"lapses" in v && v.lapses > 0 ? `، واتنست ${v.lapses}x` : ""})${v.primaryMeaningAr ? `: معناها "${v.primaryMeaningAr}"` : ""} — جرّب تستخدمها في جملة عن شغلك أو يومك!`,
       )
       .join("\n");
 
     return {
       content: [
-        `يلا نعمل اختبار سريع على أكتر كلمات محتاجة تثبيت في خزنتك (عندك ${snapshot.dueCardsCount} كارت مستحق و ${snapshot.struggleVocabCount} تعبير متكرر البحث عنه):`,
+        `يلا نعمل اختبار سريع على أكتر كلمات محتاجة تثبيت في خزنتك (عندك ${snapshot.dueCardsCount} كارت مستحق و ${snapshot.struggleVocabCount} كلمة بتنساها أو بترجع تدوّر عليها):`,
         quizLines,
         `سؤال التحدي السريع ليك دلوقتي: إزاي تكتب جملة طبيعية بتجمع فيها "${vocabList[0]?.term ?? "figure out"}" و "${vocabList[1]?.term ?? "bottleneck"}" في سياق اجتماع فريق؟ ابعتلي جملتك وأنا أصلحهالك فوراً!`,
       ].join("\n\n"),

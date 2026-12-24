@@ -1,6 +1,6 @@
 import "server-only";
 import { desc, eq } from "drizzle-orm";
-import { isVocabCardType } from "@/lib/fsrs/siblings";
+import { findStrugglingWords } from "@/lib/fsrs/struggling-words";
 import { getDb, schema } from "@/lib/db";
 import {
   calculateIeltsOverallBand,
@@ -396,10 +396,6 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
   ]);
 
   let targetBand = 8.0;
-  let struggleVocabCount = 0;
-  let vocabLookupCount = 0;
-  let lapsedCardCount = 0;
-  let struggleVocabTerms: string[] = [];
 
   const db = getDb();
   const [profileRows, vocabRows, cardRows] = await Promise.all([
@@ -419,24 +415,16 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
   ]);
 
   targetBand = profileRows[0]?.targetIeltsBand ?? 8.0;
-  // A logged mistake is saved as a `correction` item, but it is not a word the learner struggles with.
-  const words = vocabRows.filter((v) => v.type !== "correction");
-  const wordIds = new Set(words.map((v) => v.id));
-  const struggled = words.filter((v) => v.lookupStruggleCount > 0);
-  struggleVocabCount = struggled.length;
-  vocabLookupCount = struggled.reduce(
-    (sum, v) => sum + v.lookupStruggleCount,
-    0,
+  const strugglingWords = findStrugglingWords(vocabRows, cardRows);
+  const lookedUp = strugglingWords.filter((v) => v.lookupStruggleCount > 0);
+  const struggleVocabCount = lookedUp.length;
+  const vocabLookupCount = lookedUp.reduce((sum, v) => sum + v.lookupStruggleCount, 0);
+  const forgottenWordCount = strugglingWords.filter((v) => v.lapses > 0).length;
+  const struggleVocabTerms = strugglingWords.map((v) =>
+    v.lookupStruggleCount > 0
+      ? `${v.term} (looked up ${v.lookupStruggleCount}x)`
+      : `${v.term} (forgotten ${v.lapses}x)`,
   );
-  struggleVocabTerms = struggled.map(
-    (v) => `${v.term} (looked up ${v.lookupStruggleCount}x)`,
-  );
-  lapsedCardCount = cardRows.filter(
-    (c) =>
-      isVocabCardType(c.itemType) &&
-      wordIds.has(c.itemId) &&
-      (c.lapses > 0 || c.due.getTime() <= Date.now()),
-  ).length;
 
   const bandEstimator = computeBandEstimator({
     attempts,
@@ -453,7 +441,7 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
   const insights = rankWeaknessInsights({
     struggleVocabCount,
     vocabLookupCount,
-    lapsedCardCount,
+    forgottenWordCount,
     topWeakSoundErrors: speakingOverview.weakSounds.map((ws) => ({
       phonemeOrPattern: ws.phonemeOrPattern,
       label: ws.label,
@@ -479,7 +467,7 @@ export async function getWeaknessInsightsForUser(userId: string): Promise<{
   const hasBandEvidence = attempts.length > 0 || benchmarks.length > 0;
   const evidenceByCategory: Record<string, boolean> = {
     pronunciation: speakingOverview.weakSounds.some((ws) => ws.errorCount > 0),
-    vocab: struggleVocabCount > 0 || lapsedCardCount > 0,
+    vocab: strugglingWords.length > 0,
     ielts: hasBandEvidence,
     grammar: speakingOverview.corrections.some((c) => c.errorType === "grammar"),
   };

@@ -25,7 +25,7 @@ export interface WeaknessRankingInput {
   struggleVocabCount: number;
   /** How many times they looked those words up in total. */
   vocabLookupCount: number;
-  lapsedCardCount: number;
+  forgottenWordCount: number;
   topWeakSoundErrors: Array<{
     phonemeOrPattern: string;
     label: string;
@@ -255,15 +255,15 @@ export function rankWeaknessInsights(
   const vocabScore =
     Math.round(
       (Math.max(0, input.vocabLookupCount) * 3.2 +
-        Math.max(0, input.lapsedCardCount) * 4.0) *
+        Math.max(0, input.forgottenWordCount) * 4.0) *
         10,
     ) / 10;
 
   const vocabSignals = [
     input.struggleVocabCount > 0 &&
       `كلمات دوّرت عليها تاني: ${input.struggleVocabCount}`,
-    input.lapsedCardCount > 0 &&
-      `كروت محتاجة مراجعة: ${input.lapsedCardCount}`,
+    input.forgottenWordCount > 0 &&
+      `كلمات نسيتها في المراجعة: ${input.forgottenWordCount}`,
   ].filter(Boolean);
 
   insights.push({

@@ -9,6 +9,7 @@ import {
   rowToVocabDto,
   schema,
 } from "@/lib/db";
+import { findStrugglingWords } from "@/lib/fsrs/struggling-words";
 import type {
   AssistantMessageDto,
   AssistantSnapshotSummary,
@@ -45,7 +46,7 @@ export interface LearnerRagContext {
   latestBenchmark: BenchmarkTestDto | null;
   topVocabMatches: Array<VocabItemDto & { similarityScore: number }>;
   topGrammarMatches: Array<GrammarNoteDto & { similarityScore: number }>;
-  lapsedOrStruggleVocab: VocabItemDto[];
+  strugglingWords: (VocabItemDto & { lapses: number })[];
   recentCorrections: Array<{
     userSentence: string;
     correctedSentence: string;
@@ -283,12 +284,7 @@ export async function buildRagContextAndRetrieve(
   const dueCardsCount = allCards.filter(
     (c) => new Date(c.due).getTime() <= nowMs,
   ).length;
-  const lapsedCardIds = new Set(
-    allCards.filter((c) => c.lapses > 0).map((c) => c.itemId),
-  );
-  const lapsedOrStruggleVocab = allVocab
-    .filter((v) => v.lookupStruggleCount > 0 || lapsedCardIds.has(v.id))
-    .sort((a, b) => b.lookupStruggleCount - a.lookupStruggleCount);
+  const strugglingWords = findStrugglingWords(allVocab, allCards);
 
   const latestBenchmark = benchmarks[benchmarks.length - 1] ?? null;
 
@@ -332,7 +328,7 @@ export async function buildRagContextAndRetrieve(
     ieltsTrack,
     dueCardsCount,
     lapsedCardsCount: allCards.filter((c) => c.lapses > 0).length,
-    struggleVocabCount: lapsedOrStruggleVocab.length,
+    struggleVocabCount: strugglingWords.length,
     topWeakSoundsCount: speakingOverview.weakSounds.length,
     correctionsCount: speakingOverview.corrections.length,
     vocabCount: allVocab.length,
@@ -348,7 +344,7 @@ export async function buildRagContextAndRetrieve(
     latestBenchmark,
     topVocabMatches: scoredVocab,
     topGrammarMatches: scoredGrammar,
-    lapsedOrStruggleVocab,
+    strugglingWords,
     recentCorrections: speakingOverview.corrections.slice(0, 5).map((c) => ({
       userSentence: c.userSentence,
       correctedSentence: c.correctedSentence,

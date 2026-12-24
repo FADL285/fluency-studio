@@ -92,28 +92,3 @@ export function buildSiblingCards(
     lastReview: null,
   }));
 }
-
-/**
- * In-memory version used by Local Demo Mode: adds any missing sibling cards
- * for `reviewed` and returns the ones it added.
- */
-export function ensureSiblingCardsInMemory(
-  cards: FsrsCardDto[],
-  vocab: Pick<VocabItemDto, "id" | "type">[],
-  reviewed: FsrsCardDto,
-  now: Date,
-): FsrsCardDto[] {
-  if (!shouldEnsureSiblings(reviewed)) return [];
-  const item = vocab.find((v) => v.id === reviewed.itemId);
-  if (!item) return [];
-  const existing = new Set(
-    cards
-      .filter((c) => c.userId === reviewed.userId && c.itemId === reviewed.itemId)
-      .map((c) => c.itemType),
-  );
-  const added = buildSiblingCards(reviewed, item.type, now).filter(
-    (card) => !existing.has(card.itemType),
-  );
-  cards.push(...added);
-  return added;
-}

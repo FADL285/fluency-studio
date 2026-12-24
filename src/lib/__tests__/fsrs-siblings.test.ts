@@ -3,7 +3,6 @@ import { createInitialFsrsCard, reviewFsrsCard } from "@/lib/fsrs/scheduler";
 import {
   baseItemType,
   buildSiblingCards,
-  ensureSiblingCardsInMemory,
   isVocabCardType,
   shouldEnsureSiblings,
   siblingTypesFor,
@@ -76,26 +75,6 @@ describe("recall sibling cards", () => {
     expect(listen).toMatchObject({ itemType: "vocab_listen", itemId: "word-1", state: 0 });
     expect(new Date(reverse.due).getTime() - now.getTime()).toBe(86_400_000);
     expect(new Date(listen.due).getTime() - now.getTime()).toBe(2 * 86_400_000);
-  });
-
-  it("adds missing siblings once and is idempotent on later reviews", () => {
-    const base = reviewCard();
-    const cards: FsrsCardDto[] = [base];
-    const vocab = [{ id: "word-1", type: "word" as const }];
-
-    expect(ensureSiblingCardsInMemory(cards, vocab, base, now)).toHaveLength(2);
-    expect(cards.map((c) => c.itemType).sort()).toEqual([
-      "vocab",
-      "vocab_listen",
-      "vocab_reverse",
-    ]);
-    expect(ensureSiblingCardsInMemory(cards, vocab, base, now)).toHaveLength(0);
-    expect(cards).toHaveLength(3);
-  });
-
-  it("does nothing for a word that no longer exists", () => {
-    const cards: FsrsCardDto[] = [reviewCard()];
-    expect(ensureSiblingCardsInMemory(cards, [], cards[0], now)).toHaveLength(0);
   });
 });
 
