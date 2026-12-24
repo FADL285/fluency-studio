@@ -29,6 +29,13 @@
       "when": 1797966071551,
       "tag": "0003_schema_followups",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798067031920,
+      "tag": "0004_weak_sound_names",
+      "breakpoints": true
     }
   ]
 }

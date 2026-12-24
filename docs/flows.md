@@ -166,6 +166,21 @@ hour `GET /api/cron/pending-words` (`lib/capture/pending-explanations.ts`) asks
 the AI again for up to 10 such words. It fills only what is missing, skips a
 word the learner edited meanwhile, and does not touch the review schedule.
 
+## Tracking weak sounds
+
+`lib/speaking/weak-sounds.ts` is the only place that saves the sounds a learner
+gets wrong. It gives each sound one name, whatever the AI called it, so its
+errors add up on one row.
+
+- An error is counted only when a recording or a spoken conversation showed it:
+  the AI listened to a shadowing recording, or read the transcript of a spoken
+  session. Tips for a sentence nobody read aloud, a typed conversation and the
+  rule-based report used when the AI is down add nothing.
+- An error lowers the sound's mastery. Only a drill sets its last practice date
+  and raises mastery.
+- In Local Demo Mode the sample report stands in for the AI, so its sounds are
+  counted.
+
 ## Importing a lesson
 
 Import is two steps, so the learner sees what will be saved before anything is

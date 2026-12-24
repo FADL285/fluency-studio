@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { isDemoMode } from "@/lib/db";
 import {
   buildFallbackSessionReport,
   extractRuleBasedSpeakingUpgrades,
@@ -73,7 +74,7 @@ async function analyzeSessionWithAi(params: {
     "Instructions:",
     "- Extract every grammar, vocabulary, phrasing, or pronunciation error the learner made.",
     "- For each mistake, provide 'userSentence' (what they actually said), 'correctedSentence' (how a confident native speaker would say it), 'errorType', 'severity', and 'explanationAr' in natural conversational Egyptian Arabic (العامية المصرية).",
-    "- Identify up to 3 recurring pronunciation weak sounds relevant to Arabic speakers if present (e.g., '/θ/ vs /s/', '/p/ vs /b/', 'Schwa /ə/', 'Word Stress & Linking').",
+    "- Identify up to 3 recurring pronunciation weak sounds, only where the transcript shows one, such as a word written down as a similar-sounding wrong word (e.g., '/θ/ vs /s/', '/p/ vs /b/', 'Schwa /ə/', 'Word Stress & Linking').",
     "- Estimate IELTS Band (0-9 in 0.5 increments) and CEFR level (A1-C2), plus an encouraging Egyptian Arabic summaryAr.",
   ].join("\n");
 
@@ -161,8 +162,8 @@ export async function POST(request: Request) {
           .join("\n")
       : extractUserSpeechFromTranscript(fullTranscript);
 
-  const report =
-    (userOnlyText.trim()
+  const aiReport =
+    userOnlyText.trim()
       ? await analyzeSessionWithAi({
           userId: user.id,
           userOnlyText,
@@ -170,7 +171,12 @@ export async function POST(request: Request) {
           personaId: data.personaId,
           accent,
         })
-      : null) ?? buildFallbackSessionReport({ userOnlyText, personaId: data.personaId, accent });
+      : null;
+  const report =
+    aiReport ?? buildFallbackSessionReport({ userOnlyText, personaId: data.personaId, accent });
+  // Without the AI the sounds are guessed from spelling, and nobody hears a typed conversation.
+  // Neither is an error. In Demo Mode the guess is the sample that stands in for the AI.
+  const heard = data.mode !== "text" && (aiReport !== null || isDemoMode());
 
   const persisted = await saveSpeakingSessionForUser({
     userId: user.id,
@@ -184,7 +190,7 @@ export async function POST(request: Request) {
     estimatedBand: report.estimatedBand,
     cefrEstimate: report.cefrEstimate,
     corrections: report.corrections,
-    detectedWeakSounds: report.detectedWeakSounds,
+    detectedWeakSounds: heard ? report.detectedWeakSounds : [],
   });
 
   return NextResponse.json(persisted, { status: 201 });

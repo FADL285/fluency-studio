@@ -46,6 +46,23 @@ async function pushedDb(target: "baseline" | "current" = "baseline") {
   return db;
 }
 
+/** A database that has every migration before `tag`, to try that migration on existing data. */
+async function migratedBefore(tag: string) {
+  const db = await freshDb();
+  const folder = mkdtempSync(path.join(tmpdir(), "migrations-"));
+  try {
+    cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
+    const journalPath = path.join(folder, "meta/_journal.json");
+    const journal = JSON.parse(readFileSync(journalPath, "utf8"));
+    journal.entries = journal.entries.filter((entry: { tag: string }) => entry.tag < tag);
+    writeFileSync(journalPath, JSON.stringify(journal));
+    await migrate(db, { migrationsFolder: folder });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+  return db;
+}
+
 afterEach(async () => {
   await Promise.all(open.splice(0).map((pg) => pg.close()));
 });
@@ -323,19 +340,7 @@ describe("migrations", () => {
 
 describe("0003_schema_followups on existing data", () => {
   it("merges duplicate weak sounds and coach conversations before adding the unique indexes", async () => {
-    const db = await freshDb();
-    const folder = mkdtempSync(path.join(tmpdir(), "migrations-"));
-    try {
-      // The database as production had it before 0003.
-      cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
-      const journalPath = path.join(folder, "meta/_journal.json");
-      const journal = JSON.parse(readFileSync(journalPath, "utf8"));
-      journal.entries = journal.entries.filter((entry: { tag: string }) => entry.tag < "0003");
-      writeFileSync(journalPath, JSON.stringify(journal));
-      await migrate(db, { migrationsFolder: folder });
-    } finally {
-      rmSync(folder, { recursive: true, force: true });
-    }
+    const db = await migratedBefore("0003");
 
     await db.execute(sql`insert into users (id, email, name, email_verified, created_at, updated_at)
       values ('u1', 'u1@example.com', 'Mona', true, now(), now()), ('u2', 'u2@example.com', 'Ali', true, now(), now())`);
@@ -404,5 +409,32 @@ describe("0003_schema_followups on existing data", () => {
       db.execute(sql`insert into assistant_threads (id, user_id, title, context_type)
         values ('t-3', 'u1', 'Personal RAG AI Coach', 'rag_coach')`),
     ).rejects.toThrow();
+  }, 60_000);
+});
+
+describe("0004_weak_sound_names on existing data", () => {
+  it("merges the rows one sound had under two names and leaves other rows alone", async () => {
+    const db = await migratedBefore("0004");
+    await db.execute(sql`insert into users (id, email, name, email_verified, created_at, updated_at)
+      values ('u1', 'u1@example.com', 'Mona', true, now(), now()), ('u2', 'u2@example.com', 'Ali', true, now(), now())`);
+    await db.execute(sql`insert into pronunciation_weaknesses
+      (id, user_id, phoneme_or_pattern, example_word, tip_ar, error_count, last_practiced_at, created_at, updated_at) values
+      ('p1', 'u1', '/p/ vs /b/', 'paper', 'هوا', 2, '2026-12-01', '2026-12-01', '2026-12-02'),
+      ('p2', 'u1', '/p/ vs /b/ aspiration', 'plan', 'هوا', 3, '2026-12-10', '2026-12-01', '2026-12-10'),
+      ('e1', 'u1', '-ed ending (/t/)', 'worked', 'خفيفة', 1, '2026-12-01', '2026-12-01', '2026-12-01'),
+      ('e2', 'u1', '-ed ending (/d/)', 'planned', 'خفيفة', 1, '2026-12-05', '2026-12-01', '2026-12-05'),
+      ('s1', 'u2', 'Schwa /ə/ reduction', 'about', 'خفيفة', 1, null, '2026-12-01', '2026-12-01'),
+      ('o1', 'u2', '/v/ vs /w/', 'very', 'شفايفك', 4, null, '2026-12-01', '2026-12-01')`);
+
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+
+    const { rows } = await db.execute(sql`select id, phoneme_or_pattern as name, error_count, last_practiced_at::date::text as practised
+      from pronunciation_weaknesses order by id`);
+    expect(rows).toEqual([
+      { id: "e2", name: "-ed ending", error_count: 2, practised: "2026-12-05" },
+      { id: "o1", name: "/v/ vs /w/", error_count: 4, practised: null },
+      { id: "p1", name: "/p/ vs /b/", error_count: 5, practised: "2026-12-01" },
+      { id: "s1", name: "Schwa /ə/", error_count: 1, practised: null },
+    ]);
   }, 60_000);
 });

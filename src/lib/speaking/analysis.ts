@@ -2,7 +2,6 @@ import "server-only";
 import { z } from "zod";
 import type {
   SpeakingPersonaId,
-  WeakSoundRecordDto,
 } from "@/lib/speaking/types";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
 
@@ -42,135 +41,6 @@ export const journalSubmitSchema = z.object({
   promptEn: z.string().trim().max(500).optional(),
   mood: z.string().trim().max(80).optional(),
 });
-
-export interface WeakSoundHitInput {
-  phonemeOrPattern: string;
-  label?: string;
-  exampleWord: string;
-  tipAr: string;
-  drillSentences?: string[];
-}
-
-function buildDrillSentencesForPattern(
-  phonemeOrPattern: string,
-  exampleWord: string,
-): string[] {
-  const lower = phonemeOrPattern.toLowerCase();
-  const cleanWord = exampleWord.trim() || "this";
-
-  if (lower.includes("θ") || lower.includes("th")) {
-    return [
-      `I think we should rethink all three options before Thursday.`,
-      `Thanks for walking through everything so thoroughly.`,
-    ];
-  }
-  if (lower.includes("/p/") || lower.includes("p/ vs") || lower.includes("aspirated p")) {
-    return [
-      `Please prepare the deployment plan and put the paper on my desk.`,
-      `Our pipeline processes public payloads properly.`,
-    ];
-  }
-  if (lower.includes("schwa") || lower.includes("ə")) {
-    return [
-      `Let's talk about another important developer problem tomorrow.`,
-      `The support system can confirm the common reason in a second.`,
-    ];
-  }
-  if (lower.includes("stress") || lower.includes("linking")) {
-    return [
-      `We need to figure it out before the rest of the team logs on.`,
-      `It's actually a comfortable setup once you get used to it.`,
-    ];
-  }
-
-  return [
-    `Try saying "${cleanWord}" clearly in a natural full sentence.`,
-    `Practice linking "${cleanWord}" smoothly with the words around it.`,
-  ];
-}
-
-/**
- * Aggregates a detected pronunciation weakness hit into an existing list of weak-sound records.
- * Matches `phonemeOrPattern` case-insensitively and preserves immutability.
- */
-export function aggregateWeakSoundHit(
-  records: WeakSoundRecordDto[],
-  hit: WeakSoundHitInput,
-): WeakSoundRecordDto[] {
-  const normalizedTarget = hit.phonemeOrPattern.trim().toLowerCase();
-  const existingIndex = records.findIndex(
-    (record) => record.phonemeOrPattern.trim().toLowerCase() === normalizedTarget,
-  );
-
-  if (existingIndex >= 0) {
-    return records.map((record, index) => {
-      if (index !== existingIndex) return record;
-      return {
-        ...record,
-        label: hit.label?.trim() || record.label,
-        exampleWord: hit.exampleWord.trim() || record.exampleWord,
-        tipAr: hit.tipAr.trim() || record.tipAr,
-        errorCount: record.errorCount + 1,
-        masteryScore: Math.max(10, record.masteryScore - 6),
-      };
-    });
-  }
-
-  const newRecord: WeakSoundRecordDto = {
-    id: crypto.randomUUID(),
-    phonemeOrPattern: hit.phonemeOrPattern.trim(),
-    label: hit.label?.trim() || hit.phonemeOrPattern.trim(),
-    exampleWord: hit.exampleWord.trim(),
-    tipAr: hit.tipAr.trim(),
-    errorCount: 1,
-    masteryScore: 45,
-    drillSentences:
-      hit.drillSentences && hit.drillSentences.length > 0
-        ? [...hit.drillSentences]
-        : buildDrillSentencesForPattern(hit.phonemeOrPattern, hit.exampleWord),
-    lastPracticedAt: null,
-  };
-
-  return [...records, newRecord];
-}
-
-/**
- * Updates `lastPracticedAt` and increases `masteryScore` (bounded <= 100) after a drill attempt.
- */
-export function recordWeakSoundPractice(
-  records: WeakSoundRecordDto[],
-  id: string,
-  score: number,
-): WeakSoundRecordDto[] {
-  const clampedScore = Math.min(100, Math.max(0, Math.round(score)));
-  const nowIso = new Date().toISOString();
-
-  return records.map((record) => {
-    if (record.id !== id) return record;
-
-    let nextMastery: number;
-    if (clampedScore >= record.masteryScore) {
-      const gain = Math.max(
-        2,
-        Math.round((clampedScore - record.masteryScore) * 0.45),
-      );
-      nextMastery = Math.min(100, record.masteryScore + gain);
-    } else if (clampedScore >= 65) {
-      nextMastery = Math.min(100, record.masteryScore + 2);
-    } else {
-      nextMastery = Math.max(
-        10,
-        Math.round(record.masteryScore * 0.85 + clampedScore * 0.15),
-      );
-    }
-
-    return {
-      ...record,
-      masteryScore: nextMastery,
-      lastPracticedAt: nowIso,
-    };
-  });
-}
 
 interface L1UpgradeRule {
   id: string;
@@ -665,7 +535,7 @@ export function buildFallbackSessionReport(params: {
   const summaryAr =
     corrections.length > 0
       ? `عاش جداً إنك اتكلمت بثقة! لقطتلك ${corrections.length} تحسينات عملية هيخلّوا كلامك طبيعي أكتر بكتير زي أهل اللغة — تقدر تحفظ أي جملة منهم في الـ FSRS بكبسة واحدة.`
-      : `أداء ممتاز وتدفق طبيعي جداً! جملك واضحة ومظبوطة، وركّزنا لك على أهم مخارج الحروف اللي تحافظ على نغمة ${params.accent === "UK" ? "بريطانية" : "أمريكية"} سلسة.`;
+      : `أداء ممتاز وتدفق طبيعي جداً! جملك واضحة ومظبوطة، كمّل تدريب على مخارج الحروف اللي بتحافظ على نغمة ${params.accent === "UK" ? "بريطانية" : "أمريكية"} سلسة.`;
 
   return speakingSessionReportSchema.parse({
     summaryAr,

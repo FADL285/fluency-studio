@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { askAi, refusalFor, type AiAnswer } from "@/lib/ai/ask";
 import { readBase64Upload, type AiAttachment } from "@/lib/ai/attachment";
 import { resolveRequestUser } from "@/lib/auth/session";
-import { getDb, isDemoMode, schema } from "@/lib/db";
+import { isDemoMode } from "@/lib/db";
 import type { ShadowingEvaluationResult } from "@/lib/media/types";
+import { recordWeakSounds, weakSoundName } from "@/lib/speaking/weak-sounds";
 
 export const runtime = "nodejs";
 
@@ -862,44 +862,6 @@ async function evaluateWithAi(params: {
   };
 }
 
-async function persistDetectedWeakness(
-  userId: string,
-  weakSound: NonNullable<ShadowingEvaluationResult["detectedWeakSound"]>,
-): Promise<void> {
-  const now = new Date();
-
-  try {
-    // One statement: a new sound is added, a known one (same learner, same pattern) gets
-    // one more error, so two evaluations at once never create two rows.
-    const pw = schema.pronunciationWeaknesses;
-    await getDb()
-      .insert(pw)
-      .values({
-        id: crypto.randomUUID(),
-        userId,
-        phonemeOrPattern: weakSound.phonemeOrPattern,
-        exampleWord: weakSound.exampleWord,
-        tipAr: weakSound.tipAr,
-        errorCount: 1,
-        lastPracticedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [pw.userId, pw.patternKey],
-        set: {
-          errorCount: sql`${pw.errorCount} + 1`,
-          exampleWord: weakSound.exampleWord,
-          tipAr: weakSound.tipAr,
-          lastPracticedAt: now,
-          updatedAt: now,
-        },
-      });
-  } catch {
-    // Keep pronunciation coaching usable even if weakness persistence fails transiently.
-  }
-}
-
 /**
  * POST /api/shadowing/evaluate
  * Evaluates a shadowing audio recording (via Gemini Multimodal) or runs sentence-aware
@@ -949,9 +911,22 @@ export async function POST(request: Request) {
         spokenTranscript,
       });
 
-  if (evaluation.detectedWeakSound) {
-    await persistDetectedWeakness(user.id, evaluation.detectedWeakSound);
-  }
+  // Sentence tips point at sounds worth care. Only a recording somebody listened to (or, in Demo
+  // Mode, the sample that stands in for the AI) shows that the learner got one wrong.
+  const { detectedWeakSound, ...feedback } = evaluation;
+  const listened = answer !== null && (answer.ok || (answer.reason === "off" && isDemoMode()));
+  if (!detectedWeakSound || !listened) return NextResponse.json(feedback, { status: 200 });
 
-  return NextResponse.json(evaluation, { status: 200 });
+  try {
+    await recordWeakSounds(user.id, [detectedWeakSound]);
+  } catch (error) {
+    // The learner still gets the coaching; only the count is lost.
+    console.error("Could not save a weak sound:", error);
+    return NextResponse.json(feedback, { status: 200 });
+  }
+  const phonemeOrPattern = weakSoundName(detectedWeakSound.phonemeOrPattern);
+  return NextResponse.json(
+    { ...feedback, detectedWeakSound: { ...detectedWeakSound, phonemeOrPattern } },
+    { status: 200 },
+  );
 }

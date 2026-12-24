@@ -4,7 +4,7 @@ import { resolveRequestUser } from "@/lib/auth/session";
 import {
   getWeakSoundsForUser,
   practiceWeakSoundForUser,
-} from "@/lib/speaking/store";
+} from "@/lib/speaking/weak-sounds";
 
 const weakSoundPracticeSchema = z.object({
   id: z.string().trim().min(1, "Weak sound id is required."),

@@ -17,7 +17,7 @@ beforeEach(async () => {
 });
 
 it("gives a new learner one row per starter sound even when two screens load at once", async () => {
-  const { getWeakSoundsForUser } = await import("@/lib/speaking/store");
+  const { getWeakSoundsForUser } = await import("@/lib/speaking/weak-sounds");
   await Promise.all([getWeakSoundsForUser(USER), getWeakSoundsForUser(USER)]);
 
   const rows = await getDb()
@@ -74,7 +74,7 @@ it("remembers which persona a speaking session was with", async () => {
 });
 
 it("reports a drill on a sound that no longer exists instead of a silent success", async () => {
-  const { getWeakSoundsForUser, practiceWeakSoundForUser } = await import("@/lib/speaking/store");
+  const { getWeakSoundsForUser, practiceWeakSoundForUser } = await import("@/lib/speaking/weak-sounds");
   const sounds = await getWeakSoundsForUser(USER);
 
   // The page still holds the id of a copy that migration 0003 merged away.
