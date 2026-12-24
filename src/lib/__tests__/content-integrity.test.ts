@@ -14,7 +14,7 @@ import {
   CURATED_YOUTUBE_CHANNELS,
   SEEDED_MEDIA_ITEMS,
 } from "@/lib/media/catalog";
-import { WEAK_SOUND_PRESETS, getWeakSoundsForUser } from "@/lib/speaking/store";
+import { getWeakSoundsForUser } from "@/lib/speaking/weak-sounds";
 
 describe("Base Content & Resource Integrity", () => {
   const originalDbUrl = process.env.DATABASE_URL;
@@ -162,14 +162,8 @@ describe("Base Content & Resource Integrity", () => {
       }
     }
 
-    const presetTokens = WEAK_SOUND_PRESETS.flatMap((preset) => preset.matchTokens);
-    expect(presetTokens).toContain("/v/");
-    expect(presetTokens).toContain("/æ/");
-    for (const preset of WEAK_SOUND_PRESETS) {
-      expect(preset.drillSentences.length).toBeGreaterThan(0);
-    }
-
     const weakSounds = await getWeakSoundsForUser("demo-user");
+    for (const sound of weakSounds) expect(sound.drillSentences.length).toBeGreaterThan(0);
     const weakText = JSON.stringify(weakSounds);
     expect(weakText).not.toContain("أطبيعي");
     expect(

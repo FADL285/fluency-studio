@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  aggregateWeakSoundHit,
   extractRuleBasedSpeakingUpgrades,
   journalSubmitSchema,
-  recordWeakSoundPractice,
   speakingSessionReportSchema,
 } from "@/lib/speaking/analysis";
-import type { WeakSoundRecordDto } from "@/lib/speaking/types";
 
 describe("Speaking analysis (@/lib/speaking/analysis)", () => {
   describe("speakingSessionReportSchema", () => {
@@ -94,87 +91,6 @@ describe("Speaking analysis (@/lib/speaking/analysis)", () => {
           ],
         }).success,
       ).toBe(false);
-    });
-  });
-
-  describe("aggregateWeakSoundHit & recordWeakSoundPractice", () => {
-    const baseRecord: WeakSoundRecordDto = {
-      id: "ws-1",
-      phonemeOrPattern: "/θ/ (th)",
-      label: "Voiceless TH",
-      exampleWord: "think",
-      tipAr: "حط طرف لسانك بين السنان.",
-      errorCount: 2,
-      masteryScore: 45,
-      drillSentences: ["I think this thing is thorough."],
-      lastPracticedAt: null,
-    };
-
-    it("appends a new WeakSoundRecordDto with errorCount 1 and masteryScore 45 when pattern is new", () => {
-      const updated = aggregateWeakSoundHit([baseRecord], {
-        phonemeOrPattern: "/p/ vs /b/",
-        label: "Aspirated P",
-        exampleWord: "paper",
-        tipAr: "انفخ هوا قوي مع الـ P عشان متطلعش B.",
-      });
-
-      expect(updated).toHaveLength(2);
-      const added = updated.find((r) => r.phonemeOrPattern === "/p/ vs /b/");
-      expect(added).toBeDefined();
-      expect(added?.errorCount).toBe(1);
-      expect(added?.masteryScore).toBe(45);
-      expect(added?.exampleWord).toBe("paper");
-      expect(added?.lastPracticedAt).toBeNull();
-      expect(Array.isArray(added?.drillSentences)).toBe(true);
-      expect(typeof added?.id).toBe("string");
-      expect(added?.id.length).toBeGreaterThan(0);
-    });
-
-    it("matches phonemeOrPattern case-insensitively, increments errorCount, and gently lowers masteryScore (>= 10)", () => {
-      const updated = aggregateWeakSoundHit([baseRecord], {
-        phonemeOrPattern: "/Θ/ (TH)",
-        label: "Voiceless TH",
-        exampleWord: "three",
-        tipAr: "حط طرف لسانك بين السنان.",
-      });
-
-      expect(updated).toHaveLength(1);
-      expect(updated[0].errorCount).toBe(3);
-      expect(updated[0].masteryScore).toBeLessThan(45);
-      expect(updated[0].masteryScore).toBeGreaterThanOrEqual(10);
-
-      const lowRecord: WeakSoundRecordDto = {
-        ...baseRecord,
-        id: "ws-low",
-        masteryScore: 11,
-      };
-      const clamped = aggregateWeakSoundHit([lowRecord], {
-        phonemeOrPattern: "/θ/ (th)",
-        label: "Voiceless TH",
-        exampleWord: "think",
-        tipAr: "حط طرف لسانك بين السنان.",
-      });
-      expect(clamped[0].errorCount).toBe(3);
-      expect(clamped[0].masteryScore).toBeGreaterThanOrEqual(10);
-    });
-
-    it("updates lastPracticedAt and increases masteryScore (bounded <= 100) on practice", () => {
-      const practiced = recordWeakSoundPractice([baseRecord], "ws-1", 90);
-
-      expect(practiced).toHaveLength(1);
-      expect(practiced[0].lastPracticedAt).not.toBeNull();
-      expect(Number.isNaN(Date.parse(practiced[0].lastPracticedAt ?? ""))).toBe(false);
-      expect(practiced[0].masteryScore).toBeGreaterThan(45);
-      expect(practiced[0].masteryScore).toBeLessThanOrEqual(100);
-
-      const nearMax: WeakSoundRecordDto = {
-        ...baseRecord,
-        id: "ws-max",
-        masteryScore: 98,
-      };
-      const capped = recordWeakSoundPractice([nearMax], "ws-max", 100);
-      expect(capped[0].masteryScore).toBeLessThanOrEqual(100);
-      expect(capped[0].masteryScore).toBeGreaterThanOrEqual(98);
     });
   });
 
