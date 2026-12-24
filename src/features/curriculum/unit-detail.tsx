@@ -34,9 +34,10 @@ import {
 import type {
   CurriculumUnitDto,
   CurriculumVocabSeed,
+  ExpressionKind,
   LearningTrackId,
 } from "@/lib/curriculum/types";
-import type { CaptureResponse } from "@/lib/types/domain";
+import type { CaptureResponse, VocabType } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
 export interface UnitDetailProps {
@@ -62,6 +63,17 @@ const TRACK_META: Record<
     backHref: "/learn?tab=slang",
     backLabel: "Back to Native Slang",
   },
+  expressions: {
+    label: "Idioms & Pairs",
+    backHref: "/learn?tab=expressions",
+    backLabel: "Back to Idioms & Pairs",
+  },
+};
+
+/** The saved word type for each kind; a binomial's meaning is often literal, so it is a phrase. */
+const EXPRESSION_VOCAB_TYPE: Record<ExpressionKind, VocabType> = {
+  idiom: "idiom",
+  binomial: "phrase",
 };
 
 export function UnitDetail({ unitId }: UnitDetailProps) {
@@ -143,13 +155,16 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           term: vocabItem.term,
+          type: unit.expressionKind
+            ? EXPRESSION_VOCAB_TYPE[unit.expressionKind]
+            : undefined,
           ipa: vocabItem.ipa,
           primaryMeaningAr: vocabItem.meaningAr,
           register: vocabItem.register ?? "work_safe",
           region: vocabItem.region ?? "Both",
           nuanceAr: vocabItem.formalContrastEn
             ? `المقارنة: ${vocabItem.formalContrastEn}`
-            : undefined,
+            : vocabItem.whenAr,
           cefrLevel: unit.cefrLevel,
           sourceType: "curriculum",
           contextSentence: vocabItem.exampleEn,
@@ -160,7 +175,11 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
               contextTag,
             },
           ],
-          tags: [unit.track, unit.cefrLevel.toLowerCase(), unit.slug],
+          tags: [
+            unit.expressionKind ?? unit.track,
+            unit.cefrLevel.toLowerCase(),
+            unit.slug,
+          ],
         }),
       });
 
@@ -575,6 +594,15 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
                     {vocabItem.meaningAr}
                   </ArText>
 
+                  {vocabItem.whenAr ? (
+                    <ArText
+                      as="p"
+                      className="text-xs leading-relaxed text-ink-muted"
+                    >
+                      {vocabItem.whenAr}
+                    </ArText>
+                  ) : null}
+
                   {vocabItem.formalContrastEn ? (
                     <div className="rounded-xl border border-border bg-surface-muted/60 px-3 py-2 text-xs text-ink-muted">
                       <EnText>{vocabItem.formalContrastEn}</EnText>
@@ -617,6 +645,19 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
                       {vocabItem.exampleAr}
                     </ArText>
                   </div>
+
+                  {vocabItem.dictionaryUrl ? (
+                    <a
+                      href={vocabItem.dictionaryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${vocabItem.term} in the Cambridge Dictionary`}
+                      className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-ink-muted hover:text-primary"
+                    >
+                      Cambridge Dictionary
+                      <ExternalLink className="size-3" aria-hidden="true" />
+                    </a>
+                  ) : null}
                 </CardContent>
 
                 <CardFooter>

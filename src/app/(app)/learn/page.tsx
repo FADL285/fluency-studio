@@ -3,20 +3,20 @@ import {
   Briefcase,
   MessageCircle,
   NotebookPen,
+  Quote,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CoursesHub } from "@/features/courses/courses-hub";
 import { BusinessTechHub } from "@/features/business-tech/business-tech-hub";
 import { CurriculumHub } from "@/features/curriculum/curriculum-hub";
+import { ExpressionsHub } from "@/features/curriculum/expressions-hub";
 import { SlangHub } from "@/features/slang/slang-hub";
 
-type LearnTabKey = "course" | "path" | "business-tech" | "slang";
+const TRACK_TABS = ["path", "expressions", "business-tech", "slang"] as const;
+type LearnTabKey = "course" | (typeof TRACK_TABS)[number];
 
 function normalizeTab(tab?: string): LearnTabKey {
-  if (tab === "path" || tab === "business-tech" || tab === "slang") {
-    return tab;
-  }
-  return "course";
+  return TRACK_TABS.find((key) => key === tab) ?? "course";
 }
 
 export default async function LearnPage({
@@ -34,8 +34,8 @@ export default async function LearnPage({
           Learn
         </h1>
         <p className="text-sm leading-relaxed text-ink-muted">
-          Your own course, a guided A1 → C2 path, English for work, and
-          everyday slang.
+          Your own course, a guided A1 → C2 path, common idioms and word
+          pairs, English for work, and everyday slang.
         </p>
       </header>
 
@@ -48,6 +48,10 @@ export default async function LearnPage({
           <TabsTrigger value="path">
             <BookOpen className="size-4" aria-hidden="true" />
             A1 → C2 Path
+          </TabsTrigger>
+          <TabsTrigger value="expressions">
+            <Quote className="size-4" aria-hidden="true" />
+            Idioms &amp; Pairs
           </TabsTrigger>
           <TabsTrigger value="business-tech">
             <Briefcase className="size-4" aria-hidden="true" />
@@ -65,6 +69,10 @@ export default async function LearnPage({
 
         <TabsContent value="path" className="pt-2">
           <CurriculumHub />
+        </TabsContent>
+
+        <TabsContent value="expressions" className="pt-2">
+          <ExpressionsHub />
         </TabsContent>
 
         <TabsContent value="business-tech" className="pt-2">

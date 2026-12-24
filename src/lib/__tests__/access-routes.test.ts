@@ -364,7 +364,7 @@ it("scopes vault data and curriculum progress to each caller, including the owne
     rows(identity);
     rows();
     const catalog = await (await curriculum(request())).json();
-    expect(catalog.units).toHaveLength(43);
+    expect(catalog.units).toHaveLength(52);
     for (const index of [1, 2, 3, 5]) {
       const [sql, params] = query.mock.calls[index];
       expect(sql).toMatch(/where .*"user_id" = \$1/);

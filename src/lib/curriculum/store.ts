@@ -36,6 +36,7 @@ const TRACK_SORT_ORDER: Record<LearningTrackId, number> = {
   general: 0,
   business_tech: 1,
   slang: 2,
+  expressions: 3,
 };
 
 const globalForCurriculum = globalThis as typeof globalThis & {
