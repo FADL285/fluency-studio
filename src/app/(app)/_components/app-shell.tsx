@@ -78,23 +78,23 @@ function VisitedPageSaver({
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const waiting = React.useRef(new Set<string>());
-  const marked = React.useRef<Promise<boolean>>(Promise.resolve(false));
+  const marked = React.useRef<ReturnType<typeof setOfflineAccount>>(Promise.resolve("failed"));
 
   // Only now may this account's pages be saved and served. Marked per answer, not per page:
   // a tab left open after the session ended elsewhere must not mark the account again.
   React.useEffect(() => {
     if (!account) return;
     marked.current = setOfflineAccount(account, askedUnder);
-    void marked.current.then((current) => {
-      if (!current) onStaleAnswer();
+    void marked.current.then((outcome) => {
+      if (outcome === "stale") onStaleAnswer();
     });
   }, [account, askedUnder, onStaleAnswer]);
 
   React.useEffect(() => {
     waiting.current.add(window.location.href);
     if (!account) return;
-    void marked.current.then((current) => {
-      if (!current) return;
+    void marked.current.then((outcome) => {
+      if (outcome !== "marked") return;
       const visited = [...waiting.current];
       waiting.current.clear();
       for (const href of visited) void saveVisitedPage(account, href);

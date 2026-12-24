@@ -108,10 +108,10 @@ function pageOwner(html) {
 }
 
 /**
- * Runs a marker change alone across tabs and this worker, so a cleanup that read the old
- * marker can't delete one written since. Browsers without Web Locks run it directly.
+ * Runs a change to the marker or the saved pages alone across tabs and this worker, so what
+ * it has just checked still holds when it writes or deletes. Not reentrant. Browsers without Web Locks run it directly.
  */
-async function changeMarker(change) {
+async function withOfflineLock(change) {
   const locks = self.navigator?.locks;
   if (locks) await locks.request(ACCOUNT_CACHE_NAME, change);
   else await change();
@@ -120,13 +120,15 @@ async function changeMarker(change) {
 /** Removes the account marker and every account's saved pages. */
 async function clearSavedPages() {
   try {
-    await changeMarker(() => caches.delete(ACCOUNT_CACHE_NAME));
-    const names = await caches.keys();
-    await Promise.all(
-      names
-        .filter((name) => name.startsWith(ANY_PAGE_CACHE_PREFIX))
-        .map((name) => caches.delete(name)),
-    );
+    await withOfflineLock(async () => {
+      await caches.delete(ACCOUNT_CACHE_NAME);
+      const names = await caches.keys();
+      await Promise.all(
+        names
+          .filter((name) => name.startsWith(ANY_PAGE_CACHE_PREFIX))
+          .map((name) => caches.delete(name)),
+      );
+    });
   } catch {
     // Nothing more to do: unmarked pages are never served.
   }
@@ -162,12 +164,14 @@ async function pageNetworkFirst(event, request, url) {
           const owner = pageOwner(await copy.clone().text());
           if (owner && owner !== encodeURIComponent(account)) {
             // Someone else is signed in now: this account's pages must not open offline.
-            await changeMarker(async () => {
+            await withOfflineLock(async () => {
               if ((await markedAccount()) === account) await caches.delete(ACCOUNT_CACHE_NAME);
+              await caches.delete(pageCacheName(account));
             });
-            await caches.delete(pageCacheName(account));
-          } else if (owner && (await markedAccount()) === account) {
-            await cache.put(pageKey(url), copy);
+          } else if (owner) {
+            await withOfflineLock(async () => {
+              if ((await markedAccount()) === account) await cache.put(pageKey(url), copy);
+            });
           }
         })().catch(() => undefined),
       );

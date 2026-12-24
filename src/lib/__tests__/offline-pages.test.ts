@@ -160,6 +160,7 @@ it("doesn't recreate the pages of a session that ends during the last account ch
   const caches = fakeCaches({ [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" } });
   vi.stubGlobal("caches", caches);
   let fetched = false;
+  let cleanup: Promise<boolean> | undefined;
   visitVault(() => {
     fetched = true;
   });
@@ -171,13 +172,15 @@ it("doesn't recreate the pages of a session that ends during the last account ch
       ...cache,
       match: async (key: string) => {
         const marker = await cache.match(key);
-        await clearOfflinePages();
+        // Not awaited here: it waits for the save, which holds the lock.
+        cleanup ??= clearOfflinePages();
         return marker;
       },
     };
   });
 
   await saveVisitedPage("v1:ali", VAULT);
+  expect(await cleanup).toBe(true);
   expect(caches.store.has(pageCacheName("v1:ali"))).toBe(false);
 });
 
@@ -241,7 +244,7 @@ it("a late cleanup keeps the marker another account writes while it runs", async
   vi.stubGlobal("caches", caches);
   vi.stubGlobal("window", {});
   vi.stubGlobal("navigator", { locks: fakeLocks() });
-  let marking: Promise<boolean> | undefined;
+  let marking: Promise<unknown> | undefined;
   const remove = caches.delete.getMockImplementation()!;
   caches.delete.mockImplementation(async (name) => {
     // Mona signs in after the cleanup has read Ali's marker, before it is deleted.
@@ -272,12 +275,12 @@ it("ignores an answer about who is signed in that is older than the marker", asy
 
   const aliAsked = await markerGeneration();
   const monaAsked = await markerGeneration();
-  expect(await setOfflineAccount("v1:mona", monaAsked)).toBe(true);
-  expect(await setOfflineAccount("v1:ali", aliAsked)).toBe(false);
+  expect(await setOfflineAccount("v1:mona", monaAsked)).toBe("marked");
+  expect(await setOfflineAccount("v1:ali", aliAsked)).toBe("stale");
   expect(marked()).toBe("v1:mona");
 
   // Asked again after the change, the answer counts.
-  expect(await setOfflineAccount("v1:ali", await markerGeneration())).toBe(true);
+  expect(await setOfflineAccount("v1:ali", await markerGeneration())).toBe("marked");
   expect(marked()).toBe("v1:ali");
 });
 
@@ -296,4 +299,44 @@ it("keeps the copies of an account that signed in again during a background fetc
   await saveVisitedPage("v1:ali", VAULT);
   expect(caches.store.get(ACCOUNT_CACHE_NAME)?.get(ACCOUNT_KEY)).toBe("v1:ali");
   expect(caches.store.get(pageCacheName("v1:ali"))?.has("https://x.test/media")).toBe(true);
+});
+
+it("a late cleanup keeps an account that signed in again before it got the lock", async () => {
+  const caches = fakeCaches();
+  vi.stubGlobal("caches", caches);
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("navigator", { locks: fakeLocks() });
+  await setOfflineAccount("v1:ali", null);
+  const earlier = await markerGeneration();
+
+  const signOut = clearOfflinePages();
+  const signIn = setOfflineAccount("v1:ali", null);
+  await clearOfflinePages("v1:ali", earlier);
+  await Promise.all([signOut, signIn]);
+  expect(caches.store.get(ACCOUNT_CACHE_NAME)?.get(ACCOUNT_KEY)).toBe("v1:ali");
+});
+
+it("reports a marker the browser refused to write", async () => {
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("caches", { open: vi.fn().mockRejectedValue(new Error("denied")) });
+  expect(await setOfflineAccount("v1:ali", null)).toBe("failed");
+});
+
+it("sign-out keeps pages saved for the account that signs in right after it", async () => {
+  const caches = fakeCaches({ [ACCOUNT_CACHE_NAME]: { [ACCOUNT_KEY]: "v1:ali" } });
+  vi.stubGlobal("caches", caches);
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("navigator", { locks: fakeLocks() });
+  let signIn: Promise<unknown> | undefined;
+  const keys = caches.keys.getMockImplementation()!;
+  caches.keys.mockImplementation(async () => {
+    // Mona signs in once the marker is gone, while the sweep is listing caches.
+    signIn ??= setOfflineAccount("v1:mona", null).then(() => caches.open(pageCacheName("v1:mona")));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return keys();
+  });
+
+  await clearOfflinePages();
+  await signIn;
+  expect(caches.store.has(pageCacheName("v1:mona"))).toBe(true);
 });

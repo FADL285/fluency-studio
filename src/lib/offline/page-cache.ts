@@ -52,10 +52,10 @@ async function readAccount(): Promise<string | null> {
 }
 
 /**
- * Runs a marker change alone across tabs and the service worker, so a cleanup that read the
- * old marker can't delete one written since. Browsers without Web Locks run it directly.
+ * Runs a change to the marker or the saved pages alone across tabs and the service worker, so
+ * what it has just checked still holds when it writes or deletes. Not reentrant. Browsers without Web Locks run it directly.
  */
-async function changeMarker(change: () => Promise<void>): Promise<void> {
+async function withOfflineLock(change: () => Promise<void>): Promise<void> {
   const locks = globalThis.navigator?.locks;
   if (locks) await locks.request(ACCOUNT_CACHE_NAME, change);
   else await change();
@@ -77,17 +77,20 @@ export async function markerGeneration(): Promise<string | null> {
 /**
  * Marks `account` as the one whose pages may be saved and served. `seen` is the marker's
  * generation when the server was asked who is signed in. If the marker has changed since,
- * that answer may be older than the change: nothing is marked and this resolves false, so
+ * that answer may be older than the change: nothing is marked and this resolves "stale", so
  * the caller asks again.
  */
-export async function setOfflineAccount(account: string, seen: string | null): Promise<boolean> {
-  if (typeof caches === "undefined" || typeof window === "undefined") return true;
-  let current = true;
+export async function setOfflineAccount(
+  account: string,
+  seen: string | null,
+): Promise<"marked" | "stale" | "failed"> {
+  if (typeof caches === "undefined" || typeof window === "undefined") return "failed";
+  let stale = false;
   try {
-    await changeMarker(async () => {
+    await withOfflineLock(async () => {
       if ((await readAccount()) === account) return;
-      current = (await markerGeneration()) === seen;
-      if (!current) return;
+      stale = (await markerGeneration()) !== seen;
+      if (stale) return;
       const cache = await caches.open(ACCOUNT_CACHE_NAME);
       await cache.put(
         ACCOUNT_KEY,
@@ -101,8 +104,9 @@ export async function setOfflineAccount(account: string, seen: string | null): P
     });
   } catch {
     // Offline copies are a convenience: the app works without them.
+    return "failed";
   }
-  return current;
+  return stale ? "stale" : "marked";
 }
 
 /**
@@ -143,14 +147,10 @@ function savePage(account: string, url: URL, pages: Cache): Promise<void> {
  */
 async function fetchPage(account: string, url: URL, pages: Cache): Promise<void> {
   const generation = await markerGeneration();
-  // The same account may have signed in again meanwhile: its new copies stay.
-  const endSession = async () => {
-    if ((await markerGeneration()) === generation) await clearOfflinePages(account);
-  };
   const response = await fetch(url.pathname + url.search, { credentials: "same-origin" });
   const sentToSignIn = response.redirected && new URL(response.url).pathname.startsWith("/login");
   if (response.status === 401 || sentToSignIn) {
-    await endSession();
+    await clearOfflinePages(account, generation);
     return;
   }
   if (
@@ -162,40 +162,45 @@ async function fetchPage(account: string, url: URL, pages: Cache): Promise<void>
   }
   const owner = pageOwner(await response.clone().text());
   if (owner && owner !== accountMetaContent(account)) {
-    await endSession();
-  } else if (
-    owner &&
-    // A full page load may have saved a newer copy meanwhile.
-    !(await pages.match(pageKey(url), { ignoreVary: true })) &&
-    (await readAccount()) === account
-  ) {
-    await pages.put(pageKey(url), response);
+    await clearOfflinePages(account, generation);
+  } else if (owner) {
+    await withOfflineLock(async () => {
+      if ((await readAccount()) !== account) return;
+      // A full page load may have saved a newer copy meanwhile.
+      if (await pages.match(pageKey(url), { ignoreVary: true })) return;
+      await pages.put(pageKey(url), response);
+    });
   }
 }
 
 /**
  * Deletes saved pages. With `account`, only that account's pages (and its marker, if it is
  * still the marked one), so a tab that finds out late about an account change never
- * erases the new account's pages. Without it, every account's pages.
+ * erases the new account's pages. With `generation` too, only if the marker is still that
+ * one: the same account may have signed in again since. Without either, every account's pages.
  * Resolves false only if the browser refused.
  */
-export async function clearOfflinePages(account?: string): Promise<boolean> {
+export async function clearOfflinePages(
+  account?: string,
+  generation?: string | null,
+): Promise<boolean> {
   if (typeof caches === "undefined") return true;
   try {
-    if (account === undefined) {
-      await changeMarker(async () => void (await caches.delete(ACCOUNT_CACHE_NAME)));
-      const names = await caches.keys();
-      await Promise.all(
-        names
-          .filter((name) => name.startsWith(ANY_PAGE_CACHE_PREFIX))
-          .map((name) => caches.delete(name)),
-      );
-      return true;
-    }
-    await changeMarker(async () => {
+    await withOfflineLock(async () => {
+      if (account === undefined) {
+        await caches.delete(ACCOUNT_CACHE_NAME);
+        const names = await caches.keys();
+        await Promise.all(
+          names
+            .filter((name) => name.startsWith(ANY_PAGE_CACHE_PREFIX))
+            .map((name) => caches.delete(name)),
+        );
+        return;
+      }
+      if (generation !== undefined && (await markerGeneration()) !== generation) return;
       if ((await readAccount()) === account) await caches.delete(ACCOUNT_CACHE_NAME);
+      await caches.delete(pageCacheName(account));
     });
-    await caches.delete(pageCacheName(account));
     return true;
   } catch {
     return false;
