@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterEach, describe, expect, it } from "vitest";
+import { buildAiCacheKey } from "@/lib/ai/cache-key";
 import {
   appliedMigrations,
   countMigrations,
@@ -453,5 +454,44 @@ describe("0004_weak_sound_names and an untouched starter sound", () => {
 
     const { rows } = await db.execute(sql`select id, phoneme_or_pattern as name, error_count from pronunciation_weaknesses`);
     expect(rows).toEqual([{ id: "drilled", name: "/p/ vs /b/", error_count: 3 }]);
+  }, 60_000);
+});
+
+describe("0005_learner_data_columns on existing data", () => {
+  it("copies what was kept in ai_cache onto the rows it belongs to", async () => {
+    const db = await migratedBefore("0005");
+    await db.execute(sql`insert into users (id, email, name, email_verified, created_at, updated_at)
+      values ('User-1', 'u1@example.com', 'Mona', true, now(), now())`);
+    await db.execute(sql`insert into ielts_attempts (id, user_id, section, prompt, user_response, band_score, feedback_ar)
+      values ('a1', 'User-1', 'writing_t2', 'p', 'r', 6, 'كويس'), ('a2', 'User-1', 'writing_t2', 'p', 'r', 6, 'كويس')`);
+    await db.execute(sql`insert into journal_entries (id, user_id, entry_text) values ('j1', 'User-1', 'Hello there')`);
+    await db.execute(sql`insert into media_items (id, user_id, title) values ('media-A1', 'User-1', 'Talk')`);
+    await db.execute(sql`insert into pronunciation_weaknesses
+      (id, user_id, phoneme_or_pattern, example_word, tip_ar, error_count) values ('w1', 'User-1', '/r/ vs /l/', 'right', 'لسانك', 2)`);
+    const fixes = [{ original: "a", improved: "b", reasonAr: "كده أحسن" }];
+    const takeaways = [{ phrase: "p", meaningAr: "م", explanationAr: "ش" }];
+    const cached = {
+      ielts_attempt_meta: ["a1", { modelAnswer: "Better", lineByLineFixes: fixes }],
+      journal_meta: ["j1", { keyTakeaways: takeaways }],
+      media_meta: ["media-A1", { audioUrl: null, accent: "UK", creatorName: "BBC" }],
+      weak_sound_meta: ["User-1::w1", { label: "R and L", masteryScore: 71, drillSentences: [] }],
+    } as const;
+    for (const [task, [input, response]] of Object.entries(cached)) {
+      await db.insert(schema.aiCache).values({ id: task, cacheKey: buildAiCacheKey(task, input), task, model: "system", response });
+    }
+
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+
+    const attempts = await db.select().from(schema.ieltsAttempts).orderBy(schema.ieltsAttempts.id);
+    expect(attempts[0]).toMatchObject({ modelAnswer: "Better", lineByLineFixes: fixes });
+    expect(attempts[1]).toMatchObject({ modelAnswer: null, lineByLineFixes: null });
+    expect((await db.select().from(schema.journalEntries))[0].keyTakeaways).toEqual(takeaways);
+    expect((await db.select().from(schema.mediaItems))[0]).toMatchObject({
+      audioUrl: null, accent: "UK", creatorName: "BBC", comprehensionCheck: null,
+    });
+    const [sound] = await db.select().from(schema.pronunciationWeaknesses);
+    expect(sound).toMatchObject({ label: "R and L", masteryScore: 71, errorCount: 2 });
+    expect(sound.updatedAt).toEqual(sound.createdAt);
+    expect(await db.select().from(schema.aiCache)).toHaveLength(4);
   }, 60_000);
 });

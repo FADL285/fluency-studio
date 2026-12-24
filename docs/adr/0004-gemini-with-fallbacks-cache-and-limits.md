@@ -23,6 +23,9 @@ unavailable.
   Gemini rejects are not logged, so these lines are not a full request count.
 - Answers that may be asked for again are cached in `ai_cache` by a hash of the
   task and everything the model is sent.
+- `ai_cache` holds only answers that can be asked for again, so it can be emptied
+  at any time. Anything that belongs to the learner, such as an attempt's model
+  answer or the mastery of a sound, is a column on its own row.
 - When the main model is out of quota, overloaded, too slow or gives an unusable
   answer, the call is retried once on a cheaper fallback model (Flash-Lite).
 - Each learner may make `AI_DAILY_REQUEST_LIMIT` requests per Cairo day

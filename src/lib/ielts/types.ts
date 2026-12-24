@@ -49,6 +49,7 @@ export interface IeltsAttemptDto {
   criteriaScores: Record<string, number>;
   feedbackAr: string;
   modelAnswer?: string;
+  lineByLineFixes?: { original: string; improved: string; reasonAr: string }[];
   createdAt: string;
 }
 

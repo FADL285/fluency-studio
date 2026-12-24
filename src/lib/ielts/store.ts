@@ -1,6 +1,5 @@
 import "server-only";
 import { desc, eq } from "drizzle-orm";
-import { buildAiCacheKey, createRuntimeAiCacheStore } from "@/lib/ai/cache";
 import { isVocabCardType } from "@/lib/fsrs/siblings";
 import { getDb, schema } from "@/lib/db";
 import {
@@ -22,14 +21,7 @@ import type {
 import { getSpeakingOverviewForUser } from "@/lib/speaking/store";
 import type { CefrLevel, IeltsTrack } from "@/lib/types/domain";
 
-interface IeltsAttemptMetaCache {
-  modelAnswer?: string;
-  lineByLineFixes?: Array<{
-    original: string;
-    improved: string;
-    reasonAr: string;
-  }>;
-}
+
 
 /** Seed thread for Local Demo Mode. Also used by assistant.ts. */
 export function createSeededAssistantMessages(): AssistantMessageDto[] {
@@ -60,27 +52,6 @@ export function createSeededAssistantMessages(): AssistantMessageDto[] {
       createdAt: now,
     },
   ];
-}
-
-// ============================================================================
-// Metadata Caches for Neon Mode
-// ============================================================================
-
-async function getAttemptMeta(attemptId: string): Promise<IeltsAttemptMetaCache | null> {
-  const cache = createRuntimeAiCacheStore("ielts_attempt_meta");
-  const key = buildAiCacheKey("ielts_attempt_meta", attemptId);
-  const raw = await cache.get(key);
-  if (!raw || typeof raw !== "object") return null;
-  return raw as IeltsAttemptMetaCache;
-}
-
-async function setAttemptMeta(
-  attemptId: string,
-  meta: IeltsAttemptMetaCache,
-): Promise<void> {
-  const cache = createRuntimeAiCacheStore("ielts_attempt_meta");
-  const key = buildAiCacheKey("ielts_attempt_meta", attemptId);
-  await cache.set(key, meta, { task: "ielts_attempt_meta", model: "system" });
 }
 
 // ============================================================================
@@ -262,32 +233,30 @@ export async function getIeltsAttemptsForUser(
     .orderBy(desc(schema.ieltsAttempts.createdAt))
     .limit(40);
 
-  return Promise.all(
-    rows.map(async (row) => {
-      const meta = await getAttemptMeta(row.id);
-      const section: IeltsAttemptDto["section"] =
-        row.section === "writing_t1" ||
-        row.section === "writing_t2" ||
-        row.section === "speaking" ||
-        row.section === "reading" ||
-        row.section === "listening"
-          ? row.section
-          : "writing_t2";
+  return rows.map((row) => {
+    const section: IeltsAttemptDto["section"] =
+      row.section === "writing_t1" ||
+      row.section === "writing_t2" ||
+      row.section === "speaking" ||
+      row.section === "reading" ||
+      row.section === "listening"
+        ? row.section
+        : "writing_t2";
 
-      return {
-        id: row.id,
-        track: row.track,
-        section,
-        prompt: row.prompt,
-        userResponse: row.userResponse,
-        bandScore: row.bandScore,
-        criteriaScores: row.criteriaScores ?? {},
-        feedbackAr: row.feedbackAr,
-        modelAnswer: meta?.modelAnswer,
-        createdAt: row.createdAt.toISOString(),
-      };
-    }),
-  );
+    return {
+      id: row.id,
+      track: row.track,
+      section,
+      prompt: row.prompt,
+      userResponse: row.userResponse,
+      bandScore: row.bandScore,
+      criteriaScores: row.criteriaScores ?? {},
+      feedbackAr: row.feedbackAr,
+      modelAnswer: row.modelAnswer ?? undefined,
+      lineByLineFixes: row.lineByLineFixes ?? undefined,
+      createdAt: row.createdAt.toISOString(),
+    };
+  });
 }
 
 export async function saveIeltsAttemptForUser(
@@ -301,7 +270,7 @@ export async function saveIeltsAttemptForUser(
     criteriaScores: Record<string, number>;
     feedbackAr: string;
     modelAnswer?: string;
-    lineByLineFixes?: IeltsAttemptMetaCache["lineByLineFixes"];
+    lineByLineFixes?: IeltsAttemptDto["lineByLineFixes"];
   },
 ): Promise<IeltsAttemptDto> {
   const now = new Date();
@@ -315,6 +284,7 @@ export async function saveIeltsAttemptForUser(
     criteriaScores: input.criteriaScores,
     feedbackAr: input.feedbackAr,
     modelAnswer: input.modelAnswer,
+    lineByLineFixes: input.lineByLineFixes,
     createdAt: now.toISOString(),
   };
 
@@ -329,15 +299,10 @@ export async function saveIeltsAttemptForUser(
     bandScore: attempt.bandScore,
     criteriaScores: attempt.criteriaScores,
     feedbackAr: attempt.feedbackAr,
+    modelAnswer: attempt.modelAnswer,
+    lineByLineFixes: attempt.lineByLineFixes,
     createdAt: now,
   });
-
-  if (input.modelAnswer || input.lineByLineFixes) {
-    await setAttemptMeta(attempt.id, {
-      modelAnswer: input.modelAnswer,
-      lineByLineFixes: input.lineByLineFixes,
-    });
-  }
 
   return attempt;
 }

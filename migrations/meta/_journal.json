@@ -36,6 +36,13 @@
       "when": 1798067031920,
       "tag": "0004_weak_sound_names",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798067690979,
+      "tag": "0005_learner_data_columns",
+      "breakpoints": true
     }
   ]
 }

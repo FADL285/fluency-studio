@@ -2,7 +2,6 @@ import "server-only";
 import { asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
-import { buildAiCacheKey, createRuntimeAiCacheStore, readMemoryAiCache } from "@/lib/ai/cache";
 import { safeFetchText } from "@/lib/security/safe-fetch";
 import {
   CURATED_PODCAST_FEEDS,
@@ -27,13 +26,6 @@ import type {
 } from "@/lib/media/types";
 import { getDb, schema } from "@/lib/db";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
-
-interface StoredMediaMetadata {
-  audioUrl?: string | null;
-  accent?: AccentPreference | "Global";
-  creatorName?: string;
-  comprehensionCheck?: MediaQuizQuestionDto[];
-}
 
 function cloneSeededMediaItems(): MediaItemDto[] {
   return SEEDED_MEDIA_ITEMS.map((item) => ({
@@ -67,12 +59,13 @@ function rowToSegmentDto(
 function rowToMediaItemDto(
   row: typeof schema.mediaItems.$inferSelect,
   segments: MediaTranscriptSegmentDto[],
-  meta?: StoredMediaMetadata | null,
 ): MediaItemDto {
   const sourceType =
     row.sourceType === "podcast" || row.sourceType === "article"
       ? row.sourceType
       : "youtube";
+  // Curated items were saved without these details; the catalogue has them.
+  const curated = SEEDED_MEDIA_ITEMS.find((item) => item.id === row.id);
 
   return {
     id: row.id,
@@ -80,15 +73,15 @@ function rowToMediaItemDto(
     sourceType,
     sourceUrl: row.sourceUrl,
     youtubeVideoId: row.youtubeVideoId,
-    audioUrl: meta?.audioUrl ?? null,
+    audioUrl: row.audioUrl ?? curated?.audioUrl ?? null,
     durationSec: row.durationSec,
     cefrLevel: row.cefrLevel ?? "B2",
-    accent: meta?.accent ?? "US",
-    creatorName: meta?.creatorName,
+    accent: row.accent ?? curated?.accent ?? "US",
+    creatorName: row.creatorName ?? curated?.creatorName,
     tags: row.tags ?? [],
     thumbnailUrl: row.thumbnailUrl,
     segments,
-    comprehensionCheck: meta?.comprehensionCheck,
+    comprehensionCheck: row.comprehensionCheck ?? curated?.comprehensionCheck,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -119,56 +112,6 @@ function filterMediaItems(
     }
     return true;
   });
-}
-
-async function getStoredMeta(mediaId: string): Promise<StoredMediaMetadata | null> {
-  const store = createRuntimeAiCacheStore("media_meta");
-  const key = buildAiCacheKey("media_meta", mediaId);
-  const raw = await store.get(key);
-  return raw && typeof raw === "object" ? (raw as StoredMediaMetadata) : null;
-}
-
-/** Stored metadata for many media items in one query, keyed by media id. */
-async function getStoredMetaMany(
-  mediaIds: string[],
-): Promise<Map<string, StoredMediaMetadata>> {
-  const result = new Map<string, StoredMediaMetadata>();
-  if (mediaIds.length === 0) return result;
-  const idByKey = new Map(mediaIds.map((id) => [buildAiCacheKey("media_meta", id), id]));
-  try {
-    const rows = await getDb()
-      .select({
-        cacheKey: schema.aiCache.cacheKey,
-        response: schema.aiCache.response,
-        expiresAt: schema.aiCache.expiresAt,
-      })
-      .from(schema.aiCache)
-      .where(inArray(schema.aiCache.cacheKey, [...idByKey.keys()]));
-    const now = Date.now();
-    for (const row of rows) {
-      const id = idByKey.get(row.cacheKey);
-      if (!id || (row.expiresAt && row.expiresAt.getTime() < now)) continue;
-      if (row.response && typeof row.response === "object") {
-        result.set(id, row.response as StoredMediaMetadata);
-      }
-    }
-  } catch {
-    // Same fallback as the single-item read: what this process saved, if anything.
-    for (const [key, id] of idByKey) {
-      const cached = readMemoryAiCache(key);
-      if (cached && typeof cached === "object") result.set(id, cached as StoredMediaMetadata);
-    }
-  }
-  return result;
-}
-
-async function setStoredMeta(
-  mediaId: string,
-  meta: StoredMediaMetadata,
-): Promise<void> {
-  const store = createRuntimeAiCacheStore("media_meta");
-  const key = buildAiCacheKey("media_meta", mediaId);
-  await store.set(key, meta, { task: "media_meta", model: "system" });
 }
 
 /**
@@ -205,20 +148,13 @@ export async function listMediaLibrary(params: {
     };
   }
 
-  // One query for every item's segments and one for every item's stored metadata,
-  // instead of two queries per item.
+  // One query for every item's segments, instead of one per item.
   const mediaIds = rows.map((row) => row.id);
-  const [segRows, metaById] = await Promise.all([
-    db
-      .select()
-      .from(schema.transcriptSegments)
-      .where(inArray(schema.transcriptSegments.mediaItemId, mediaIds))
-      .orderBy(
-        asc(schema.transcriptSegments.mediaItemId),
-        asc(schema.transcriptSegments.segmentIndex),
-      ),
-    getStoredMetaMany(mediaIds),
-  ]);
+  const segRows = await db
+    .select()
+    .from(schema.transcriptSegments)
+    .where(inArray(schema.transcriptSegments.mediaItemId, mediaIds))
+    .orderBy(asc(schema.transcriptSegments.mediaItemId), asc(schema.transcriptSegments.segmentIndex));
 
   const segmentsByMediaId = new Map<string, MediaTranscriptSegmentDto[]>();
   for (const seg of segRows) {
@@ -227,22 +163,7 @@ export async function listMediaLibrary(params: {
     segmentsByMediaId.set(seg.mediaItemId, list);
   }
 
-  const dbItems = rows.map((row) => {
-    const seedMatch = SEEDED_MEDIA_ITEMS.find((item) => item.id === row.id);
-    return rowToMediaItemDto(
-      row,
-      segmentsByMediaId.get(row.id) ?? [],
-      metaById.get(row.id) ??
-        (seedMatch
-          ? {
-              audioUrl: seedMatch.audioUrl,
-              accent: seedMatch.accent,
-              creatorName: seedMatch.creatorName,
-              comprehensionCheck: seedMatch.comprehensionCheck,
-            }
-          : null),
-    );
-  });
+  const dbItems = rows.map((row) => rowToMediaItemDto(row, segmentsByMediaId.get(row.id) ?? []));
 
   // Include seeded items that haven't been persisted into DB yet so curated lessons are always playable.
   const dbIds = new Set(dbItems.map((item) => item.id));
@@ -301,22 +222,7 @@ export async function getMediaItemById(params: {
     .where(eq(schema.transcriptSegments.mediaItemId, row.id))
     .orderBy(asc(schema.transcriptSegments.segmentIndex));
 
-  const seedMatch = SEEDED_MEDIA_ITEMS.find((item) => item.id === row.id);
-  const meta = await getStoredMeta(row.id);
-
-  return rowToMediaItemDto(
-    row,
-    segRows.map(rowToSegmentDto),
-    meta ??
-      (seedMatch
-        ? {
-            audioUrl: seedMatch.audioUrl,
-            accent: seedMatch.accent,
-            creatorName: seedMatch.creatorName,
-            comprehensionCheck: seedMatch.comprehensionCheck,
-          }
-        : null),
-  );
+  return rowToMediaItemDto(row, segRows.map(rowToSegmentDto));
 }
 
 /**
@@ -349,6 +255,10 @@ async function saveMediaItem(params: {
     cefrLevel: normalizedItem.cefrLevel,
     tags: normalizedItem.tags,
     thumbnailUrl: normalizedItem.thumbnailUrl ?? null,
+    audioUrl: normalizedItem.audioUrl ?? null,
+    accent: normalizedItem.accent,
+    creatorName: normalizedItem.creatorName,
+    comprehensionCheck: normalizedItem.comprehensionCheck,
     createdAt: now,
     updatedAt: now,
   });
@@ -373,13 +283,6 @@ async function saveMediaItem(params: {
   } else {
     await insertMedia;
   }
-
-  await setStoredMeta(normalizedItem.id, {
-    audioUrl: normalizedItem.audioUrl ?? null,
-    accent: normalizedItem.accent,
-    creatorName: normalizedItem.creatorName,
-    comprehensionCheck: normalizedItem.comprehensionCheck,
-  });
 
   return normalizedItem;
 }
