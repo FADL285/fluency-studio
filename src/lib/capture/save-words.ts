@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
 import { getDb, rowToFsrsCardDto, rowToVocabDto, schema } from "@/lib/db";
@@ -119,6 +119,13 @@ async function saveOnce(input: SaveWordsInput): Promise<SavedWord[]> {
         .where(and(eq(schema.vocabItems.id, item.id), eq(schema.vocabItems.userId, userId))),
     );
   }
+  const existingIds = [...new Set(results.filter(({ status }) => status !== "created").map(({ item }) => item.id))];
+  if (existingIds.length > 0) {
+    // The updates above have locked these words. One that is gone was deleted, or joined into
+    // another word, after the read.
+    const found = db.select({ id: schema.vocabItems.id }).from(schema.vocabItems).where(inArray(schema.vocabItems.id, existingIds));
+    queries.push(rollBackUnless(sql`(select count(*) from (${found}) as "found") = ${existingIds.length}`));
+  }
   if (newCards.length > 0) {
     queries.push(db.insert(schema.fsrsCards).values(newCards.map((card) => newCardRow(card, now))));
   }
@@ -153,11 +160,21 @@ async function saveOnce(input: SaveWordsInput): Promise<SavedWord[]> {
   return results.map(({ status, item, toastMessage }) => ({ id: item.id, status, toastMessage }));
 }
 
-/** Postgres unique_violation, thrown directly or wrapped by Drizzle. */
-function isUniqueViolation(error: unknown): boolean {
+export const UNIQUE_VIOLATION = "23505";
+export const ROLLED_BACK = "22012";
+
+/** A query that rolls its whole batch back unless `condition` holds. Dividing by zero is the one way to do that. */
+export function rollBackUnless(condition: SQL) {
+  return getDb()
+    .select({ ok: sql`1 / (case when ${condition} then 1 else 0 end)` })
+    .from(sql`(select 1) as "check"`);
+}
+
+/** A Postgres error with this code, thrown directly or wrapped by Drizzle. */
+export function isPgError(error: unknown, expected: string): boolean {
   if (!error || typeof error !== "object") return false;
   const { code, cause } = error as { code?: unknown; cause?: unknown };
-  return code === "23505" || isUniqueViolation(cause);
+  return code === expected || isPgError(cause, expected);
 }
 
 /**
@@ -172,10 +189,10 @@ export async function saveWords(input: SaveWordsInput): Promise<SavedWord[]> {
   try {
     return await saveOnce(input);
   } catch (error) {
-    // Only when another tab saved one of these words since the read (unique lemma):
-    // nothing was written, so read again and treat it as an existing word. After any
+    // Only when one of these words was saved in another tab (unique lemma), or went away,
+    // since the read: nothing was written, so read again and start over. After any
     // other error the batch may have landed, and a retry would boost its new cards.
-    if (!isUniqueViolation(error)) throw error;
+    if (!isPgError(error, UNIQUE_VIOLATION) && !isPgError(error, ROLLED_BACK)) throw error;
     return saveOnce(input);
   }
 }

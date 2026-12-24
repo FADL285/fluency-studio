@@ -26,6 +26,7 @@ vi.mock("@/lib/fsrs/scheduler", async (importOriginal) => {
 
 import { POST as saveVocab } from "@/app/api/vocab/route";
 import { captureAndSchedule } from "@/lib/capture/capture-service";
+import { saveWord } from "@/lib/capture/save-words";
 import { getDb, schema } from "@/lib/db";
 import { DEMO_USER_ID as userId } from "@/lib/demo/seed-data";
 
@@ -83,6 +84,20 @@ describe("saving a word", () => {
     expect(words).toHaveLength(1);
     expect(words[0].lookupStruggleCount).toBe(1);
     expect(await cardsOf(words[0].id)).toHaveLength(1);
+  });
+
+  it("starts over when the word goes away while it is being saved", async () => {
+    const save = () => saveWord({ term: "vanish", primaryMeaningAr: "يختفي", sourceType: "manual" }, { userId });
+    const first = await save();
+    holder.beforeBoost = async () => {
+      holder.beforeBoost = null;
+      await getDb().delete(vocabItems).where(eq(vocabItems.id, first.item.id));
+      await getDb().delete(fsrsCards).where(eq(fsrsCards.itemId, first.item.id));
+    };
+    const second = await save();
+    expect(second.status).toBe("created");
+    expect(await wordsLike("vanish")).toMatchObject([{ id: second.item.id }]);
+    expect(await cardsOf(second.item.id)).toHaveLength(1);
   });
 
   it("keeps a context and a tag another save adds meanwhile", async () => {
