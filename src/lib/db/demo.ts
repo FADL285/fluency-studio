@@ -19,6 +19,13 @@ export type DemoDatabase = ReturnType<typeof createProxyDb>;
 
 const MIGRATIONS_FOLDER = path.join(process.cwd(), "migrations");
 
+/**
+ * Postgres type ids of `date`, `timestamp`, `timestamptz` and `interval`. As with the Neon
+ * driver, Drizzle gets their text and reads `timestamp` as UTC. PGlite's own parser reads it in
+ * the computer's time zone, which moves every saved time by the UTC offset.
+ */
+const DATE_TIME_TYPES = [1082, 1114, 1184, 1186];
+
 const globalForDemo = globalThis as typeof globalThis & {
   __fluencyStudioDemoDb?: { db: DemoDatabase; ready: Promise<PGlite> };
 };
@@ -33,7 +40,10 @@ async function openDatabase(): Promise<PGlite> {
     import("@electric-sql/pglite"),
     import("@electric-sql/pglite-pgvector"),
   ]);
-  const pg = new PGlite({ extensions: { vector } });
+  const pg = new PGlite({
+    extensions: { vector },
+    parsers: Object.fromEntries(DATE_TIME_TYPES.map((oid) => [oid, (value: string) => value])),
+  });
   const journal = JSON.parse(
     readFileSync(path.join(MIGRATIONS_FOLDER, "meta", "_journal.json"), "utf8"),
   ) as { entries: { tag: string }[] };
