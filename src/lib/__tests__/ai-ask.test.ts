@@ -49,6 +49,7 @@ describe("askAi", () => {
   it.each([
     ["prompt", { prompt: "Same words, other case" }, { prompt: "same words, other case" }],
     ["recording", { attachment: { mimeType: "audio/webm", base64: "AAAA" } }, { attachment: { mimeType: "audio/webm", base64: "aaaa" } }],
+    ["field description", { shape }, { shape: z.object({ answerAr: z.string().describe("In Egyptian Arabic") }) }],
     ["role", { context: "general" }, { context: "ielts" }],
   ] as const)("treats another %s as another question", async (_what, first, second) => {
     generateForTask.mockResolvedValue(answers('{"answerAr":"أ"}'));

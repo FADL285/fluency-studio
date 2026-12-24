@@ -153,9 +153,12 @@ export async function askAi<T>(question: AiQuestion<T>): Promise<AiAnswer<T>> {
     ]
       .filter(Boolean)
       .join("\n");
+    const responseJsonSchema = toGeminiSchema(shape);
     // A digest, because the shared key ignores case and spacing.
     const digest = createHash("sha256")
-      .update(JSON.stringify([systemInstruction, prompt, attachment?.mimeType, attachment?.base64]))
+      .update(
+        JSON.stringify([systemInstruction, prompt, responseJsonSchema, attachment?.mimeType, attachment?.base64]),
+      )
       .digest("hex");
 
     const contents: GenerateContentParameters["contents"] = attachment
@@ -169,7 +172,6 @@ export async function askAi<T>(question: AiQuestion<T>): Promise<AiAnswer<T>> {
           },
         ]
       : prompt;
-    const responseJsonSchema = toGeminiSchema(shape);
 
     const answer = await executeWithCacheAndFallback<T>({
       cacheKey: buildAiCacheKey(task, digest),

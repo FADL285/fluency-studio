@@ -55,9 +55,11 @@ function parseCertificateFromTextHints(params: {
     /\b(\d{1,3})\s*(?:\/\s*100|out of 100)\b/i.exec(combined) ??
     /\bscore[:\s]+(\d{1,3})\b/i.exec(combined);
 
-  // Check for IELTS band like "Band 7.5" or "7.5"
+  // Check for IELTS band like "Band 3" or "IELTS 7.5". A low whole number needs the word
+  // "band": in "IELTS 2 years ago" it is not a score.
   const ieltsBandMatch =
-    /\b(?:ielts|band)[:\s]*([4-9](?:\.0|\.5)?)\b/i.exec(combined);
+    /\bband[:\s]*(\d(?:\.[05])?)\b(?!\.\d)/i.exec(combined) ??
+    /\bielts[:\s]*([4-9](?:\.[05])?|[0-3]\.[05])\b/i.exec(combined);
 
   // Check for CEFR string
   const cefrMatch = /\b(A1|A2|B1|B2|C1|C2)\b/i.exec(combined);

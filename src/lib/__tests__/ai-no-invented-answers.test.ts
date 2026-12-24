@@ -78,10 +78,19 @@ describe("when the AI fails", () => {
     expect(await countBenchmarks()).toBe(before);
   });
 
-  it("uses the score the learner wrote in the notes", async () => {
-    const response = await importCertificate(post({ ...IMAGE, manualNotes: "IELTS 7.5" }));
+  it.each([
+    ["IELTS 7.5", 7.5],
+    ["IELTS 3.5", 3.5],
+    ["Band 3", 3],
+  ])("uses the score the learner wrote in the notes: %s", async (manualNotes, band) => {
+    const response = await importCertificate(post({ ...IMAGE, manualNotes }));
     expect(response.status).toBe(201);
-    expect((await response.json()).benchmark.ieltsEquiv).toBe(7.5);
+    expect((await response.json()).benchmark.ieltsEquiv).toBe(band);
+  });
+
+  it("does not take another number in the notes for a score", async () => {
+    const response = await importCertificate(post({ ...IMAGE, manualNotes: "Took IELTS 2 years ago" }));
+    expect(response.status).toBe(503);
   });
 
   it("asks for the quiz again next time instead of keeping the built-in one", async () => {
