@@ -27,6 +27,8 @@ const MAX_MISTAKES = 4;
 const MAX_SOUNDS = 2;
 /** Words said in this many last sessions wait behind the others. */
 const RECENT_SESSIONS = 3;
+/** The coach answers without the plan when it takes longer than this. */
+const COACH_PLAN_TIMEOUT_MS = 2000;
 
 /** Lower case words with single spaces around each, so " risk " never matches "asterisk". */
 const spaced = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, " ").trim()} `;
@@ -151,13 +153,19 @@ export async function getPracticePlan(userId: string, lessonId?: string): Promis
 
 /**
  * The plan as instructions for the coach on the Speak page, or an empty string when there is
- * nothing to add. A plan that can't be read never stops the conversation.
+ * nothing to add. A plan that can't be read, or not in time, never holds up the conversation.
  */
 export async function coachPlanInstructions(userId: string): Promise<string> {
-  const plan = await getPracticePlan(userId).catch((error: unknown) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), COACH_PLAN_TIMEOUT_MS);
+  });
+  const loading = getPracticePlan(userId).catch((error: unknown) => {
     console.error("[speaking] loading the practice plan failed", error);
     return null;
   });
+  const plan = await Promise.race([loading, tooLate]);
+  clearTimeout(timer);
   if (!plan) return "";
 
   const lines = [

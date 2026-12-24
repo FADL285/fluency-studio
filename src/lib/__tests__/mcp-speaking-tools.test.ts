@@ -163,6 +163,27 @@ describe("MCP get_speaking_plan", () => {
   });
 });
 
+describe("coachPlanInstructions", () => {
+  it("doesn't keep the coach waiting for a slow plan", async () => {
+    vi.useFakeTimers();
+    const select = vi.spyOn(getDb(), "select").mockImplementation(() => {
+      const never: unknown = new Proxy(() => never, {
+        get: (_, key) => (key === "then" ? () => undefined : never),
+        apply: () => never,
+      });
+      return never as never;
+    });
+    try {
+      const instructions = coachPlanInstructions(DEMO_USER.id);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await instructions).toBe("");
+    } finally {
+      select.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("MCP save_speaking_session", () => {
   it("shows the session on the Speak page and makes cards of the 3 most serious corrections", async () => {
     const saved = await call("save_speaking_session", session());
