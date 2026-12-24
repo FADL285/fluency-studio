@@ -3,8 +3,9 @@
 LOCK TABLE "pronunciation_weaknesses" IN SHARE ROW EXCLUSIVE MODE;--> statement-breakpoint
 CREATE TEMPORARY TABLE "weak_sound_names" ON COMMIT DROP AS
 SELECT "pw"."id", "names"."name",
-  -- Keep the row that already has the right name: its mastery comes from real drills. The other
-  -- rows' practice date was set by errors as well as drills, so the kept row keeps its own date.
+  -- Keep the row that already has the right name, unless it is an untouched starter: its mastery
+  -- comes from real drills. The other rows' practice date was set by errors as well as drills, so
+  -- the kept row keeps its own date.
   row_number() OVER w AS "rn", sum("pw"."error_count") OVER w AS "total_errors"
 FROM "pronunciation_weaknesses" AS "pw"
 JOIN (VALUES
@@ -16,7 +17,7 @@ JOIN (VALUES
   ('-ed ending (/t/)', '-ed ending'), ('-ed ending (/d/)', '-ed ending')
 ) AS "names" ("old_key", "name") ON "pw"."pattern_key" = "names"."old_key"
 WINDOW w AS (PARTITION BY "pw"."user_id", "names"."name"
-  ORDER BY ("pw"."pattern_key" = lower("names"."name")) DESC, "pw"."last_practiced_at" DESC NULLS LAST,
+  ORDER BY ("pw"."pattern_key" = lower("names"."name") AND "pw"."updated_at" > "pw"."created_at") DESC, "pw"."last_practiced_at" DESC NULLS LAST,
     "pw"."error_count" DESC, "pw"."created_at", "pw"."id"
   ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING);--> statement-breakpoint
 DELETE FROM "pronunciation_weaknesses" AS "pw"

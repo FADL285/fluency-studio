@@ -438,3 +438,20 @@ describe("0004_weak_sound_names on existing data", () => {
     ]);
   }, 60_000);
 });
+
+describe("0004_weak_sound_names and an untouched starter sound", () => {
+  it("keeps the row the learner practised, not the untouched starter with the right name", async () => {
+    const db = await migratedBefore("0004");
+    await db.execute(sql`insert into users (id, email, name, email_verified, created_at, updated_at)
+      values ('u1', 'u1@example.com', 'Mona', true, now(), now())`);
+    await db.execute(sql`insert into pronunciation_weaknesses
+      (id, user_id, phoneme_or_pattern, example_word, tip_ar, error_count, last_practiced_at, created_at, updated_at) values
+      ('starter', 'u1', '/p/ vs /b/', 'paper', 'هوا', 0, null, '2026-12-01', '2026-12-01'),
+      ('drilled', 'u1', '/p/ vs /b/ aspiration', 'plan', 'هوا', 3, '2026-12-10', '2026-12-02', '2026-12-10')`);
+
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+
+    const { rows } = await db.execute(sql`select id, phoneme_or_pattern as name, error_count from pronunciation_weaknesses`);
+    expect(rows).toEqual([{ id: "drilled", name: "/p/ vs /b/", error_count: 3 }]);
+  }, 60_000);
+});
