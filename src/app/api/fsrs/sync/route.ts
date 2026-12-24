@@ -1,20 +1,13 @@
-import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { fsrsSyncRequestSchema } from "@/lib/capture/schemas";
 import { resolveRequestUser } from "@/lib/auth/session";
-import {
-  getDb,
-  rowToFsrsCardDto,
-  schema,
-} from "@/lib/db";
-import { shouldEnsureSiblings } from "@/lib/fsrs/siblings";
-import { siblingInsertStatements } from "@/lib/fsrs/siblings-db";
-import { reviewFsrsCard } from "@/lib/fsrs/scheduler";
+import { reviewCardForUser } from "@/lib/fsrs/review-card";
 import type { FsrsCardDto } from "@/lib/types/domain";
 
 /**
  * POST /api/fsrs/sync
- * Idempotently replays queued offline FSRS reviews (accepts `{ reviews: [...] }` or a bare array).
+ * Replays queued offline reviews (`{ reviews: [...] }` or a bare array), oldest first, and
+ * says what happened to each. One that fails does not hold back other cards.
  */
 export async function POST(request: Request) {
   const user = await resolveRequestUser(request);
@@ -44,118 +37,54 @@ export async function POST(request: Request) {
     (a, b) => new Date(a.reviewedAt).getTime() - new Date(b.reviewedAt).getTime(),
   );
 
-  let syncedCount = 0;
-  let skippedCount = 0;
   const appliedIds: string[] = [];
   const duplicateIds: string[] = [];
   const unresolvedIds: string[] = [];
-  const updatedCardMap = new Map<string, FsrsCardDto>();
-
-  const resolveEntryId = (entry: (typeof orderedReviews)[number]) =>
-    entry.id ?? `${entry.cardId}:${new Date(entry.reviewedAt).toISOString()}`;
-
-  const db = getDb();
-  const now = new Date();
+  const failedIds: string[] = [];
+  const updatedCards = new Map<string, FsrsCardDto>();
+  const failedCards = new Set<string>();
 
   for (const entry of orderedReviews) {
-    const entryId = resolveEntryId(entry);
-    const reviewDate = new Date(entry.reviewedAt);
+    const reviewedAt = new Date(entry.reviewedAt);
+    const entryId = entry.id ?? `${entry.cardId}:${reviewedAt.toISOString()}`;
 
-    const [existingLog] = await db
-      .select({ id: schema.reviewLogs.id })
-      .from(schema.reviewLogs)
-      .where(
-        and(
-          eq(schema.reviewLogs.userId, user.id),
-          eq(schema.reviewLogs.cardId, entry.cardId),
-          eq(schema.reviewLogs.reviewedAt, reviewDate),
-        ),
-      )
-      .limit(1);
-
-    if (existingLog) {
-      skippedCount += 1;
-      duplicateIds.push(entryId);
+    // A card's reviews only make sense in order, so the later ones wait for the failed one.
+    if (failedCards.has(entry.cardId)) {
+      failedIds.push(entryId);
       continue;
     }
 
-    const [cardRow] = await db
-      .select()
-      .from(schema.fsrsCards)
-      .where(
-        and(
-          eq(schema.fsrsCards.id, entry.cardId),
-          eq(schema.fsrsCards.userId, user.id),
-        ),
-      )
-      .limit(1);
-
-    if (!cardRow) {
-      skippedCount += 1;
-      unresolvedIds.push(entryId);
-      continue;
+    try {
+      const result = await reviewCardForUser(user.id, {
+        cardId: entry.cardId,
+        rating: entry.rating,
+        durationMs: entry.durationMs,
+        reviewedAt,
+      });
+      if (result.status === "reviewed") {
+        appliedIds.push(entryId);
+        updatedCards.set(result.card.id, result.card);
+      } else if (result.status === "not_found") {
+        unresolvedIds.push(entryId);
+      } else {
+        duplicateIds.push(entryId);
+      }
+    } catch (error) {
+      console.error("[fsrs-sync] a queued review could not be saved:", error);
+      failedCards.add(entry.cardId);
+      failedIds.push(entryId);
     }
-
-    const { nextCard, revlog } = await reviewFsrsCard(
-      rowToFsrsCardDto(cardRow),
-      entry.rating,
-      reviewDate,
-    );
-
-    await db.batch([
-      db
-        .update(schema.fsrsCards)
-        .set({
-          state: nextCard.state,
-          due: new Date(nextCard.due),
-          stability: nextCard.stability,
-          difficulty: nextCard.difficulty,
-          elapsedDays: nextCard.elapsedDays,
-          scheduledDays: nextCard.scheduledDays,
-          reps: nextCard.reps,
-          lapses: nextCard.lapses,
-          lastReview: nextCard.lastReview ? new Date(nextCard.lastReview) : null,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(schema.fsrsCards.id, nextCard.id),
-            eq(schema.fsrsCards.userId, user.id),
-          ),
-        ),
-      db.insert(schema.reviewLogs).values({
-        id: entry.id ?? crypto.randomUUID(),
-        cardId: nextCard.id,
-        userId: user.id,
-        rating: revlog.rating,
-        state: revlog.state,
-        due: new Date(revlog.due),
-        stability: revlog.stability,
-        difficulty: revlog.difficulty,
-        elapsedDays: revlog.elapsedDays,
-        scheduledDays: revlog.scheduledDays,
-        durationMs: entry.durationMs ?? null,
-        reviewedAt: reviewDate,
-        createdAt: now,
-      }),
-      ...(shouldEnsureSiblings(nextCard)
-        ? siblingInsertStatements(db, nextCard, reviewDate)
-        : []),
-    ]);
-
-    updatedCardMap.set(nextCard.id, nextCard);
-    appliedIds.push(entryId);
-    syncedCount += 1;
   }
 
   return NextResponse.json(
     {
-      syncedCount,
-      skippedCount,
+      syncedCount: appliedIds.length,
+      skippedCount: orderedReviews.length - appliedIds.length,
       appliedIds,
       duplicateIds,
       unresolvedIds,
-      updatedCards: Array.from(updatedCardMap.values()),
+      failedIds,
+      updatedCards: Array.from(updatedCards.values()),
     },
     { status: 200 },
   );

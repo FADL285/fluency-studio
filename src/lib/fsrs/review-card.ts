@@ -23,13 +23,33 @@ interface CardReview {
 
 type CardReviewResult =
   | { status: "reviewed"; card: FsrsCardDto; revlog: Awaited<ReturnType<typeof reviewFsrsCard>>["revlog"] }
-  /** This rating, or another one racing it, was already saved. `card` is the card as it is now. */
+  /** Already saved: this rating or, if it carries no time of its own, one racing it. `card` is as it is now. */
   | { status: "duplicate"; card: FsrsCardDto }
   | { status: "not_due"; card: FsrsCardDto }
   | { status: "not_found" };
 
-/** Rates one of the learner's cards: schedules its next review and logs this one, exactly once. */
+/** How often a rating may lose the race for its card to other ratings before giving up. */
+const MAX_ATTEMPTS = 4;
+
+/**
+ * Rates one of the learner's cards: schedules its next review and logs this one, exactly once.
+ * The only way to record a review, whether it was made online, offline or by an assistant.
+ */
 export async function reviewCardForUser(userId: string, review: CardReview): Promise<CardReviewResult> {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const result = await tryReview(userId, review);
+    if (result.status !== "lost_race") return result;
+    // Without its own time this rating can't be told from the one that got in first.
+    if (!review.reviewedAt) return { status: "duplicate", card: result.card };
+    // With one, look again: it is either the saved rating or another one the card still needs.
+  }
+  throw new Error("The card kept changing while this review was being saved.");
+}
+
+async function tryReview(
+  userId: string,
+  review: CardReview,
+): Promise<CardReviewResult | { status: "lost_race"; card: FsrsCardDto }> {
   const { cardId, rating, durationMs } = review;
   const now = new Date();
   // The device's rating time identifies this review, so a retry, or the same rating queued
@@ -77,7 +97,7 @@ export async function reviewCardForUser(userId: string, review: CardReview): Pro
   const { nextCard, revlog } = await reviewFsrsCard(
     rowToFsrsCardDto(cardRow),
     rating,
-    schedulingTime(reviewDate, now),
+    schedulingTime(reviewDate, cardRow.lastReview, now),
   );
 
   // One statement: the card update applies only to the card as it was read, and the log is
@@ -138,24 +158,24 @@ export async function reviewCardForUser(userId: string, review: CardReview): Pro
   ]);
 
   if (updated.length === 0) {
-    // Another request rated this card first (a retry racing the original): report the card
-    // as it is now instead of rating it again.
+    // Another request rated this card since it was read.
     const [latest] = await db
       .select()
       .from(schema.fsrsCards)
       .where(and(eq(schema.fsrsCards.id, cardId), eq(schema.fsrsCards.userId, userId)))
       .limit(1);
-    const card = rowToFsrsCardDto(latest ?? cardRow);
-    return { status: "duplicate", card };
+    return { status: "lost_race", card: rowToFsrsCardDto(latest ?? cardRow) };
   }
 
   return { status: "reviewed", card: nextCard, revlog };
 }
 
 /**
- * FSRS schedules from the rating time, but never from a time ahead of the server: a device
- * clock that runs fast must not push the next review further out.
+ * FSRS schedules from the rating time, with two limits. A device clock that runs fast must not
+ * push the next review further out. And FSRS rejects a rating older than the card's last one,
+ * which a queued review is when another device has rated the card since.
  */
-function schedulingTime(reviewedAt: Date, now: Date): Date {
-  return reviewedAt.getTime() > now.getTime() ? now : reviewedAt;
+function schedulingTime(reviewedAt: Date, lastReview: Date | null, now: Date): Date {
+  const notAhead = Math.min(reviewedAt.getTime(), now.getTime());
+  return new Date(Math.max(notAhead, lastReview?.getTime() ?? 0));
 }

@@ -17,14 +17,20 @@ connection must never lose a review.
 - The review player caches due cards in IndexedDB and, when a review cannot be
   sent, queues it there (`lib/fsrs/offline-db.ts`). On the browser's `online`
   event it replays the queue to `/api/fsrs/sync`.
-- The sync route sorts reviews by time and skips any whose exact timestamp
-  `review_logs` already has, so replaying the same queued review twice is safe.
-  The client clears only the reviews the server acknowledged.
+- Every review is recorded by one module, `lib/fsrs/review-card.ts`, whether it
+  was made online, offline or by an assistant over MCP. It skips a review whose
+  exact timestamp `review_logs` already has, so replaying the same queued review
+  twice is safe. A rating that carries its own time and loses the race for its
+  card to a different rating is applied to the card as it is then. One without
+  a time cannot be told from a repeat of the rating that won, so it counts as one.
+- The sync route sorts reviews by time and records them one by one. One that
+  fails stays queued with the later reviews of its card, and other cards carry
+  on. The client clears only the reviews the server acknowledged.
 - The player picks one rating time per review and sends it online too. If the
   server saved an online review but its answer was lost, the queued copy has the
   same time, so sync skips it, and a retried online request gets the saved card
   back instead of a second rating. The device's time is kept as the review's
-  time, as sync does, but a time ahead of the server is not used for scheduling.
+  time, but a time ahead of the server is not used for scheduling.
   The card update only applies when the card's `reps` is still what the server
   read, and the log row is written from that update in the same statement, so two
   racing requests for one rating save it once.
