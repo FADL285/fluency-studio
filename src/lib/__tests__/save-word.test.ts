@@ -85,6 +85,37 @@ describe("saving a word", () => {
     expect(await cardsOf(words[0].id)).toHaveLength(1);
   });
 
+  it("keeps a context and a tag another save adds meanwhile", async () => {
+    const save = (contextSentence: string, tag: string) =>
+      captureAndSchedule({ userId, text: "in tandem", contextSentence, tags: [tag] });
+    const { item } = await save("They work in tandem.", "work");
+    holder.beforeBoost = async () => {
+      holder.beforeBoost = null;
+      await save("Two pumps run in tandem.", "podcast");
+    };
+    await save("We shipped it in tandem.", "news");
+    const [word] = await wordsLike(item.normalizedLemma);
+    expect(word.sourceContexts.map((context) => context.sentence).sort()).toEqual([
+      "They work in tandem.",
+      "Two pumps run in tandem.",
+      "We shipped it in tandem.",
+    ]);
+    expect(word.tags).toEqual(expect.arrayContaining(["work", "podcast", "news"]));
+  });
+
+  it("uses the AI's meaning when the caller sends an empty one", async () => {
+    aiAnswers("hold forth");
+    const { item } = await captureAndSchedule({ userId, text: "hold forth", known: { primaryMeaningAr: " " } });
+    expect(item.primaryMeaningAr).toBe("معنى");
+  });
+
+  it("reports a word as saved when only adding it to semantic search fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // A vector of the wrong size: the database refuses it.
+    holder.embed.mockResolvedValue([0.5]);
+    expect((await post({ term: "no vector", primaryMeaningAr: "معنى" })).status).toBe(201);
+  });
+
   it("adds a new word to semantic search", async () => {
     holder.embed.mockResolvedValue(new Array(768).fill(0.5));
     await post({ term: "index me", primaryMeaningAr: "فهرس" });

@@ -61,7 +61,9 @@ export async function captureAndSchedule(params: {
     sourceType,
   });
   const known = Object.fromEntries(
-    Object.entries(params.known ?? {}).filter(([, value]) => value !== undefined),
+    Object.entries(params.known ?? {}).filter(
+      ([, value]) => value !== undefined && !(typeof value === "string" && value.trim() === ""),
+    ),
   );
 
   return saveWord(

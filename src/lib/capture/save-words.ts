@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { generateEmbedding768 } from "@/lib/ai/embeddings";
 import { filledVocabText, nextUpdatedAt } from "@/lib/capture/vocab-text";
 import { getDb, rowToFsrsCardDto, rowToVocabDto, schema } from "@/lib/db";
@@ -9,7 +9,7 @@ import {
   type MergeOrCreateVocabResult,
 } from "@/lib/fsrs/dedup";
 import { applyStruggleBoost, createInitialFsrsCard } from "@/lib/fsrs/scheduler";
-import type { CaptureResponse, FsrsCardDto } from "@/lib/types/domain";
+import type { CaptureResponse, FsrsCardDto, VocabItemDto } from "@/lib/types/domain";
 
 export interface SaveWordsInput {
   userId: string;
@@ -29,6 +29,21 @@ export interface SavedWord {
 
 type AppDb = ReturnType<typeof getDb>;
 export type BatchQueries = Parameters<AppDb["batch"]>[0];
+
+/** What this save adds to a word's lists, appended in the database so another save's additions stay. */
+function addedToLists(
+  rows: (typeof schema.vocabItems.$inferSelect)[],
+  item: VocabItemDto,
+): Partial<Record<"sourceContexts" | "tags", SQL>> {
+  const row = rows.find(({ id }) => id === item.id);
+  return Object.fromEntries(
+    (["sourceContexts", "tags"] as const).flatMap((name) => {
+      const column = schema.vocabItems[name];
+      const added = item[name].slice(row?.[name].length ?? 0);
+      return added.length > 0 ? [[name, sql`${column} || ${sql.param(added, column)}`]] : [];
+    }),
+  );
+}
 
 /** A new review card as its table stores it. */
 export function newCardRow(card: FsrsCardDto, now: Date): typeof schema.fsrsCards.$inferInsert {
@@ -95,8 +110,7 @@ async function saveOnce(input: SaveWordsInput): Promise<SavedWord[]> {
         .update(schema.vocabItems)
         .set({
           ...filledVocabText(vocabRows, { item, filled }),
-          sourceContexts: item.sourceContexts,
-          tags: item.tags,
+          ...addedToLists(vocabRows, item),
           ...(input.repeatable
             ? {}
             : { lookupStruggleCount: sql`${schema.vocabItems.lookupStruggleCount} + 1` }),
@@ -194,7 +208,9 @@ export async function saveWord(
         .update(vocabItems)
         .set({ embedding })
         // A meaning edited since the read has its own indexing run; this vector is stale.
-        .where(and(eq(vocabItems.id, id), eq(vocabItems.primaryMeaningAr, item.primaryMeaningAr)));
+        .where(and(eq(vocabItems.id, id), eq(vocabItems.primaryMeaningAr, item.primaryMeaningAr)))
+        // The word is saved by now, and keyword search finds it without a vector.
+        .catch((error: unknown) => console.error("[capture] indexing a word failed", error));
     }
   }
 
