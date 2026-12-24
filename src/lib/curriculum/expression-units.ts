@@ -199,7 +199,7 @@ export const EXPRESSION_UNITS: CurriculumUnitDto[] = [
     grammarExplanationAr:
       "أغلب تعبيرات المشاعر بتيجي مع be أو feel أو get أو have، والفعل جزء من التعبير: 'feel under the weather' و'be over the moon' و'get cold feet' و'have butterflies in your stomach'. احفظ التعبير بالفعل بتاعه.",
     commonMistakesAr:
-      "'I have cold feet' ممكن تتفهم إن رجلك ساقعة بجد! لما تقصد الخوف في آخر لحظة قول 'I got cold feet'. وكلمة chest هنا مش صدرك: 'get something off your chest' يعني تفضفض.",
+      "خد بالك من الفعل: 'get cold feet' يعني بدأ يخاف ويتراجع، و'have cold feet' يعني هو خايف دلوقتي. الاتنين صح، بس 'my feet are cold' معناها رجلك ساقعة بجد. وكلمة chest هنا مش صدرك: 'get something off your chest' يعني تفضفض.",
     ipaFocus:
       "Linking: get cold feet → /ɡeˈkəʊl ˈfiːt/ in fast speech",
     sourceReferences: [

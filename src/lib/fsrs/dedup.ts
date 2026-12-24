@@ -168,7 +168,11 @@ export async function mergeOrCreateVocabItem({
         : {}),
       ...(fillAnalysis
         ? {
-            type: refineVocabType(existing, incoming.allMeanings ?? []),
+            // Without meanings to judge by, a type the caller names beats a guess from the term.
+            type:
+              incoming.type && !incoming.allMeanings?.length && existing.type === inferVocabType(existing.term)
+                ? incoming.type
+                : refineVocabType(existing, incoming.allMeanings ?? []),
             nuanceAr: incoming.nuanceAr ?? null,
             allMeanings: incoming.allMeanings ?? [],
             examples: mergeExamples(existing.examples, incoming.examples ?? []),
