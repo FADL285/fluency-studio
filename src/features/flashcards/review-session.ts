@@ -278,11 +278,14 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     if (snapshot.status === "offline") {
       return { ...snapshot, cards: await getCachedDueCards(userId).catch(() => []) };
     }
+    // Another account signed in from a second tab: a rating here would go to the wrong one.
+    if (snapshot.userId && snapshot.userId !== userId) {
+      return { status: "error", error: "Another account signed in on this browser. Reload the page to see its cards." };
+    }
     if (practiceAll) return snapshot;
     const pending = await getPendingOfflineReviews(userId).catch(() => []);
     const waiting = new Set(pending.map((review) => review.cardId));
     const cards = snapshot.cards.filter(({ card }) => !waiting.has(card.id));
-    // If another account signed in from a second tab, these cards aren't this user's.
     if (!isScoped && snapshot.userId === userId) {
       await cacheDueCards(cards, userId).catch(() => undefined);
     }

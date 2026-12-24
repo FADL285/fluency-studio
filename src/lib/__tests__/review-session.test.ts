@@ -191,6 +191,18 @@ describe("review session", () => {
     expect(waiting()).toEqual(["a"]);
   });
 
+  it("does not show cards of another account that signed in from a second tab", async () => {
+    const session = await open();
+    Object.assign(server, { account: "someone-else", due: [view("theirs")], all: [view("theirs")] });
+    await session.refresh();
+    expect(queueOf(session)).toEqual(["a", "b", "c"]);
+    for (const practiceAll of [false, true]) {
+      await session.load(practiceAll);
+      expect(queueOf(session)).toEqual([]);
+      expect(session.getState().loadError).toContain("Another account");
+    }
+  });
+
   it("skips a card that was deleted while it was on screen", async () => {
     const session = await open();
     server.deleted.add("a");
