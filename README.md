@@ -21,7 +21,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | Route | Module | What It Does |
 | :--- | :--- | :--- |
 | `/` | **Today's Plan Dashboard** | Daily streak, weekly study minutes, CEFR & target IELTS progress, top Weakness-First insights, 30-day EF SET benchmark alert, and an interactive reading passage. |
-| `/learn` & `/learn/[unitId]` | **Structured Curriculum, Business Tech & Slang** | 43 seeded units: 30 A1–C2 units (Oxford 3000/5000, British Council, BBC Learning English, Cambridge CEFR), 7 Business English units for Software Engineers + Async Writing Coach, and 6 US/UK Native Slang units (`work_safe` vs. `casual_only`). |
+| `/learn` & `/learn/[unitId]` | **Structured Curriculum, Idioms, Business Tech & Slang** | 52 seeded units: 30 A1–C2 units (Oxford 3000/5000, British Council, BBC Learning English, Cambridge CEFR), 7 Business English units for Software Engineers + Async Writing Coach, 6 US/UK Native Slang units (`work_safe` vs. `casual_only`), and 9 units of common idioms and binomials grouped by situation, each linked to its Cambridge Dictionary entry. |
 | `/courses/[courseId]` & `/lessons/[lessonId]` | **Your Own Courses** | Add a course you take elsewhere, then open each lesson to see its words and grammar rules. `/courses` opens the **My course** tab of `/learn`. |
 | `/import` | **Lesson Import** | Paste a link or text, or upload a PDF or photo. Gemini picks out the words and grammar, marks what you already review, and adds only the new ones. |
 | `/progress` | **Progress & Reminders** | Daily goal, streak, cards coming up, how much you remember, and the daily reminder hour. |
@@ -116,7 +116,7 @@ Open `http://localhost:3000`. Without `DATABASE_URL`, the app starts automatical
    cp .env.example .env.local
    ```
 
-3. Create the schema from the versioned migrations and seed the 43 curriculum units (`30` A1–C2 + `7` Business Tech + `6` Native Slang):
+3. Create the schema from the versioned migrations and seed the 52 curriculum units (`30` A1–C2 + `7` Business Tech + `6` Native Slang + `9` Idioms & Binomials):
 
    ```bash
    pnpm db:migrate
@@ -172,7 +172,7 @@ All supported variables are listed in `.env.example`:
 | `pnpm db:generate` | Write a new SQL migration from changes in `schema.ts` (`drizzle-kit generate`) |
 | `pnpm db:migrate` | Apply pending migrations from `migrations/` |
 | `pnpm db:baseline` | One-time: mark a database created with `db:push` as up to date (`--dry-run` to only check) |
-| `pnpm db:seed` | Add or update the 43 curriculum units in the database |
+| `pnpm db:seed` | Add or update the 52 curriculum units in the database |
 | `pnpm owner:link` | Print a one-time password setup link for the owner, valid for 30 minutes |
 | `pnpm db:push` | Local experiments only. Never run against production (see [docs/database.md](docs/database.md)) |
 

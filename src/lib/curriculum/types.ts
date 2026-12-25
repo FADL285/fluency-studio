@@ -1,6 +1,9 @@
 import type { CefrLevel, RegisterType, VocabExample } from "@/lib/types/domain";
 
-export type LearningTrackId = "general" | "business_tech" | "slang";
+export type LearningTrackId = "general" | "business_tech" | "slang" | "expressions";
+
+/** What an `expressions` unit teaches: figurative idioms, or fixed word pairs like "safe and sound". */
+export type ExpressionKind = "idiom" | "binomial";
 
 export interface CurriculumVocabSeed {
   term: string;
@@ -9,6 +12,10 @@ export interface CurriculumVocabSeed {
   register?: RegisterType;
   region?: "US" | "UK" | "Both";
   formalContrastEn?: string;
+  /** The situation the expression is said in. */
+  whenAr?: string;
+  /** The dictionary entry for the expression, so the learner can check it. */
+  dictionaryUrl?: string;
   exampleEn: string;
   exampleAr: string;
 }
@@ -25,6 +32,7 @@ export interface CurriculumUnitDto {
   id: string;
   slug: string;
   track: LearningTrackId;
+  expressionKind?: ExpressionKind;
   cefrLevel: CefrLevel;
   orderIndex: number;
   title: string;

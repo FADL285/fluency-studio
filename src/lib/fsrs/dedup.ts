@@ -168,7 +168,15 @@ export async function mergeOrCreateVocabItem({
         : {}),
       ...(fillAnalysis
         ? {
-            type: refineVocabType(existing, incoming.allMeanings ?? []),
+            // Without meanings to judge by, a type the caller names replaces one equal to the guess from the
+            // term, whoever set it. A logged mistake never turns a saved word into a correction.
+            type:
+              incoming.type &&
+              incoming.type !== "correction" &&
+              !incoming.allMeanings?.length &&
+              existing.type === inferVocabType(existing.term)
+                ? incoming.type
+                : refineVocabType(existing, incoming.allMeanings ?? []),
             nuanceAr: incoming.nuanceAr ?? null,
             allMeanings: incoming.allMeanings ?? [],
             examples: mergeExamples(existing.examples, incoming.examples ?? []),

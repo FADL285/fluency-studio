@@ -31,8 +31,8 @@ describe("Base Content & Resource Integrity", () => {
     }
   });
 
-  it("validates all 43 curriculum units have valid quizzes, HTTPS refs, and curated YouTube videos", () => {
-    expect(ALL_SEED_UNITS).toHaveLength(43);
+  it("validates all 52 curriculum units have valid quizzes and HTTPS refs, and any video is a curated one", () => {
+    expect(ALL_SEED_UNITS).toHaveLength(52);
 
     const curatedIds = new Set(
       CURATED_YOUTUBE_CHANNELS.map((channel) => channel.sampleVideoId),
@@ -55,6 +55,11 @@ describe("Base Content & Resource Integrity", () => {
         expect(ref.url.startsWith("https://")).toBe(true);
       }
 
+      // No curated video teaches these exact idioms, so those units carry none.
+      if (unit.track === "expressions") {
+        expect(unit.youtubeVideoId).toBeUndefined();
+        continue;
+      }
       expect(typeof unit.youtubeVideoId).toBe("string");
       expect(curatedIds.has(unit.youtubeVideoId!)).toBe(true);
       usedVideoIds.add(unit.youtubeVideoId!);
@@ -62,6 +67,28 @@ describe("Base Content & Resource Integrity", () => {
 
     for (const id of nonTedCuratedIds) {
       expect(usedVideoIds.has(id)).toBe(true);
+    }
+  });
+
+  it("teaches each idiom and binomial once, with its situation and a dictionary entry", () => {
+    const units = ALL_SEED_UNITS.filter((unit) => unit.track === "expressions");
+    expect(new Set(units.map((unit) => unit.expressionKind))).toEqual(
+      new Set(["idiom", "binomial"]),
+    );
+
+    const otherTerms = ALL_SEED_UNITS.filter((unit) => unit.track !== "expressions").flatMap(
+      (unit) => unit.vocab.map((item) => item.term.toLowerCase()),
+    );
+    const items = units.flatMap((unit) => unit.vocab);
+    const terms = items.map((item) => item.term.toLowerCase());
+    expect(new Set([...terms, ...otherTerms]).size).toBe(terms.length + new Set(otherTerms).size);
+
+    for (const item of items) {
+      expect(item.whenAr, item.term).toMatch(/[\u0600-\u06FF]/);
+      expect(item.dictionaryUrl, item.term).toMatch(/^https:\/\/dictionary\.cambridge\.org\//);
+    }
+    for (const unit of units.filter((u) => u.expressionKind === "binomial")) {
+      for (const item of unit.vocab) expect(item.term).toMatch(/ (and|or) /);
     }
   });
 

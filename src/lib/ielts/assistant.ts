@@ -1,6 +1,7 @@
 import "server-only";
 import { and, cosineDistance, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { cosineSimilarity, generateEmbedding768 } from "@/lib/ai/embeddings";
+import { listCurriculumUnitsForUser } from "@/lib/curriculum/store";
 import {
   computeOverallCefr,
   getDb,
@@ -156,19 +157,10 @@ export async function buildRagContextAndRetrieve(
   allCards = cardRows.map(rowToFsrsCardDto);
 
   try {
-    const [unitsRows, progressRows] = await Promise.all([
-      db.select({ id: schema.curriculumUnits.id }).from(schema.curriculumUnits),
-      db
-        .select({ status: schema.curriculumProgress.status })
-        .from(schema.curriculumProgress)
-        .where(eq(schema.curriculumProgress.userId, userId)),
-    ]);
-    if (unitsRows.length > 0) {
-      curriculumTotalCount = unitsRows.length;
-    }
-    curriculumCompletedCount = progressRows.filter(
-      (p) => p.status === "completed",
-    ).length;
+    // The units Learn serves, which the curriculum_units rows can lag behind.
+    const { units } = await listCurriculumUnitsForUser({ userId });
+    curriculumTotalCount = units.length;
+    curriculumCompletedCount = units.filter((unit) => unit.status === "completed").length;
   } catch {
     // Curriculum tables optional
   }

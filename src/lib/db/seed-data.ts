@@ -1,3 +1,4 @@
+import { EXPRESSION_UNITS } from "@/lib/curriculum/expression-units";
 import type {
   BusinessWritingPrompt,
   CurriculumUnitDto,
@@ -4265,4 +4266,5 @@ export const ALL_SEED_UNITS: CurriculumUnitDto[] = [
   ...CURRICULUM_GENERAL_UNITS,
   ...BUSINESS_TECH_UNITS,
   ...NATIVE_SLANG_UNITS,
+  ...EXPRESSION_UNITS,
 ];

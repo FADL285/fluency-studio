@@ -5,11 +5,11 @@ import { listCurriculumUnitsForUser } from "@/lib/curriculum/store";
 import type { LearningTrackId } from "@/lib/curriculum/types";
 import type { CefrLevel } from "@/lib/types/domain";
 
-const trackSchema = z.enum(["general", "business_tech", "slang"]);
+const trackSchema = z.enum(["general", "business_tech", "slang", "expressions"]);
 const cefrSchema = z.enum(["A1", "A2", "B1", "B2", "C1", "C2"]);
 
 /**
- * GET /api/curriculum?track=general|business_tech|slang&cefrLevel=A1..C2
+ * GET /api/curriculum?track=general|business_tech|slang|expressions&cefrLevel=A1..C2
  */
 export async function GET(request: Request) {
   const user = await resolveRequestUser(request);

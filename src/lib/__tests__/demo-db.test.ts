@@ -16,7 +16,7 @@ it("runs Local Demo Mode on a migrated, seeded in-process database", async () =>
 
   const tally = async (table: typeof schema.curriculumUnits | typeof schema.fsrsCards) =>
     Number((await db.select({ n: count() }).from(table))[0]?.n ?? 0);
-  expect(await tally(schema.curriculumUnits)).toBe(43);
+  expect(await tally(schema.curriculumUnits)).toBe(52);
   expect(await tally(schema.fsrsCards)).toBeGreaterThan(0);
 
   // batch() runs every query, in order, like neon-http's.
