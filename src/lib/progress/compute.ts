@@ -22,8 +22,11 @@ export function shiftDayKey(dayKey: string, deltaDays: number): string {
 export interface DayAggregate {
   day: string;
   reviews: number;
-  /** Summed (capped) review time in milliseconds. */
+  /** Summed (capped) study time in milliseconds, of every kind. */
   ms: number;
+  /** The part of `ms` spent speaking, and the part spent listening in Media. */
+  speakingMs?: number;
+  listeningMs?: number;
 }
 
 export interface CardAggregate {
@@ -66,6 +69,8 @@ export function buildProgress(input: ProgressInputs): Omit<ProgressResponse, "re
       day: row.day,
       reviews: (prev?.reviews ?? 0) + row.reviews,
       ms: (prev?.ms ?? 0) + row.ms,
+      speakingMs: (prev?.speakingMs ?? 0) + (row.speakingMs ?? 0),
+      listeningMs: (prev?.listeningMs ?? 0) + (row.listeningMs ?? 0),
     });
   }
 
@@ -110,6 +115,8 @@ export function buildProgress(input: ProgressInputs): Omit<ProgressResponse, "re
     today: {
       minutes: dayMinutes(today),
       reviews: today?.reviews ?? 0,
+      speakingMinutes: toMinutes(today?.speakingMs ?? 0),
+      listeningMinutes: toMinutes(today?.listeningMs ?? 0),
       goalMinutes: input.goalMinutes,
     },
     streak: input.streak,

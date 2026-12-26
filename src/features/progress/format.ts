@@ -1,8 +1,20 @@
+import type { ProgressResponse } from "@/lib/progress/types";
+
 /** Minutes for display: whole minutes, but never "0" once some practice happened. */
 export function displayMinutes(minutes: number): string {
   if (minutes <= 0) return "0";
   if (minutes < 1) return "<1";
   return String(Math.floor(minutes));
+}
+
+/** "5 reviews · 12 min listening": what today's minutes are made of, or null before any practice. */
+export function practiceSummary(today: ProgressResponse["today"]): string | null {
+  const parts = [
+    today.reviews > 0 && `${today.reviews} ${today.reviews === 1 ? "review" : "reviews"}`,
+    today.speakingMinutes > 0 && `${displayMinutes(today.speakingMinutes)} min speaking`,
+    today.listeningMinutes > 0 && `${displayMinutes(today.listeningMinutes)} min listening`,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });

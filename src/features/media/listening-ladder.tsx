@@ -53,12 +53,16 @@ import type {
   MediaQuizQuestionDto,
   MediaTranscriptSegmentDto,
 } from "@/lib/media/types";
+import { youtubePlaying } from "@/lib/media/listening";
 import { speak, stopSpeaking } from "@/lib/speech/device-voice";
 import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
+import { useListeningTime } from "./use-listening-time";
 
 type StudioModeTab = "ladder" | "dictation" | "quiz" | "shadowing";
 type LadderStep = 1 | 2 | 3;
+
+const YOUTUBE_ORIGIN = "https://www.youtube-nocookie.com";
 
 const PLAYBACK_SPEEDS = [0.75, 0.85, 1.0, 1.15] as const;
 
@@ -212,6 +216,15 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
   const [playbackSpeed, setPlaybackSpeed] = React.useState<number>(1.0);
   const [currentTimeSec, setCurrentTimeSec] = React.useState(0);
 
+  // For the daily goal. isPlaying alone would count audio that failed to load, and miss a video
+  // started with its own play button or a single dictation line.
+  const [voiceOn, setVoiceOn] = React.useState(false);
+  const [audioOn, setAudioOn] = React.useState(false);
+  const [videoOn, setVideoOn] = React.useState(false);
+  // A lesson read by the device voice has short gaps between lines; they are part of the lesson.
+  const readingLesson = isPlaying && !item.audioUrl && !item.youtubeVideoId;
+  useListeningTime(item.id, readingLesson || voiceOn || audioOn || videoOn);
+
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const externalAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const playbackTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(
@@ -313,13 +326,37 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
         accent: preferredAccent,
         rate: speed,
         onDone: (outcome) => {
+          setVoiceOn(false);
           if (outcome === "failed") handleFailure();
         },
       });
-      if (!started) handleFailure();
+      if (started) setVoiceOn(true);
+      else handleFailure();
     },
     [item.audioUrl, preferredAccent, stopAllPlayback],
   );
+
+  // The embedded player reports its state only after it is asked to, once it has loaded.
+  React.useEffect(() => {
+    if (!item.youtubeVideoId) return;
+    const ask = setInterval(() => {
+      iframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: "listening", id: item.id, channel: "widget" }),
+        "*",
+      );
+    }, 500);
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== YOUTUBE_ORIGIN || event.source !== iframeRef.current?.contentWindow) return;
+      clearInterval(ask);
+      const playing = youtubePlaying(event.data);
+      if (playing !== null) setVideoOn(playing);
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      clearInterval(ask);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [item.id, item.youtubeVideoId]);
 
   const seekToTime = React.useCallback(
     (nextSec: number) => {
@@ -655,7 +692,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
           <div className="aspect-video w-full bg-black">
             <iframe
               ref={iframeRef}
-              src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(
+              src={`${YOUTUBE_ORIGIN}/embed/${encodeURIComponent(
                 item.youtubeVideoId,
               )}?enablejsapi=1&rel=0`}
               title={item.title}
@@ -672,6 +709,10 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
             ref={externalAudioRef}
             src={item.audioUrl}
             preload="metadata"
+            onPlaying={() => setAudioOn(true)}
+            onPause={() => setAudioOn(false)}
+            onWaiting={() => setAudioOn(false)}
+            onError={() => setAudioOn(false)}
             onEnded={() => stopAllPlayback()}
             className="hidden"
           />
