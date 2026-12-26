@@ -31,3 +31,12 @@ it("sanitizes parenthesized demo initials instead of emitting punctuation", () =
   expect(html).toContain(">AD<");
   expect(html).not.toContain(">A(<");
 });
+
+it("shows the IELTS band without a level while the level is only a guess", () => {
+  const badge = (overallCefr?: "B1") =>
+    renderToStaticMarkup(
+      <TopBar overallCefr={overallCefr} estimatedIeltsBand={6} targetIeltsBand={7} showLevelBadge />,
+    ).replaceAll("<!-- -->", "");
+  expect(badge("B1")).toContain("B1 · IELTS 6.0 → 7.0");
+  expect(badge()).toContain(">IELTS 6.0 → 7.0");
+});

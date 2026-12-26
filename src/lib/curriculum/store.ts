@@ -10,6 +10,7 @@ import {
   ALL_SEED_UNITS,
   BUSINESS_WRITING_PROMPTS,
 } from "@/lib/db/seed-data";
+import { CEFR_LEVELS } from "@/lib/levels";
 import type { CefrLevel } from "@/lib/types/domain";
 
 export type CurriculumStatus = "not_started" | "in_progress" | "completed";
@@ -31,7 +32,6 @@ export interface CurriculumLevelSummary {
   percentComplete: number;
 }
 
-const CEFR_LEVELS: CefrLevel[] = ["A1", "A2", "B1", "B2", "C1", "C2"];
 const TRACK_SORT_ORDER: Record<LearningTrackId, number> = {
   general: 0,
   business_tech: 1,

@@ -33,6 +33,7 @@ import type {
   UserProfileDto,
 } from "@/lib/types/domain";
 import { CopyableBlock, McpConnectorsHub } from "@/features/settings/mcp-connectors-hub";
+import { LevelCard } from "@/features/settings/level-card";
 import { ReviewPaceCard } from "@/features/settings/review-pace-card";
 import { cn } from "@/lib/utils";
 
@@ -368,6 +369,8 @@ export default function SettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      <LevelCard />
 
       <ReviewPaceCard />
 

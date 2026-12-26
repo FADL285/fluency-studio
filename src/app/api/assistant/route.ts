@@ -164,7 +164,7 @@ function buildDeterministicRagReply(
   // 4. General / Pronunciation / Benchmark status
   return {
     content: [
-      `من ملخص مستواك الحالي: مستواك العام ${snapshot.overallCefr}، وسكور الـ IELTS التقديري ${snapshot.estimatedIeltsBand.toFixed(1)} (هدفك ${snapshot.targetIeltsBand.toFixed(1)}).${snapshot.benchmarkDue ? " وخد بالك إن عدّى أكتر من 30 يوم على آخر EF SET benchmark فممتاز لو عملت Quick Check 15 دقيقة النهاردة." : ""}`,
+      `من ملخص مستواك الحالي: ${snapshot.overallCefr ? `مستواك العام ${snapshot.overallCefr}، و` : ""}سكور الـ IELTS التقديري ${snapshot.estimatedIeltsBand.toFixed(1)} (هدفك ${snapshot.targetIeltsBand.toFixed(1)}).${snapshot.benchmarkDue ? " وخد بالك إن عدّى أكتر من 30 يوم على آخر EF SET benchmark فممتاز لو عملت Quick Check 15 دقيقة النهاردة." : ""}`,
       topWeakSound
         ? `في النطق، أكتر صوت محتاج تمرين هو ${topWeakSound.label} (${topWeakSound.phonemeOrPattern}) زي كلمة "${topWeakSound.exampleWord}".`
         : "نطقك مستقر — استمر في جلسات الـ Shadowing القصيرة.",
@@ -175,7 +175,7 @@ function buildDeterministicRagReply(
     citations:
       baseCitations.length > 0
         ? baseCitations
-        : [`Profile: ${snapshot.overallCefr} · Band ${snapshot.estimatedIeltsBand.toFixed(1)}`],
+        : [`Profile: ${snapshot.overallCefr ? `${snapshot.overallCefr} · ` : ""}Band ${snapshot.estimatedIeltsBand.toFixed(1)}`],
     suggestedVocab: [
       {
         term: "play it by ear",

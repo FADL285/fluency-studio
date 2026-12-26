@@ -17,6 +17,7 @@ import { reviewCardForUser } from "@/lib/fsrs/review-card";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
 import { wasJustForgotten } from "@/lib/fsrs/scheduler";
 import { fail, ok } from "@/lib/mcp/answer";
+import { getKnownLevel } from "@/lib/profile/known-level";
 import { getReminderTimeZone } from "@/lib/reminders/store";
 import type { FsrsDueCardView, FsrsItemType } from "@/lib/types/domain";
 
@@ -247,19 +248,19 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     {
       title: "Get Due Reviews",
       description:
-        "Get the cards the learner should review now, within their daily limit of new cards, to quiz them in chat. Each card includes its answer: ask first, and don't show the answer before the learner tries. After each answer, save the result with record_review.",
+        "Get the cards the learner should review now, within their daily limit of new cards, to quiz them in chat. The cards come in the same order as in the app, so ask them in that order: started cards first, then new ones from all their courses in equal shares, then other words by their level. learnerLevel is null until they pick a level or take a test. Each card includes its answer: ask first, and don't show the answer before the learner tries. After each answer, save the result with record_review.",
       inputSchema: dueReviewsSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ limit = 10, courseId, lessonId, includeListening = false }) => {
-      const queue = await loadReviewQueue(userId, {
-        timeZone: await getReminderTimeZone(userId),
-        courseId,
-        lessonId,
-        skipListening: !includeListening,
-      });
+      const timeZone = await getReminderTimeZone(userId);
+      const [queue, learnerLevel] = await Promise.all([
+        loadReviewQueue(userId, { timeZone, courseId, lessonId, skipListening: !includeListening }),
+        getKnownLevel(userId),
+      ]);
       if (!queue) return fail("Course or lesson not found. Use list_courses to find it.");
       return ok({
+        learnerLevel,
         totalDue: queue.totalDue,
         newCardsWaitingForLaterDays: queue.newHeldBack,
         cards: queue.dueCards.map(toReviewCard).filter((card) => card !== null).slice(0, limit),

@@ -9,6 +9,7 @@ import {
   schema,
 } from "@/lib/db";
 import { DEFAULT_REVIEW_SETTINGS, applyDailyNewLimit } from "@/lib/fsrs/daily-limit";
+import { putNewCardsInOrder } from "@/lib/fsrs/new-card-order-db";
 import { getDailyPacing, getReviewSettings } from "@/lib/fsrs/review-settings";
 import { previewReviewIntervals } from "@/lib/fsrs/scheduler";
 import { baseItemType, isVocabCardType } from "@/lib/fsrs/siblings";
@@ -23,7 +24,8 @@ import type {
  * The learner's review queue: due cards with their word or rule and 4-rating interval previews.
  * With lessonId or courseId, only that lesson's/course's cards are returned and counted; null
  * when there is no such lesson or course. Due-only loads introduce at most the learner's daily
- * new-card limit; the rest wait for the next days (`newHeldBack`). `includeAll` (practice
+ * new-card limit, in the order of `lib/fsrs/new-card-order`; the rest wait for the next days
+ * (`newHeldBack`). `includeAll` (practice
  * everything) ignores the limit. `skipListening` leaves out cards that must be heard.
  */
 export async function loadReviewQueue(
@@ -42,7 +44,7 @@ export async function loadReviewQueue(
     includeAll
       ? getReviewSettings(userId)
           .catch(() => DEFAULT_REVIEW_SETTINGS)
-          .then((settings) => ({ settings, newLeft: Number.POSITIVE_INFINITY }))
+          .then((settings) => ({ settings, newLeft: Number.POSITIVE_INFINITY, dayStart: now }))
       : getDailyPacing(userId, timeZone, now),
   ]);
   if ((lessonId || courseId) && !scope) {
@@ -52,10 +54,20 @@ export async function loadReviewQueue(
     !scope || scope.keys.has(courseCardKey(baseItemType(card.itemType), card.itemId));
   let newHeldBack = 0;
   /** Keeps all due reviews and only today's allowed new cards (practice-all keeps every card). */
-  const limitDue = (due: FsrsCardDto[]) => {
+  const limitDue = async (due: FsrsCardDto[]) => {
     const cards = skipListening ? due.filter((card) => card.itemType !== "vocab_listen") : due;
     if (includeAll) return cards;
-    const limited = applyDailyNewLimit(cards, (card) => card.state, pacing.newLeft);
+    const ordered =
+      pacing.newLeft > 0
+        ? await putNewCardsInOrder(userId, cards, { dayStart: pacing.dayStart, lessonId, courseId }).catch(
+            (error: unknown) => {
+              // The order is an extra: without it, due reviews and new cards by date still load.
+              console.error("[review-queue] new cards could not be ordered", error);
+              return cards;
+            },
+          )
+        : cards;
+    const limited = applyDailyNewLimit(ordered, (card) => card.state, pacing.newLeft);
     newHeldBack = limited.newHeldBack;
     return limited.cards;
   };
@@ -79,7 +91,7 @@ export async function loadReviewQueue(
       .where(eq(schema.fsrsCards.userId, userId))
       .orderBy(asc(schema.fsrsCards.due));
     const scoped = scopedRows.map(rowToFsrsCardDto).filter(inScope);
-    const dueScoped = limitDue(
+    const dueScoped = await limitDue(
       scoped.filter((card) => new Date(card.due).getTime() <= nowMs),
     );
     targetCards = includeAll ? scoped : dueScoped;
@@ -108,7 +120,7 @@ export async function loadReviewQueue(
             )
         : Promise.resolve(null),
     ]);
-    targetCards = limitDue(targetCardRows.map(rowToFsrsCardDto));
+    targetCards = await limitDue(targetCardRows.map(rowToFsrsCardDto));
     totalCards = Number(totalCountRows[0]?.value ?? targetCards.length);
     totalDue = includeAll
       ? Number(dueCountRows?.[0]?.value ?? 0)

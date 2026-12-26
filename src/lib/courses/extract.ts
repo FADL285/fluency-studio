@@ -1,5 +1,5 @@
 import { MAX_WORDS_PER_PASTE } from "@/lib/courses/parse";
-import type { CefrLevel } from "@/lib/types/domain";
+import { CEFR_LEVELS } from "@/lib/levels";
 import type {
   ImportedGrammar,
   ImportedWord,
@@ -272,7 +272,6 @@ export function htmlToText(html: string): string {
   return combined.slice(0, MAX_SLIDE_TEXT_CHARS);
 }
 
-export const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const satisfies readonly CefrLevel[];
 
 function cleanString(value: unknown, maxLength: number): string {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, maxLength) : "";

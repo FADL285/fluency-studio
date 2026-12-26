@@ -22,6 +22,7 @@ import {
 } from "@/lib/offline/page-cache";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { confirmedAccount } from "@/lib/query/account";
+import { knownLevel } from "@/lib/levels";
 import { queryKeys } from "@/lib/query/keys";
 import { isAnsweredHere, useMeQuery } from "@/lib/query/study-queries";
 import type { DailyPlanSummary } from "@/lib/types/domain";
@@ -159,7 +160,7 @@ function StudioShell({
   }, [queryClient]);
 
   const isDemoMode = profile?.isDemoMode ?? initialDemoMode;
-  const overallCefr = dailySummary?.overallCefr ?? "B2";
+  const overallCefr = knownLevel(profile?.cefrBySkill) ?? undefined;
   const estimatedIeltsBand = dailySummary?.estimatedIeltsBand ?? 7.0;
   const targetIeltsBand = profile?.targetIeltsBand ?? 8.0;
 
