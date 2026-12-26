@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import type { CefrLevel } from "@/lib/types/domain";
 
 export interface TopBarProps {
+  /** Left out while the level is only the starting guess. */
   overallCefr?: CefrLevel;
   estimatedIeltsBand?: number;
   targetIeltsBand?: number;
@@ -32,7 +33,7 @@ export interface TopBarProps {
 const emptySubscribe = () => () => {};
 
 export function TopBar({
-  overallCefr = "B2",
+  overallCefr,
   estimatedIeltsBand = 7.0,
   targetIeltsBand = 8.0,
   showLevelBadge = true,
@@ -90,7 +91,7 @@ export function TopBar({
               variant="mono"
               className="hidden lg:inline-flex border-border bg-surface px-3 py-1 text-[11px] font-medium"
             >
-              {overallCefr} · IELTS {estimatedIeltsBand.toFixed(1)} →{" "}
+              {overallCefr ? `${overallCefr} · ` : null}IELTS {estimatedIeltsBand.toFixed(1)} →{" "}
               {targetIeltsBand.toFixed(1)}
             </Badge>
           ) : null}

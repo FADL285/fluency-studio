@@ -90,7 +90,8 @@ export default function TodayHomePage() {
   const overallCefr = summary?.overallCefr ?? "B2";
   const estimatedBand = summary?.estimatedIeltsBand ?? 7.0;
   const hasBandEvidence = summary?.hasBandEvidence ?? false;
-  const levelKnown = hasBandEvidence || (profile !== null && isLevelSet(profile.cefrBySkill));
+  // An IELTS attempt gives a band, not a level: only the profile says if the level was set.
+  const levelKnown = profile !== null && isLevelSet(profile.cefrBySkill);
   const insights = summary?.weaknessInsights ?? [];
   const nextStep = resolveNextStep(loading, summary);
 
@@ -318,11 +319,6 @@ export default function TodayHomePage() {
                 className="flex min-h-11 items-center font-display text-2xl font-semibold text-ink hover:text-primary"
               >
                 {overallCefr}
-                {hasBandEvidence ? (
-                  <span className="ml-1.5 text-sm font-normal text-ink-muted">
-                    · IELTS {estimatedBand.toFixed(1)} → {targetBand.toFixed(1)}
-                  </span>
-                ) : null}
               </Link>
             ) : (
               <Link
@@ -333,6 +329,11 @@ export default function TodayHomePage() {
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>
             )}
+            {!loading && hasBandEvidence ? (
+              <span className="text-sm text-ink-muted">
+                IELTS {estimatedBand.toFixed(1)} → {targetBand.toFixed(1)}
+              </span>
+            ) : null}
           </CardContent>
         </Card>
       </motion.section>
