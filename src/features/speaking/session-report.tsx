@@ -5,6 +5,7 @@ import { MessageCircle, Waves } from "lucide-react";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
 import { CorrectionCard } from "@/features/speaking/correction-card";
+import { usePracticePlan } from "@/features/speaking/use-practice-plan";
 import type { FinalizedSessionPayload } from "@/features/speaking/voice-coach";
 import type { AccentPreference } from "@/lib/types/domain";
 
@@ -25,6 +26,7 @@ export function SessionReport({
   onPracticeSounds,
 }: SessionReportProps) {
   const { session, corrections, detectedWeakSounds } = report;
+  const hasSecondRound = Boolean(usePracticePlan()?.secondRound);
   const headingRef = React.useRef<HTMLHeadingElement>(null);
   // The button that was pressed is gone, so a screen reader continues from the result.
   React.useEffect(() => headingRef.current?.focus({ preventScroll: true }), []);
@@ -79,10 +81,15 @@ export function SessionReport({
         </button>
       ) : null}
 
+      {hasSecondRound ? (
+        <ArText as="p" className="text-sm text-ink">
+          قول نفس الكلام مرة تانية بالجمل الصح. المرة التانية هي اللي بتثبّت التصحيح.
+        </ArText>
+      ) : null}
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button size="lg" onClick={onNewConversation}>
           <MessageCircle className="size-4" aria-hidden="true" />
-          New conversation
+          {hasSecondRound ? "Say it again, better" : "New conversation"}
         </Button>
         <Button size="lg" variant="ghost" onClick={onKeepTalking}>
           Keep talking

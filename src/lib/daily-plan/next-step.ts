@@ -10,7 +10,8 @@ export type NextStep =
       review: { due: number; minutes: number; done: boolean };
       /** The lesson quiz, on days that have one. */
       quiz: { lessonId: string; lessonTitle: string; done: boolean } | null;
-      speak: { done: boolean };
+      /** Talking twice about a lesson, the second time with the corrections; once without a lesson. */
+      speak: { talks: number; goal: 1 | 2; done: boolean };
       /** The step to do now, or null when today's path is finished. */
       next: TodayStep | null;
     }
@@ -21,7 +22,7 @@ const SECONDS_PER_CARD = 8;
 
 /**
  * Today's path: review the cards, take the quiz of a lesson that is ready for
- * one, then speak with the lesson's words. An empty deck gets its
+ * one, then speak about the lesson twice. An empty deck gets its
  * first words instead. Cards remembered today that come back after their ten-minute step don't
  * reopen the review step; a forgotten one does.
  */
@@ -29,7 +30,7 @@ export function resolveNextStep(
   loading: boolean,
   summary: Pick<
     DailyPlanSummary,
-    "dueCardsCount" | "secondLookCount" | "totalCardsCount" | "spokeToday" | "courseHome"
+    "dueCardsCount" | "secondLookCount" | "totalCardsCount" | "talksToday" | "courseHome"
   > | null,
 ): NextStep {
   if (!summary) return loading ? { kind: "loading" } : { kind: "unknown" };
@@ -37,7 +38,9 @@ export function resolveNextStep(
   const due = summary.dueCardsCount;
   const reviewDone = due - (summary.secondLookCount ?? 0) <= 0;
   const quiz = summary.courseHome?.quiz ?? null;
-  const spoke = summary.spokeToday ?? false;
+  const talks = summary.talksToday ?? 0;
+  const goal = (summary.courseHome?.continueLesson?.itemCount ?? 0) > 0 ? 2 : 1;
+  const speakDone = talks >= goal;
   return {
     kind: "path",
     review: {
@@ -46,7 +49,7 @@ export function resolveNextStep(
       done: reviewDone,
     },
     quiz,
-    speak: { done: spoke },
-    next: !reviewDone ? "review" : quiz && !quiz.done ? "quiz" : !spoke ? "speak" : null,
+    speak: { talks, goal, done: speakDone },
+    next: !reviewDone ? "review" : quiz && !quiz.done ? "quiz" : !speakDone ? "speak" : null,
   };
 }

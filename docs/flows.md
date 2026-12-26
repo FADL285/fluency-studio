@@ -212,6 +212,10 @@ under way, because leaving it would lose it. `/speak?persona=swe_interviewer` op
 that partner and `/speak?tab=sounds` opens on that tab. A conversation that was only
 typed is saved with the mode `text`, so it never counts a weak sound.
 
+With a lesson, Today asks for two conversations: the second one goes back to what
+the learner said in the first and gives them a chance to say its corrected
+sentences (`secondRound` in the plan). A third one is a normal conversation again.
+
 An assistant reads the plan with `get_speaking_plan`, holds the conversation
 itself, and sends the result with `save_speaking_session`
 (`lib/speaking/assistant-session.ts`). The session appears on the Speak page like

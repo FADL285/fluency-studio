@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, count, eq, gte, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/lib/db";
 import { schema } from "@/lib/db";
 
@@ -84,22 +84,20 @@ export function studyEvents(userId: string) {
   ) as study_events`;
 }
 
-/** Whether the learner finished a conversation or a journal entry since `since`. */
-export async function hasSpokenSince(db: AppDatabase, userId: string, since: Date): Promise<boolean> {
+/** How many conversations and journal entries the learner finished since `since`. */
+export async function countTalksSince(db: AppDatabase, userId: string, since: Date): Promise<number> {
   const { speakingSessions, journalEntries } = schema;
-  const [sessions, entries] = await Promise.all([
+  const [[sessions], [entries]] = await Promise.all([
     db
-      .select({ id: speakingSessions.id })
+      .select({ total: count() })
       .from(speakingSessions)
-      .where(and(eq(speakingSessions.userId, userId), gte(speakingSessions.createdAt, since)))
-      .limit(1),
+      .where(and(eq(speakingSessions.userId, userId), gte(speakingSessions.createdAt, since))),
     db
-      .select({ id: journalEntries.id })
+      .select({ total: count() })
       .from(journalEntries)
-      .where(and(eq(journalEntries.userId, userId), gte(journalEntries.createdAt, since)))
-      .limit(1),
+      .where(and(eq(journalEntries.userId, userId), gte(journalEntries.createdAt, since))),
   ]);
-  return sessions.length + entries.length > 0;
+  return Number(sessions.total) + Number(entries.total);
 }
 
 export interface StudyActivity {

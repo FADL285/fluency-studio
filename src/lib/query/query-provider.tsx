@@ -17,7 +17,7 @@ import {
 } from "./persister";
 
 /** Bump when a persisted response shape changes, so old device caches are dropped. */
-const CACHE_VERSION = "4";
+const CACHE_VERSION = "5";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Set by each signed-in app tab, so other tabs learn when this browser changes account. */
 export const ACTIVE_USER_KEY = "fluency:active-user";

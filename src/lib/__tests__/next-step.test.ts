@@ -19,7 +19,7 @@ describe("resolveNextStep", () => {
       kind: "path",
       review: { due: 30, minutes: 4, done: false },
       quiz: null,
-      speak: { done: false },
+      speak: { talks: 0, goal: 1, done: false },
       next: "review",
     });
     expect(path({ dueCardsCount: 1 })).toMatchObject({ review: { minutes: 1 } });
@@ -27,8 +27,16 @@ describe("resolveNextStep", () => {
 
   it("moves on to speaking, then to nothing", () => {
     expect(path({})).toMatchObject({ review: { done: true }, next: "speak" });
-    expect(path({ spokeToday: true })).toMatchObject({ next: null });
-    expect(path({ dueCardsCount: 3, spokeToday: true })).toMatchObject({ next: "review" });
+    expect(path({ talksToday: 1 })).toMatchObject({ next: null });
+    expect(path({ dueCardsCount: 3, talksToday: 1 })).toMatchObject({ next: "review" });
+  });
+
+  it("asks for a second conversation when there is a lesson to talk about", () => {
+    const withLesson = (itemCount: number, talksToday: number) =>
+      path({ talksToday, courseHome: { courseCount: 1, quiz: null, continueLesson: { itemCount } } });
+    expect(withLesson(5, 1)).toMatchObject({ next: "speak", speak: { talks: 1, goal: 2, done: false } });
+    expect(withLesson(5, 2)).toMatchObject({ next: null, speak: { done: true } });
+    expect(withLesson(0, 1)).toMatchObject({ next: null, speak: { goal: 1, done: true } });
   });
 
   it("puts a lesson's quiz between reviewing and speaking", () => {
@@ -38,7 +46,7 @@ describe("resolveNextStep", () => {
     expect(path({ dueCardsCount: 3, ...withQuiz(false) })).toMatchObject({ next: "review" });
     expect(path(withQuiz(false))).toMatchObject({ next: "quiz", quiz: { lessonId: "l", done: false } });
     expect(path(withQuiz(true))).toMatchObject({ next: "speak" });
-    expect(path({ ...withQuiz(false), spokeToday: true })).toMatchObject({ next: "quiz" });
+    expect(path({ ...withQuiz(false), talksToday: 1 })).toMatchObject({ next: "quiz" });
   });
 
   it("does not reopen the review step for cards already seen today", () => {

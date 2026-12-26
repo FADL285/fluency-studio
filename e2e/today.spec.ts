@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { callTool } from "./mcp";
 
 test.describe("today's path", () => {
-  test("goes from the lesson to its cards, then to speaking with its words", async ({ page }) => {
+  test("goes from the lesson to its cards, then to speaking about it twice", async ({ page }) => {
     await callTool(page, "add_lesson", {
       courseTitle: "Business English",
       createCourse: true,
@@ -22,19 +22,34 @@ test.describe("today's path", () => {
     await expect(path.getByRole("link", { name: lesson.title })).toBeVisible();
     await expect(path.getByRole("link", { name: /^Review \d+ cards/ })).toHaveAttribute("aria-current", "step");
 
-    await path.getByRole("link", { name: /^Speak with the lesson's words Talk to the coach/ }).click();
+    await path.getByRole("link", { name: /^Speak with the lesson's words Talk twice/ }).click();
     await expect(page).toHaveURL(/\/speak/);
     await expect(page.getByText("Try to use these words")).toBeVisible();
     await expect(page.getByText(words[0].term, { exact: true })).toBeInViewport();
 
-    await callTool(page, "save_speaking_session", {
+    const talk = {
       topic: "Risk at work",
       spoken: true,
       durationMinutes: 5,
-      transcript: "Coach: How do you mitigate risk?\nUser: I mitigate risk with tests.",
       summaryAr: "كلامك واضح.",
       estimatedBand: 6,
       cefrEstimate: "B1",
+    };
+    await callTool(page, "save_speaking_session", {
+      ...talk,
+      transcript: "Coach: How do you lower risk?\nUser: I am agree to test more.",
+      corrections: [
+        { userSentence: "I am agree to test more.", correctedSentence: "I agree to test more.", explanationAr: "agree فعل لوحده." },
+      ],
+    });
+    await page.goto("/");
+    await path.getByRole("link", { name: /^Say it again, better 1 of 2 done/ }).click();
+    const secondTime = page.getByRole("region", { name: "Second time" });
+    await expect(secondTime.getByText("I agree to test more.")).toBeInViewport();
+
+    await callTool(page, "save_speaking_session", {
+      ...talk,
+      transcript: "Coach: So, how do you lower risk?\nUser: I agree to test more.",
       corrections: [],
     });
     await page.goto("/");

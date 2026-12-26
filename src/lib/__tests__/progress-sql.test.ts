@@ -134,7 +134,7 @@ describe("progress on Postgres", () => {
 
   it("counts speaking and journal days in the minutes and the streak", async () => {
     const { getProgressForUser } = await import("@/lib/progress/store");
-    const { hasSpokenSince } = await import("@/lib/daily-plan/activity");
+    const { countTalksSince } = await import("@/lib/daily-plan/activity");
     const user = { id: USER };
     const dayOf = async (day: string) => {
       const progress = await getProgressForUser(user, NOW);
@@ -143,7 +143,7 @@ describe("progress on Postgres", () => {
     // The day with no reviews, which ends the streak.
     expect(await dayOf("2026-12-10")).toMatchObject({ streak: 9, minutes: 0 });
     const missedDay = new Date("2026-12-10T17:00:00Z");
-    expect(await hasSpokenSince(db as never, USER, NOW)).toBe(false);
+    expect(await countTalksSince(db as never, USER, NOW)).toBe(0);
 
     const session = { userId: USER, topic: "Small talk", transcript: "User: hi", createdAt: missedDay };
     await db.insert(schema.speakingSessions).values([
@@ -158,7 +158,7 @@ describe("progress on Postgres", () => {
     const after = await dayOf("2026-12-10");
     expect(after).toMatchObject({ reviews: 0, minutes: 5 + 30 + 1 });
     expect(after.streak).toBeGreaterThan(9);
-    expect(await hasSpokenSince(db as never, USER, missedDay)).toBe(true);
+    expect(await countTalksSince(db as never, USER, missedDay)).toBe(3);
 
     await db.delete(schema.speakingSessions);
     await db.delete(schema.journalEntries);

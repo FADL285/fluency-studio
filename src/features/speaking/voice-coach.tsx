@@ -1052,7 +1052,11 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
         report={report}
         accent={accent}
         onKeepTalking={() => setReport(null)}
-        onNewConversation={() => startConversation(partner)}
+        onNewConversation={() => {
+          startConversation(partner);
+          // The report is long; the new conversation starts with what to say.
+          window.scrollTo({ top: 0 });
+        }}
         onPracticeSounds={onPracticeSounds}
       />
     );
