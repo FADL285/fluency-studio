@@ -167,18 +167,20 @@ async function fetchCards(
   }
 }
 
-/** The card with its new schedule, or as it was when the server hasn't answered (offline). */
+/** Shown while the server hasn't said what each rating would give. */
+const UNKNOWN_INTERVALS: FsrsDueCardView["previewIntervals"] = { again: "", hard: "", good: "", easy: "" };
+
+/** The card with its new schedule, or without the old times when the server hasn't answered (offline). */
 async function reviewedView(
   view: FsrsDueCardView,
   response: Response | null,
 ): Promise<FsrsDueCardView> {
-  if (!response?.ok) return view;
-  const body = (await response.json().catch(() => null)) as Partial<
+  const body = (response?.ok ? await response.json().catch(() => null) : null) as Partial<
     Pick<FsrsDueCardView, "card" | "previewIntervals">
   > | null;
   return body?.card && body.previewIntervals
     ? { ...view, card: body.card, previewIntervals: body.previewIntervals }
-    : view;
+    : { ...view, previewIntervals: UNKNOWN_INTERVALS };
 }
 
 /**
@@ -187,6 +189,8 @@ async function reviewedView(
  *
  * - A rating the server didn't take is queued, then sent on the next load, when the
  *   connection returns, or by a retry that waits longer each time.
+ * - A card's ratings reach the server in the order they were made: while one waits here, the
+ *   card's next ones wait behind it.
  * - A forgotten card (Again) comes back a few cards later, until the learner remembers it once.
  *   Only then does it count as done.
  * - Only `load` starts the session over. Anything that happens during a review goes through
@@ -196,8 +200,12 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
   const { userId, scope, onNotice, onStudyDataChanged } = options;
   const isScoped = Boolean(scope?.lessonId || scope?.courseId);
   const listeners = new Set<() => void>();
-  /** Rated in this session: a card list fetched before the rating must not bring them back. */
-  const ratedIds = new Set<string>();
+  /**
+   * Rated in this session, with the number of that rating: a card list fetched before the
+   * rating must not bring them back.
+   */
+  const ratedIds = new Map<string, number>();
+  let ratingCount = 0;
   /** Forgotten in this session and not remembered since. */
   const retryIds = new Set<string>();
 
@@ -278,6 +286,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
         onStudyDataChanged();
       }
       if (result.droppedCount > 0) {
+        removeDeletedCards(result.droppedCardIds);
         onNotice({
           kind: "info",
           text: `Removed ${reviews(result.droppedCount)} of cards that no longer exist.`,
@@ -292,6 +301,13 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     }
   }
 
+  function removeDeletedCards(cardIds: string[]): void {
+    for (const id of cardIds) retryIds.delete(id);
+    const queue = state.queue.filter(({ card }) => !cardIds.includes(card.id));
+    if (queue.length === state.queue.length) return;
+    update({ queue, chunkTotal: Math.min(state.chunkTotal, state.chunkDone + queue.length) });
+  }
+
   async function sendInBackground(): Promise<void> {
     if (!state.online) return;
     const { syncedCount } = await send();
@@ -300,6 +316,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
 
   /** The cards to review, without the ones whose rating is still waiting on this device. */
   async function readCards(practiceAll: boolean): Promise<Snapshot> {
+    const ratingsBefore = ratingCount;
     const snapshot = await fetchCards(practiceAll, scope);
     if (snapshot.status === "error") return snapshot;
     if (snapshot.status === "offline") {
@@ -314,7 +331,9 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     const waiting = new Set(pending.map((review) => review.cardId));
     const cards = snapshot.cards.filter(({ card }) => !waiting.has(card.id));
     if (!isScoped && snapshot.userId === userId) {
-      await cacheDueCards(cards, userId).catch(() => undefined);
+      // A card rated while the list was on its way is done, whatever the list says.
+      const stillDue = cards.filter(({ card }) => (ratedIds.get(card.id) ?? 0) <= ratingsBefore);
+      await cacheDueCards(stillDue, userId).catch(() => undefined);
     }
     return { ...snapshot, cards };
   }
@@ -362,7 +381,14 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     const kept = state.queue
       // A forgotten card may not be due for another minute, but it still belongs here.
       .filter((view) => view === shown || fresh.has(view.card.id) || retryIds.has(view.card.id))
-      .map((view) => fresh.get(view.card.id) ?? view);
+      .map((view) => {
+        const latest = fresh.get(view.card.id);
+        if (!latest) return view;
+        // The list can be older than the card's last rating: then only its text is news.
+        return latest.card.reps < view.card.reps
+          ? { ...latest, card: view.card, previewIntervals: view.previewIntervals }
+          : latest;
+      });
     const keptIds = new Set(kept.map(({ card }) => card.id));
     const added = snapshot.cards.filter(({ card }) => !keptIds.has(card.id) && !ratedIds.has(card.id));
     const queue = [...kept, ...added];
@@ -392,7 +418,11 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
 
     try {
       let response: Response | null = null;
-      if (state.online) {
+      // Sent now, this rating would overtake one of the same card that still waits here.
+      const waitsBehind = (await getPendingOfflineReviews(userId).catch(() => [])).some(
+        (review) => review.cardId === cardId,
+      );
+      if (state.online && !waitsBehind) {
         response = await fetch("/api/fsrs/review", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -418,10 +448,12 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
           return;
         }
         await refreshPendingCount();
-        onNotice({
-          kind: "info",
-          text: "Saved to offline queue — will sync automatically online.",
-        });
+        if (!waitsBehind) {
+          onNotice({
+            kind: "info",
+            text: "Saved to offline queue — will sync automatically online.",
+          });
+        }
         scheduleRetry();
       }
 
@@ -429,7 +461,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
       const comesBack = rating === "again" && !isGone;
       const reviewed = comesBack ? await reviewedView(current, response) : current;
       // No waiting from here to the update: a refresh in between would be lost.
-      ratedIds.add(cardId);
+      ratedIds.set(cardId, ++ratingCount);
       const queue = state.queue.filter(({ card }) => card.id !== cardId);
       if (comesBack) {
         retryIds.add(cardId);

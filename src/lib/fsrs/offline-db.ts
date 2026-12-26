@@ -210,6 +210,8 @@ export interface SyncOutcome {
   syncedCount: number;
   /** Their card was deleted, so there is nothing left to record. */
   droppedCount: number;
+  /** The deleted cards those reviews were for. */
+  droppedCardIds: string[];
   /** Still on this device, to try again. */
   failedCount: number;
 }
@@ -223,7 +225,7 @@ const SYNC_BATCH_SIZE = 500;
  */
 export async function syncPendingReviews(endpoint: string, userId?: string): Promise<SyncOutcome> {
   const pending = await getPendingOfflineReviews(userId).catch(() => []);
-  if (pending.length === 0) return { syncedCount: 0, droppedCount: 0, failedCount: 0 };
+  if (pending.length === 0) return { syncedCount: 0, droppedCount: 0, droppedCardIds: [], failedCount: 0 };
 
   try {
     const batch = pending
@@ -249,9 +251,10 @@ export async function syncPendingReviews(endpoint: string, userId?: string): Pro
     return {
       syncedCount: synced.length,
       droppedCount: dropped.length,
+      droppedCardIds: [...new Set(dropped.map(({ cardId }) => cardId))],
       failedCount: pending.length - synced.length - dropped.length,
     };
   } catch {
-    return { syncedCount: 0, droppedCount: 0, failedCount: pending.length };
+    return { syncedCount: 0, droppedCount: 0, droppedCardIds: [], failedCount: pending.length };
   }
 }

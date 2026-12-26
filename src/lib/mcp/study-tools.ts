@@ -13,7 +13,7 @@ import {
   listCourseDetailsForUser,
   listCoursesForUser,
 } from "@/lib/courses/store";
-import { reviewCardForUser } from "@/lib/fsrs/review-card";
+import { reviewCardForUser, wasForgottenLast } from "@/lib/fsrs/review-card";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
 import { fail, ok } from "@/lib/mcp/answer";
 import { getReminderTimeZone } from "@/lib/reminders/store";
@@ -277,23 +277,32 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     },
     async ({ cardId, reviewCount, rating }) => {
       const result = await reviewCardForUser(userId, { cardId, rating, expectedReps: reviewCount, onlyIfDue: true });
+      const askAgain = {
+        cardId,
+        reviewCount: reviewCount + 1,
+        when: "After about 4 other cards, or at the end if fewer are left. Don't wait for nextReviewDue.",
+      };
       if (result.status === "not_found") return fail("Card not found. Use cardId from get_due_reviews.");
       if (result.status !== "reviewed") {
         const reason =
           result.status === "duplicate"
             ? "This answer was already recorded, or the card was reviewed elsewhere since. Don't send it again."
             : "This card isn't due yet.";
-        return ok({ status: "not_recorded", reason, nextReviewDue: result.card.due });
+        // The first answer to this call may have been lost, and with it the ask to try again.
+        const stillForgotten =
+          rating === "again" && result.card.reps === reviewCount + 1 && (await wasForgottenLast(userId, cardId));
+        return ok({
+          status: "not_recorded",
+          reason,
+          nextReviewDue: result.card.due,
+          ...(stillForgotten ? { askAgain } : {}),
+        });
       }
-      const recorded = { status: "recorded", rating, nextReviewDue: result.card.due };
-      if (rating !== "again") return ok(recorded);
       return ok({
-        ...recorded,
-        askAgain: {
-          cardId,
-          reviewCount: result.card.reps,
-          when: "After about 4 other cards, or at the end if fewer are left. Don't wait for nextReviewDue.",
-        },
+        status: "recorded",
+        rating,
+        nextReviewDue: result.card.due,
+        ...(rating === "again" ? { askAgain } : {}),
       });
     },
   );

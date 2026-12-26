@@ -27,7 +27,11 @@ import { createReviewSession, type ReviewSession } from "@/features/flashcards/r
 
 const USER = "learner";
 const view = (id: string, term = id): FsrsDueCardView =>
-  ({ card: { id, itemType: "vocab" }, vocab: { id: `word-${id}`, term } }) as unknown as FsrsDueCardView;
+  ({
+    card: { id, itemType: "vocab", reps: 0 },
+    vocab: { id: `word-${id}`, term },
+    previewIntervals: { again: "1m", hard: "6m", good: "10m", easy: "8d" },
+  }) as unknown as FsrsDueCardView;
 
 interface QueuedReview {
   id: string;
@@ -172,6 +176,68 @@ describe("review session", () => {
     await session.rate("good");
     expect(waiting()).toEqual(["a", "b", "c", "a"]);
     expect(session.getState().completedCount).toBe(3);
+  });
+
+  it("keeps a card's ratings in order when the first one could not be sent", async () => {
+    server.due = [view("a")];
+    const session = await open();
+    server.up = false;
+    await session.rate("again");
+    server.up = true;
+    server.requests.length = 0;
+    vi.advanceTimersByTime(5);
+    await session.rate("good");
+    // Sent alone, Good would reach the server before the Again it answers.
+    expect(server.requests).not.toContain("/api/fsrs/review");
+    expect(waiting()).toEqual(["a", "a"]);
+    await session.syncNow();
+    const sync = vi.mocked(fetch).mock.calls.findLast(([url]) => url === "/api/fsrs/sync");
+    const sent = JSON.parse(String(sync?.[1]?.body)).reviews as { rating: string }[];
+    expect(sent.map(({ rating }) => rating)).toEqual(["again", "good"]);
+    expect(session.getState().pendingCount).toBe(0);
+  });
+
+  it("drops a forgotten card that was deleted elsewhere", async () => {
+    const session = await open();
+    server.up = false;
+    await session.rate("again");
+    server.up = true;
+    server.deleted.add("a");
+    await session.syncNow();
+    expect(queueOf(session)).toEqual(["b", "c"]);
+    expect(session.getState()).toMatchObject({ chunkDone: 0, chunkTotal: 2 });
+  });
+
+  it("shows a returning card its new times, and none while the server hasn't given them", async () => {
+    server.due = [view("a")];
+    const session = await open();
+    const times = { again: "1m", hard: "6m", good: "10m", easy: "7d" };
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      Response.json({ card: { ...view("a").card, reps: 1 }, previewIntervals: times }),
+    );
+    await session.rate("again");
+    expect(session.getState().current?.previewIntervals).toEqual(times);
+    // A card list from before the rating must not bring the old schedule back.
+    await session.refresh();
+    expect(session.getState().current).toMatchObject({ card: { reps: 1 }, previewIntervals: times });
+
+    server.up = false;
+    await session.rate("again");
+    expect(session.getState().current?.previewIntervals.good).toBe("");
+  });
+
+  it("keeps a card rated during a refresh out of the saved copy", async () => {
+    const session = await open();
+    const stale = await answer("/api/fsrs/cards");
+    let arrive = () => {};
+    vi.mocked(fetch).mockImplementationOnce(
+      () => new Promise<Response>((resolve) => { arrive = () => resolve(stale); }),
+    );
+    const refreshing = session.refresh();
+    await session.rate("good");
+    arrive();
+    await refreshing;
+    expect([...stores.dueCards.keys()].sort()).toEqual([`${USER}:b`, `${USER}:c`]);
   });
 
   it("sends reviews left from an earlier visit before it loads the cards", async () => {

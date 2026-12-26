@@ -256,7 +256,8 @@ export async function reviewFsrsCard(
 
 /**
  * Pulls a far-future card closer when a learner repeatedly looks up or struggles with the term,
- * without mutating `reps`, `lapses`, or pushing overdue cards further out.
+ * without mutating `reps`, `lapses`, or pushing overdue cards further out. A card on a learning
+ * step is due within minutes anyway, and its wait says which step it is on, so it is left alone.
  */
 export async function applyStruggleBoost(
   card: FsrsCardDto,
@@ -265,7 +266,7 @@ export async function applyStruggleBoost(
   const currentDueMs = new Date(card.due).getTime();
   const nowMs = now.getTime();
 
-  if (Number.isNaN(currentDueMs) || currentDueMs <= nowMs) {
+  if (Number.isNaN(currentDueMs) || currentDueMs <= nowMs || card.state === State.Learning) {
     return { ...card };
   }
 

@@ -43,6 +43,18 @@ test.describe("flashcard review", () => {
     await expect(page.getByText("One more try")).toBeVisible();
   });
 
+  test("the keyboard keeps its place from the card to its answer to the next card", async ({ page }) => {
+    await openReview(page);
+    const before = await reviewedCount(page);
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("group", { name: "Answer" })).toBeFocused();
+    await page.keyboard.press("3");
+    await expect.poll(() => reviewedCount(page)).toBe(before + 1);
+    await expect(page.getByRole("group", { name: "Card", exact: true })).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("group", { name: "Answer" })).toBeFocused();
+  });
+
   test("the rating buttons are on screen without scrolling", async ({ page }) => {
     await openReview(page);
     await page.getByRole("button", { name: /^Flip/ }).first().click();

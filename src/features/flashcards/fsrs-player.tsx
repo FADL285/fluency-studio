@@ -154,6 +154,18 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
     if (turn > 0 && card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: "start" });
   }, [turn]);
 
+  // Flipping or rating removes the button that had the focus. Put it on the side that shows now,
+  // so the keyboard keeps its place and a screen reader reads the answer or the next card.
+  const frontRef = React.useRef<HTMLDivElement>(null);
+  const backRef = React.useRef<HTMLDivElement>(null);
+  const shownSide = `${turn}:${flipped}`;
+  const focusedSide = React.useRef(shownSide);
+  React.useEffect(() => {
+    if (focusedSide.current === shownSide) return;
+    focusedSide.current = shownSide;
+    (flipped ? backRef : frontRef).current?.focus({ preventScroll: true });
+  }, [flipped, shownSide]);
+
   React.useEffect(() => {
     if (scopeLabel) onScopeLabel?.(scopeLabel);
   }, [onScopeLabel, scopeLabel]);
@@ -468,6 +480,10 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
               {/* FRONT FACE */}
               {(!prefersReducedMotion || !flipped) && (
                 <Card
+                  ref={frontRef}
+                  tabIndex={-1}
+                  role="group"
+                  aria-label={state.isRetry ? "One more try" : "Card"}
                   aria-hidden={flipped}
                   inert={flipped}
                   style={
@@ -580,6 +596,10 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
               {/* BACK FACE */}
               {(!prefersReducedMotion || flipped) && (
                 <Card
+                  ref={backRef}
+                  tabIndex={-1}
+                  role="group"
+                  aria-label="Answer"
                   aria-hidden={!flipped}
                   inert={!flipped}
                   style={

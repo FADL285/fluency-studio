@@ -117,6 +117,15 @@ describe("FSRS scheduler (@/lib/fsrs/scheduler)", () => {
     expect(card.due).toBe(originalDue);
   });
 
+  it("applyStruggleBoost keeps a card on its learning step", async () => {
+    const at = (minutes: number) => new Date(fixedNow.getTime() + minutes * 60_000);
+    const fresh = await createInitialFsrsCard({ id: "c", userId: "u", itemType: "vocab", itemId: "v", now: fixedNow });
+    const { nextCard: secondStep } = await reviewFsrsCard(fresh, "good", fixedNow);
+    const lookedUp = await applyStruggleBoost(secondStep, at(2));
+    expect(lookedUp.due).toBe(secondStep.due);
+    expect((await reviewFsrsCard(lookedUp, "good", at(10))).nextCard.state).toBe(2);
+  });
+
   it("applyStruggleBoost never pushes due further out when card is already due soon or overdue", async () => {
     const overdueCard: FsrsCardDto = {
       id: "card-6",

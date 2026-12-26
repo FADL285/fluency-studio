@@ -264,6 +264,8 @@ describe("MCP reviews", () => {
 
     const forgotten = await rate(0, "again");
     expect(forgotten).toMatchObject({ status: "recorded", askAgain: { cardId, reviewCount: 1 } });
+    // Asked twice because the first answer was lost: not rated again, but still told to ask again.
+    expect(await rate(0, "again")).toMatchObject({ status: "not_recorded", askAgain: { cardId, reviewCount: 1 } });
     // Its next review is a minute away, but the second try counts now, and only once.
     expect(new Date(forgotten.nextReviewDue).getTime()).toBeGreaterThan(Date.now());
     const remembered = await rate(1, "good");

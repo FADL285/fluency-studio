@@ -175,13 +175,16 @@ async function tryReview(
   return { status: "reviewed", card: nextCard, revlog };
 }
 
-/** Whether the card's latest answer was Again, so the learner should try it again in this session. */
-async function wasForgottenLast(userId: string, cardId: string): Promise<boolean> {
+/**
+ * Whether the card's latest answer was Again, so the learner should try it again in this session.
+ * Latest by the server's clock: a device's rating time can be ahead.
+ */
+export async function wasForgottenLast(userId: string, cardId: string): Promise<boolean> {
   const [last] = await getDb()
     .select({ rating: schema.reviewLogs.rating })
     .from(schema.reviewLogs)
     .where(and(eq(schema.reviewLogs.userId, userId), eq(schema.reviewLogs.cardId, cardId)))
-    .orderBy(desc(schema.reviewLogs.reviewedAt))
+    .orderBy(desc(schema.reviewLogs.createdAt), desc(schema.reviewLogs.reviewedAt))
     .limit(1);
   return last?.rating === Rating.Again;
 }
