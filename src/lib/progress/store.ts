@@ -42,7 +42,7 @@ async function loadCourses(userId: string): Promise<CourseProgress[]> {
   }));
 }
 
-/** Everything the progress page and the Today goal ring need, from review_logs and fsrs_cards. */
+/** Everything the progress page and the Today goal ring need, from what the learner did and their cards. */
 export async function getProgressForUser(
   user: Pick<AuthenticatedUser, "id">,
   now = new Date(),
@@ -98,14 +98,22 @@ async function loadDays(
   const rows = await db
     .select({
       day: sql<string>`to_char(at at time zone 'UTC' at time zone ${sql.raw(`'${STUDY_TIME_ZONE}'`)}, 'YYYY-MM-DD')`,
-      reviews: sql<number>`sum(review)`,
+      reviews: sql<number>`count(*) filter (where kind = 'review')`,
       ms: sql<number>`sum(ms)`,
+      speakingMs: sql<number>`coalesce(sum(ms) filter (where kind = 'speaking'), 0)`,
+      listeningMs: sql<number>`coalesce(sum(ms) filter (where kind = 'listening'), 0)`,
     })
     .from(studyEvents(userId))
     // Offline sync keeps client timestamps; ignore any ahead of the server clock.
     .where(sql`at >= ${utc(from)} and at <= ${utc(to)}`)
     .groupBy(sql`1`);
-  return rows.map((r) => ({ day: r.day, reviews: Number(r.reviews), ms: Number(r.ms) }));
+  return rows.map((r) => ({
+    day: r.day,
+    reviews: Number(r.reviews),
+    ms: Number(r.ms),
+    speakingMs: Number(r.speakingMs),
+    listeningMs: Number(r.listeningMs),
+  }));
 }
 
 async function loadDue(db: AppDatabase, userId: string, until: Date) {

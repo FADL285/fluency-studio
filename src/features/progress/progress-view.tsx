@@ -11,7 +11,7 @@ import { useProgressQuery } from "@/lib/query/progress-queries";
 import type { ProgressDay, ProgressResponse } from "@/lib/progress/types";
 import { cn } from "@/lib/utils";
 import { GoalRing } from "./goal-ring";
-import { dateLabel, displayMinutes, weekdayLabel } from "./format";
+import { dateLabel, displayMinutes, practiceSummary, weekdayLabel } from "./format";
 import { ReminderCard } from "./reminder-card";
 
 function SectionTitle({ children, hint }: { children: React.ReactNode; hint?: React.ReactNode }) {
@@ -26,6 +26,7 @@ function SectionTitle({ children, hint }: { children: React.ReactNode; hint?: Re
 function TodayHero({ data }: { data: ProgressResponse }) {
   const { today, streak, week } = data;
   const done = today.minutes >= today.goalMinutes;
+  const practice = practiceSummary(today);
   return (
     <Card>
       <CardContent className="flex items-center gap-5 p-5 sm:p-6">
@@ -43,14 +44,9 @@ function TodayHero({ data }: { data: ProgressResponse }) {
         </GoalRing>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <p className="font-display text-lg font-semibold leading-snug text-ink">
-            {done
-              ? "Today's goal is done"
-              : today.reviews > 0
-                ? `${today.reviews} ${today.reviews === 1 ? "review" : "reviews"} today`
-                : today.minutes > 0
-                  ? "Speaking practice done today"
-                  : "No practice yet today"}
+            {done ? "Today's goal is done" : practice ? "Good start today" : "No practice yet today"}
           </p>
+          {practice ? <p className="text-sm text-ink-muted">{practice}</p> : null}
           <p className="flex items-center gap-1.5 text-sm text-ink">
             <Flame
               className={cn("size-4", streak > 0 ? "text-accent-ink" : "text-ink-muted")}

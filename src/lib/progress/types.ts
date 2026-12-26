@@ -24,7 +24,14 @@ export interface CourseProgress {
 export interface ProgressResponse {
   timeZone: string;
   todayKey: string;
-  today: { minutes: number; reviews: number; goalMinutes: number };
+  today: {
+    /** Everything together: reviews, speaking and listening. */
+    minutes: number;
+    reviews: number;
+    speakingMinutes: number;
+    listeningMinutes: number;
+    goalMinutes: number;
+  };
   streak: number;
   week: { minutes: number; reviews: number; activeDays: number };
   /** Oldest first, ending today. */
