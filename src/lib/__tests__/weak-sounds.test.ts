@@ -138,8 +138,14 @@ it("adds no pronunciation error for a typed conversation", async () => {
 
 it("keeps the feedback, the sounds and the day of a conversation that is finished again", async () => {
   const conversationId = crypto.randomUUID();
+  const saidAt = ["2026-12-26T21:40:00Z", "2026-12-26T21:45:00Z", "2026-12-26T22:11:00Z", "2026-12-26T22:13:00Z"];
   const finish = async (turns: string[]) => {
-    const body = { mode: "live", conversationId, turns: turns.map((textEn) => ({ role: "user", textEn })) };
+    const body = {
+      mode: "live",
+      conversationId,
+      durationSec: 1500,
+      turns: turns.map((textEn, i) => ({ role: "user", textEn, createdAt: saidAt[i] })),
+    };
     const response = await finishSession(post(body));
     expect(response.status).toBe(201);
     return response.json();
@@ -179,8 +185,9 @@ it("keeps the feedback, the sounds and the day of a conversation that is finishe
     expect((await sessions()).map((row) => row.createdAt.toISOString())).toEqual(["2026-12-26T21:50:00.000Z"]);
 
     // Carried on, it is practice on the new day too.
-    await finish([talk, "We will roll it out slowly.", "Then we check the numbers."]);
-    expect(await sessions()).toHaveLength(2);
+    await finish([talk, "We will roll it out slowly.", "Then we check the numbers.", "And we ship it."]);
+    // Only the two minutes after midnight are new.
+    expect((await sessions()).map((row) => row.durationSec).sort((a, b) => a - b)).toEqual([120, 1500]);
   } finally {
     vi.useRealTimers();
   }
