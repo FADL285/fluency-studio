@@ -6,6 +6,7 @@ import { ArrowRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { ArText } from "@/components/layout/bidi-text";
 import { useStudioSession } from "@/components/layout/studio-session";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -13,17 +14,17 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { CEFR_LEVELS, computeOverallCefr, isLevelSet, sameLevelForAllSkills } from "@/lib/levels";
+import { CEFR_LEVELS, knownLevel, sameLevelForAllSkills } from "@/lib/levels";
 import type { CefrLevel } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
 /** The learner's level, picked by hand or found by the test. Each tap saves right away. */
 export function LevelCard() {
-  const { profile, refreshSession } = useStudioSession();
+  const { profile, isLoadingSession, refreshSession } = useStudioSession();
   const [saving, setSaving] = React.useState<CefrLevel | null>(null);
 
   // Until the learner picks or takes the test, the profile holds a guess: show nothing selected.
-  const saved = profile && isLevelSet(profile.cefrBySkill) ? computeOverallCefr(profile.cefrBySkill) : null;
+  const saved = knownLevel(profile?.cefrBySkill);
   const level = saving ?? saved;
 
   const pick = async (next: CefrLevel) => {
@@ -75,6 +76,14 @@ export function LevelCard() {
             </button>
           ))}
         </div>
+        {!profile && !isLoadingSession ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-ink">
+            Could not load your level.
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => void refreshSession()}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
         <ArText as="p" className="text-xs leading-relaxed text-ink-muted">
           كلمات كورساتك بتيجي الأول مهما كان مستواها، وبالتساوي بين الكورسات. بعدها الكلمات اللي حفظتها
           من بره حسب مستواك، والأصعب بيستنى دوره ومش بيتمسح.

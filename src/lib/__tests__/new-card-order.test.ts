@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { orderNewCards, type NewCardFacts } from "@/lib/fsrs/new-card-order";
-import { computeOverallCefr, DEFAULT_CEFR_BY_SKILL, isLevelSet, sameLevelForAllSkills } from "@/lib/levels";
+import { DEFAULT_CEFR_BY_SKILL, knownLevel, sameLevelForAllSkills } from "@/lib/levels";
 
 type TestCard = NewCardFacts & { id: string };
 
@@ -67,12 +67,25 @@ describe("orderNewCards", () => {
   });
 });
 
+it("keeps words from outside the courses by due date while the level is unknown", () => {
+  const cards = [outside("a2", "A2"), outside("c1", "C1"), outside("b2", "B2")];
+  const ordered = orderNewCards(cards, (card) => card, { learnerLevel: null });
+  expect(ordered.map(({ id }) => id)).toEqual(["a2", "c1", "b2"]);
+});
+
 describe("the learner's level", () => {
   it("is a guess until it is measured or picked", () => {
-    expect(isLevelSet({ ...DEFAULT_CEFR_BY_SKILL })).toBe(false);
-    expect(isLevelSet(sameLevelForAllSkills("B2"))).toBe(true);
-    expect(computeOverallCefr(sameLevelForAllSkills("B1"))).toBe("B1");
-    expect(computeOverallCefr({ ...DEFAULT_CEFR_BY_SKILL })).toBe("B2");
-    expect(computeOverallCefr({ ...sameLevelForAllSkills("C2"), grammar: "A1" })).toBe("C2");
+    expect(knownLevel(undefined)).toBeNull();
+    expect(knownLevel({ ...DEFAULT_CEFR_BY_SKILL })).toBeNull();
+    expect(knownLevel(sameLevelForAllSkills("B2"))).toBe("B2");
+  });
+
+  it("is what the last test reported, not the average of its skills", () => {
+    expect(knownLevel({ reading: "B2", listening: "C2", writing: "C2", speaking: "C2", overall: "C2" })).toBe("C2");
+    expect(knownLevel({ reading: "B2", listening: "C2", writing: "C1", speaking: "B2", overall: "C2" })).toBe("C2");
+  });
+
+  it("is the average for a profile saved before the overall level was kept", () => {
+    expect(knownLevel({ reading: "C1", listening: "C1", writing: "B2", speaking: "C1", grammar: "A1" })).toBe("C1");
   });
 });

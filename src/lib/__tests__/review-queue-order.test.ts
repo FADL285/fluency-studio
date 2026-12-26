@@ -3,8 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { getDb, schema } from "@/lib/db";
 import * as order from "@/lib/fsrs/new-card-order";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
+import { POST as submitBenchmark } from "@/app/api/benchmarks/route";
 import { saveBenchmarkForUser } from "@/lib/ielts/store";
-import { computeOverallCefr, DEFAULT_CEFR_BY_SKILL, isLevelSet, sameLevelForAllSkills } from "@/lib/levels";
+import { DEFAULT_CEFR_BY_SKILL, knownLevel, sameLevelForAllSkills } from "@/lib/levels";
 import type { CefrLevel } from "@/lib/types/domain";
 import { addDemoUser } from "./fixtures/demo-user";
 
@@ -115,6 +116,32 @@ it("follows the reviewed course's lessons when a word is in another course too",
   expect(queue?.dueCards.map(({ vocab }) => vocab?.term)).toEqual(["shared", "lesson-two"]);
 });
 
+it("keeps a started word with the same course when another of its courses is used later in the day", async () => {
+  const [a] = await addCourse("a-course", 1);
+  const [b] = await addCourse("b-course", 1);
+  await getDb().update(schema.courses).set({ createdAt: new Date(0) }).where(eq(schema.courses.id, `${userId}-a-course`));
+  for (const n of [1, 2]) {
+    await addWord(`a-${n}`, "B1", a);
+    await addWord(`b-${n}`, "B1", b);
+    await addWord(`shared-${n}`, "B1", a);
+    const cardId = `card-${userId}-shared-${n}`;
+    const now = new Date();
+    await getDb().insert(schema.lessonItems).values({
+      id: `both-${userId}-${n}`, lessonId: b, userId, itemType: "vocab", itemId: `${userId}-shared-${n}`,
+    });
+    await getDb().insert(schema.reviewLogs).values({
+      id: `log-${cardId}`, cardId, userId, rating: 3, state: 0, due: now, stability: 0, difficulty: 0, reviewedAt: now,
+    });
+    await getDb().update(schema.fsrsCards).set({ state: 2, due: new Date(now.getTime() + 72 * HOUR) })
+      .where(eq(schema.fsrsCards.id, cardId));
+  }
+  const before = await terms();
+  expect(before?.slice(0, 2)).toEqual(["b-1", "b-2"]);
+  await getDb().update(schema.courses).set({ updatedAt: new Date(Date.now() + HOUR) })
+    .where(eq(schema.courses.id, `${userId}-b-course`));
+  expect(await terms()).toEqual(before);
+});
+
 it("still loads the cards when they cannot be put in order", async () => {
   await addWord("started", "B1");
   await addWord("one", "C2");
@@ -149,7 +176,7 @@ it("sets the level from the quick test, speaking included", async () => {
     skillScores: { reading: 66, listening: 64, writing: 62 },
   });
   const [row] = await getDb().select().from(schema.userProfile).where(eq(schema.userProfile.userId, userId));
-  expect(computeOverallCefr(row.cefrBySkill)).toBe("C1");
+  expect(knownLevel(row.cefrBySkill)).toBe("C1");
   expect(row.cefrBySkill.speaking).toBe("C1");
 });
 
@@ -161,5 +188,16 @@ it("counts the level as set when a test finds the same levels as the starting gu
   });
   const [row] = await getDb().select().from(schema.userProfile).where(eq(schema.userProfile.userId, userId));
   expect(row.cefrBySkill).toMatchObject(DEFAULT_CEFR_BY_SKILL);
-  expect(isLevelSet(row.cefrBySkill)).toBe(true);
+  expect(knownLevel(row.cefrBySkill)).toBe("B1");
+});
+
+it("refuses a test without any answer, so the level isn't reset", async () => {
+  const response = await submitBenchmark(
+    new Request("http://localhost:3000/api/benchmarks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "built_in_efset_quick", answers: {}, writingSample: "I work in Cairo." }),
+    }),
+  );
+  expect(response.status).toBe(400);
 });

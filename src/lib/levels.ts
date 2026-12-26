@@ -12,8 +12,12 @@ export const DEFAULT_CEFR_BY_SKILL = {
 
 type LevelsBySkill = Record<string, CefrLevel>;
 
-/** The learner's one overall level: the average of the four skills. */
-export function computeOverallCefr(cefrBySkill: LevelsBySkill): CefrLevel {
+/**
+ * The learner's one overall level: `overall`, as picked or as the last test reported it. Older
+ * profiles don't have it, so theirs is the average of the four skills.
+ */
+function computeOverallCefr(cefrBySkill: LevelsBySkill): CefrLevel {
+  if (cefrBySkill.overall) return cefrBySkill.overall;
   const ranks = Object.keys(DEFAULT_CEFR_BY_SKILL)
     .map((skill) => CEFR_LEVELS.indexOf(cefrBySkill[skill]))
     .filter((rank) => rank >= 0);
@@ -29,8 +33,11 @@ export function sameLevelForAllSkills(level: CefrLevel): LevelsBySkill {
   return { reading: level, listening: level, writing: level, speaking: level, overall: level };
 }
 
-/** False while the profile still has the starting guess. */
-export function isLevelSet(cefrBySkill: LevelsBySkill): boolean {
-  if (cefrBySkill.overall) return true;
-  return Object.entries(DEFAULT_CEFR_BY_SKILL).some(([skill, level]) => cefrBySkill[skill] !== level);
+/** The learner's overall level, or null while the profile still has the starting guess. */
+export function knownLevel(cefrBySkill: LevelsBySkill | undefined): CefrLevel | null {
+  if (!cefrBySkill) return null;
+  const isSet =
+    Boolean(cefrBySkill.overall) ||
+    Object.entries(DEFAULT_CEFR_BY_SKILL).some(([skill, level]) => cefrBySkill[skill] !== level);
+  return isSet ? computeOverallCefr(cefrBySkill) : null;
 }

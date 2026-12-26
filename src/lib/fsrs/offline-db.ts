@@ -6,6 +6,8 @@ interface CachedDueCardRecord {
   id: string;
   userId?: string;
   view: FsrsDueCardView;
+  /** Place in the queue. Missing on decks cached by an older version. */
+  position?: number;
   cachedAt: string;
 }
 
@@ -103,11 +105,12 @@ export async function cacheDueCards(
     }
   }
   const cachedAt = new Date().toISOString();
-  for (const view of cards) {
+  for (const [position, view] of cards.entries()) {
     await tx.store.put({
       id: `${scope}:${view.card.id}`,
       userId: scope,
       view,
+      position,
       cachedAt,
     });
   }
@@ -139,6 +142,8 @@ export async function getCachedDueCards(
   const records = await db.getAll("dueCards");
   return records
     .filter((record) => record.userId === scope)
+    // The store returns them by id. Decks cached before `position` existed keep that order.
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
     // A deck cached by an older version can still hold filler explanations.
     .map(({ view }) => (view.vocab ? { ...view, vocab: withoutPlaceholders(view.vocab) } : view));
 }

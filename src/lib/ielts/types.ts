@@ -96,7 +96,8 @@ export interface BandEstimatorDto {
 }
 
 export interface AssistantSnapshotSummary {
-  overallCefr: CefrLevel;
+  /** Null until the learner picks a level or takes a test. */
+  overallCefr: CefrLevel | null;
   estimatedIeltsBand: number;
   targetIeltsBand: number;
   ieltsTrack: IeltsTrack;

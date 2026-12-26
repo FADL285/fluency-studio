@@ -6,7 +6,8 @@ import type { CefrLevel } from "@/lib/types/domain";
  *
  * Words from the learner's own courses come first, at any level, in lesson order. Courses
  * take turns, so each gets an equal share of the day while it has cards waiting. Everything
- * saved outside a course follows, closest to the learner's level first. Nothing is dropped:
+ * saved outside a course follows, closest to the learner's level first (by due date while
+ * the level is unknown). Nothing is dropped:
  * a word that is too hard only waits longer.
  */
 export interface NewCardFacts {
@@ -17,7 +18,8 @@ export interface NewCardFacts {
 }
 
 /** Lower is a better fit: the learner's level, one above, then easier, then much harder. */
-function levelDistance(level: CefrLevel | null, learnerLevel: CefrLevel): number {
+function levelDistance(level: CefrLevel | null, learnerLevel: CefrLevel | null): number {
+  if (!learnerLevel) return 0;
   if (!level) return 1;
   const gap = CEFR_LEVELS.indexOf(level) - CEFR_LEVELS.indexOf(learnerLevel);
   if (gap >= 2) return CEFR_LEVELS.length + gap;
@@ -52,7 +54,7 @@ export function orderNewCards<T>(
   {
     learnerLevel,
     startedToday = new Map(),
-  }: { learnerLevel: CefrLevel; startedToday?: ReadonlyMap<string, number> },
+  }: { learnerLevel: CefrLevel | null; startedToday?: ReadonlyMap<string, number> },
 ): T[] {
   const byCourse = new Map<string, { card: T; position: number }[]>();
   const outside: { card: T; distance: number }[] = [];

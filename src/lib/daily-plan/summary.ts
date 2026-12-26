@@ -7,7 +7,6 @@ import { getDb, schema } from "@/lib/db";
 import { getCourseHomeForUser } from "@/lib/courses/store";
 import { getStudyActivity } from "@/lib/daily-plan/activity";
 import { getBenchmarksForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
-import { DEFAULT_CEFR_BY_SKILL, computeOverallCefr } from "@/lib/levels";
 import type { WeaknessInsightDto } from "@/lib/ielts/types";
 import type { DailyPlanSummary } from "@/lib/types/domain";
 
@@ -63,7 +62,6 @@ export async function buildDailyPlan(
   ]);
 
   const profileRow = profileRows[0];
-  const cefrBySkill = profileRow?.cefrBySkill ?? DEFAULT_CEFR_BY_SKILL;
 
   let dueNew = 0;
   let dueReviews = 0;
@@ -82,7 +80,6 @@ export async function buildDailyPlan(
     courseHome,
     streakCount: activity.streakCount,
     weeklyMinutes: activity.weeklyMinutes,
-    overallCefr: computeOverallCefr(cefrBySkill),
     estimatedIeltsBand: weaknessData.bandEstimator.overallBand,
     weaknessFocusAr:
       weaknessData.personalInsights[0]?.summaryAr ??

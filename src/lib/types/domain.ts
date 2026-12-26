@@ -173,7 +173,6 @@ export interface DailyPlanSummary {
   newCardsPerDay?: number;
   streakCount: number;
   weeklyMinutes: number;
-  overallCefr: CefrLevel;
   estimatedIeltsBand: number;
   weaknessFocusAr: string;
   /** All cards the learner owns (due or not), to tell "empty vault" from "all caught up". */

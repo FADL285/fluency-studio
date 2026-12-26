@@ -23,7 +23,7 @@ import {
   getIeltsAttemptsForUser,
   getWeaknessInsightsForUser,
 } from "@/lib/ielts/store";
-import { DEFAULT_CEFR_BY_SKILL, computeOverallCefr } from "@/lib/levels";
+import { DEFAULT_CEFR_BY_SKILL, knownLevel } from "@/lib/levels";
 import { getSpeakingOverviewForUser } from "@/lib/speaking/store";
 import type {
   CefrLevel,
@@ -306,7 +306,7 @@ export async function buildRagContextAndRetrieve(
     })),
   ];
 
-  const overallCefr = computeOverallCefr(profileCefrBySkill);
+  const overallCefr = knownLevel(profileCefrBySkill);
 
   const snapshot: AssistantSnapshotSummary = {
     overallCefr,

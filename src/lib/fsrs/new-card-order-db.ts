@@ -1,11 +1,11 @@
 import "server-only";
-import { and, asc, desc, eq, gte } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import { courseCardKey } from "@/lib/courses/store";
 import { getDb, schema } from "@/lib/db";
 import { NEW_CARD_STATE } from "@/lib/fsrs/daily-limit";
 import { orderNewCards, type NewCardFacts } from "@/lib/fsrs/new-card-order";
 import { baseItemType } from "@/lib/fsrs/siblings";
-import { DEFAULT_CEFR_BY_SKILL, computeOverallCefr } from "@/lib/levels";
+import { knownLevel } from "@/lib/levels";
 import type { FsrsCardDto } from "@/lib/types/domain";
 
 /** Puts the new cards among `cards` in the order they should start. Reviews keep their order. */
@@ -38,8 +38,9 @@ export async function putNewCardsInOrder(
           courseId ? eq(courses.id, courseId) : undefined,
         ),
       )
-      // A word in several lessons counts for the first one of the course used last.
-      .orderBy(desc(courses.updatedAt), asc(courses.id), asc(courseLessons.position)),
+      // A word in several lessons counts for the first one of the oldest course. Never by last
+      // use: that changes during the day, and today's started cards would move between courses.
+      .orderBy(asc(courses.createdAt), asc(courses.id), asc(courseLessons.position)),
     db
       .select({ id: vocabItems.id, cefrLevel: vocabItems.cefrLevel, type: vocabItems.type })
       .from(vocabItems)
@@ -66,7 +67,7 @@ export async function putNewCardsInOrder(
       ),
   ]);
 
-  const learnerLevel = computeOverallCefr(profiles[0]?.cefrBySkill ?? DEFAULT_CEFR_BY_SKILL);
+  const learnerLevel = knownLevel(profiles[0]?.cefrBySkill);
   const courseOf = new Map<string, NewCardFacts["course"]>();
   for (const { itemType, itemId, courseId, lessonPosition } of links) {
     const key = courseCardKey(itemType, itemId);
