@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { findStrugglingWords } from "@/lib/fsrs/struggling-words";
 import { getDb, schema } from "@/lib/db";
 import {
@@ -18,6 +18,7 @@ import type {
   IeltsAttemptDto,
   WeaknessInsightDto,
 } from "@/lib/ielts/types";
+import { DEFAULT_CEFR_BY_SKILL } from "@/lib/levels";
 import { getSpeakingOverviewForUser } from "@/lib/speaking/store";
 import type { CefrLevel, IeltsTrack } from "@/lib/types/domain";
 
@@ -171,7 +172,7 @@ export async function saveBenchmarkForUser(
   };
 
   const db = getDb();
-  await db.insert(schema.benchmarkTests).values({
+  const saveTest = db.insert(schema.benchmarkTests).values({
     id: benchmark.id,
     userId,
     skill: input.source,
@@ -197,28 +198,35 @@ export async function saveBenchmarkForUser(
     input.source === "built_in_efset_quick" ||
     input.source === "built_in_efset_full";
   if (isInAppTest) {
-    const [profile] = await db
-      .select()
-      .from(schema.userProfile)
-      .where(eq(schema.userProfile.userId, userId))
-      .limit(1);
-    if (profile) {
-      const nextSkills = { ...profile.cefrBySkill };
-      // No test asks the learner to speak, so speaking follows the overall result instead of
-      // staying on a guess that pulls the level up or down.
-      nextSkills.speaking = input.cefrLevel;
-      for (const skill of ["reading", "listening", "writing", "speaking"] as const) {
-        if (typeof input.skillScores[skill] === "number") {
-          nextSkills[skill] = toStandardCefr(
-            mapEfSetScore(input.skillScores[skill]).cefrLevel,
-          );
-        }
+    // The newest test decides the level. No test asks the learner to speak, so speaking follows
+    // the overall result; writing without a sample is the scorer's estimate from the other answers.
+    const measured: Record<string, CefrLevel> = { speaking: input.cefrLevel };
+    for (const skill of ["reading", "listening", "writing", "speaking"] as const) {
+      if (typeof input.skillScores[skill] === "number") {
+        measured[skill] = toStandardCefr(mapEfSetScore(input.skillScores[skill]).cefrLevel);
       }
-      await db
-        .update(schema.userProfile)
-        .set({ cefrBySkill: nextSkills, updatedAt: now })
-        .where(eq(schema.userProfile.userId, userId));
     }
+    // One transaction, so a test is never saved without its level. Only the measured skills are
+    // merged in, and a learner without a profile yet gets one.
+    await db.batch([
+      saveTest,
+      db
+        .insert(schema.userProfile)
+        .values({
+          id: crypto.randomUUID(),
+          userId,
+          cefrBySkill: { ...DEFAULT_CEFR_BY_SKILL, ...measured },
+        })
+        .onConflictDoUpdate({
+          target: schema.userProfile.userId,
+          set: {
+            cefrBySkill: sql`${schema.userProfile.cefrBySkill} || ${JSON.stringify(measured)}::jsonb`,
+            updatedAt: now,
+          },
+        }),
+    ]);
+  } else {
+    await saveTest;
   }
 
   const { dueInfo } = await getBenchmarksForUser(userId);

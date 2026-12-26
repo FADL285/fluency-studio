@@ -12,9 +12,11 @@ export const DEFAULT_CEFR_BY_SKILL = {
 
 type LevelsBySkill = Record<string, CefrLevel>;
 
-/** The learner's one overall level: the average of their skills. */
+/** The learner's one overall level: the average of the four skills. */
 export function computeOverallCefr(cefrBySkill: LevelsBySkill): CefrLevel {
-  const ranks = Object.values(cefrBySkill).map((level) => CEFR_LEVELS.indexOf(level));
+  const ranks = Object.keys(DEFAULT_CEFR_BY_SKILL)
+    .map((skill) => CEFR_LEVELS.indexOf(cefrBySkill[skill]))
+    .filter((rank) => rank >= 0);
   if (ranks.length === 0) return "B2";
   return CEFR_LEVELS[Math.round(ranks.reduce((sum, rank) => sum + rank, 0) / ranks.length)];
 }

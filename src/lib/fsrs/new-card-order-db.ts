@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte } from "drizzle-orm";
 import { courseCardKey } from "@/lib/courses/store";
 import { getDb, schema } from "@/lib/db";
 import { NEW_CARD_STATE } from "@/lib/fsrs/daily-limit";
@@ -12,14 +12,14 @@ import type { FsrsCardDto } from "@/lib/types/domain";
 export async function putNewCardsInOrder(
   userId: string,
   cards: FsrsCardDto[],
-  startedToday: number,
+  { dayStart, lessonId, courseId }: { dayStart: Date; lessonId?: string; courseId?: string },
 ): Promise<FsrsCardDto[]> {
   const fresh = cards.filter((card) => card.state === NEW_CARD_STATE);
   if (fresh.length < 2) return cards;
 
   const db = getDb();
-  const { courseLessons, courses, grammarNotes, lessonItems, userProfile, vocabItems } = schema;
-  const [links, words, rules, profiles] = await Promise.all([
+  const { courseLessons, courses, fsrsCards, grammarNotes, lessonItems, reviewLogs, userProfile, vocabItems } = schema;
+  const [links, words, rules, profiles, started] = await Promise.all([
     db
       .select({
         itemType: lessonItems.itemType,
@@ -30,7 +30,14 @@ export async function putNewCardsInOrder(
       .from(lessonItems)
       .innerJoin(courseLessons, eq(courseLessons.id, lessonItems.lessonId))
       .innerJoin(courses, eq(courses.id, courseLessons.courseId))
-      .where(eq(lessonItems.userId, userId))
+      .where(
+        and(
+          eq(lessonItems.userId, userId),
+          // Reviewing one lesson or course: its own lesson order counts, not another course's.
+          lessonId ? eq(courseLessons.id, lessonId) : undefined,
+          courseId ? eq(courses.id, courseId) : undefined,
+        ),
+      )
       // A word in several lessons counts for the first one of the course used last.
       .orderBy(desc(courses.updatedAt), asc(courses.id), asc(courseLessons.position)),
     db
@@ -46,6 +53,17 @@ export async function putNewCardsInOrder(
       .from(userProfile)
       .where(eq(userProfile.userId, userId))
       .limit(1),
+    db
+      .select({ itemType: fsrsCards.itemType, itemId: fsrsCards.itemId })
+      .from(reviewLogs)
+      .innerJoin(fsrsCards, eq(fsrsCards.id, reviewLogs.cardId))
+      .where(
+        and(
+          eq(reviewLogs.userId, userId),
+          eq(reviewLogs.state, NEW_CARD_STATE),
+          gte(reviewLogs.reviewedAt, dayStart),
+        ),
+      ),
   ]);
 
   const learnerLevel = computeOverallCefr(profiles[0]?.cefrBySkill ?? DEFAULT_CEFR_BY_SKILL);
@@ -53,6 +71,13 @@ export async function putNewCardsInOrder(
   for (const { itemType, itemId, courseId, lessonPosition } of links) {
     const key = courseCardKey(itemType, itemId);
     if (!courseOf.has(key)) courseOf.set(key, { id: courseId, lessonPosition });
+  }
+  const keyOf = (card: Pick<FsrsCardDto, "itemType" | "itemId">) =>
+    courseCardKey(baseItemType(card.itemType), card.itemId);
+  const startedToday = new Map<string, number>();
+  for (const card of started) {
+    const course = courseOf.get(keyOf(card));
+    if (course) startedToday.set(course.id, (startedToday.get(course.id) ?? 0) + 1);
   }
   const levelOf = new Map([
     ...words.map(
@@ -66,7 +91,7 @@ export async function putNewCardsInOrder(
   const ordered = orderNewCards(
     fresh,
     (card) => {
-      const key = courseCardKey(baseItemType(card.itemType), card.itemId);
+      const key = keyOf(card);
       return { course: courseOf.get(key) ?? null, cefrLevel: levelOf.get(key) ?? null };
     },
     { learnerLevel, startedToday },

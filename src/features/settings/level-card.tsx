@@ -13,18 +13,18 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { CEFR_LEVELS, computeOverallCefr, sameLevelForAllSkills } from "@/lib/levels";
+import { CEFR_LEVELS, computeOverallCefr, isLevelSet, sameLevelForAllSkills } from "@/lib/levels";
 import type { CefrLevel } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
 /** The learner's level, picked by hand or found by the test. Each tap saves right away. */
 export function LevelCard() {
-  const { dailySummary, profile, refreshSession } = useStudioSession();
+  const { profile, refreshSession } = useStudioSession();
   const [saving, setSaving] = React.useState<CefrLevel | null>(null);
 
   // Until the learner picks or takes the test, the profile holds a guess: show nothing selected.
-  const known = dailySummary?.levelKnown === true && profile !== null;
-  const level = saving ?? (known ? computeOverallCefr(profile.cefrBySkill) : null);
+  const saved = profile && isLevelSet(profile.cefrBySkill) ? computeOverallCefr(profile.cefrBySkill) : null;
+  const level = saving ?? saved;
 
   const pick = async (next: CefrLevel) => {
     if (saving || next === level) return;

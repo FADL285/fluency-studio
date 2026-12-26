@@ -24,20 +24,35 @@ function levelDistance(level: CefrLevel | null, learnerLevel: CefrLevel): number
   return gap >= 0 ? gap : 1 - gap;
 }
 
-/** Takes one from each list in turn until all are empty. */
-function takeTurns<T>(lists: T[][]): T[] {
-  const longest = Math.max(0, ...lists.map((list) => list.length));
-  return Array.from({ length: longest }, (_, i) => lists.flatMap((list) => list.slice(i, i + 1))).flat();
+/** Gives each place to the course that started the fewest cards today, so shares stay equal. */
+function shareEqually<T>(courses: { id: string; cards: T[] }[], startedToday: ReadonlyMap<string, number>): T[] {
+  // By id, so ties always go the same way.
+  const waiting = courses
+    .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+    .map(({ id, cards }) => ({ cards, next: 0, places: startedToday.get(id) ?? 0 }));
+  const shared: T[] = [];
+  for (;;) {
+    const open = waiting.filter(({ cards, next }) => next < cards.length);
+    if (open.length === 0) return shared;
+    const turn = open.reduce((fewest, course) => (course.places < fewest.places ? course : fewest));
+    shared.push(turn.cards[turn.next]);
+    turn.next += 1;
+    turn.places += 1;
+  }
 }
 
 /**
- * Orders new cards (given by due date, which decides between equals). `startedToday` lets
- * the next course take its turn when the queue is loaded again in the middle of a day.
+ * Orders new cards (given by due date, which decides between equals). `startedToday` counts
+ * the new cards each course already started today, so the shares hold when the queue is
+ * loaded again or the learner reviewed one lesson on its own.
  */
 export function orderNewCards<T>(
   cards: T[],
   factsOf: (card: T) => NewCardFacts,
-  { learnerLevel, startedToday = 0 }: { learnerLevel: CefrLevel; startedToday?: number },
+  {
+    learnerLevel,
+    startedToday = new Map(),
+  }: { learnerLevel: CefrLevel; startedToday?: ReadonlyMap<string, number> },
 ): T[] {
   const byCourse = new Map<string, { card: T; position: number }[]>();
   const outside: { card: T; distance: number }[] = [];
@@ -51,13 +66,12 @@ export function orderNewCards<T>(
     list.push({ card, position: course.lessonPosition });
     byCourse.set(course.id, list);
   }
-  // By id, so the turns stay the same while cards leave the queue.
-  const courses = [...byCourse.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([, list]) => list.sort((a, b) => a.position - b.position).map(({ card }) => card));
-  const next = courses.length > 0 ? startedToday % courses.length : 0;
+  const courses = [...byCourse].map(([id, list]) => ({
+    id,
+    cards: list.toSorted((a, b) => a.position - b.position).map(({ card }) => card),
+  }));
   return [
-    ...takeTurns([...courses.slice(next), ...courses.slice(0, next)]),
-    ...outside.sort((a, b) => a.distance - b.distance).map(({ card }) => card),
+    ...shareEqually(courses, startedToday),
+    ...outside.toSorted((a, b) => a.distance - b.distance).map(({ card }) => card),
   ];
 }

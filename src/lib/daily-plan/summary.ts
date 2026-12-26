@@ -7,7 +7,7 @@ import { getDb, schema } from "@/lib/db";
 import { getCourseHomeForUser } from "@/lib/courses/store";
 import { getStudyActivity } from "@/lib/daily-plan/activity";
 import { getBenchmarksForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
-import { DEFAULT_CEFR_BY_SKILL, computeOverallCefr, isLevelSet } from "@/lib/levels";
+import { DEFAULT_CEFR_BY_SKILL, computeOverallCefr } from "@/lib/levels";
 import type { WeaknessInsightDto } from "@/lib/ielts/types";
 import type { DailyPlanSummary } from "@/lib/types/domain";
 
@@ -79,7 +79,6 @@ export async function buildDailyPlan(
     newCardsPerDay: pacing.settings.newCardsPerDay,
     totalCardsCount: Number(totalRows[0]?.total ?? 0),
     hasBandEvidence: weaknessData.hasBandEvidence,
-    levelKnown: weaknessData.hasBandEvidence || isLevelSet(cefrBySkill),
     courseHome,
     streakCount: activity.streakCount,
     weeklyMinutes: activity.weeklyMinutes,

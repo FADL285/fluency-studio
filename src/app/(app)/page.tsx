@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { TodayGoalCard } from "@/features/progress/today-goal-card";
 import { resolveNextStep } from "@/lib/daily-plan/next-step";
+import { isLevelSet } from "@/lib/levels";
 import { useDailyPlan } from "@/lib/query/study-queries";
 
 const INTERACTIVE_PASSAGE = `Before our afternoon architecture sync, the team was completely swamped with last-minute release tickets. Instead of rambling through twenty Jira items, Sara decided to cut to the chase and isolate the real bottleneck in our API hydration layer.
@@ -89,7 +90,7 @@ export default function TodayHomePage() {
   const overallCefr = summary?.overallCefr ?? "B2";
   const estimatedBand = summary?.estimatedIeltsBand ?? 7.0;
   const hasBandEvidence = summary?.hasBandEvidence ?? false;
-  const levelKnown = summary?.levelKnown ?? hasBandEvidence;
+  const levelKnown = hasBandEvidence || (profile !== null && isLevelSet(profile.cefrBySkill));
   const insights = summary?.weaknessInsights ?? [];
   const nextStep = resolveNextStep(loading, summary);
 
@@ -314,12 +315,11 @@ export default function TodayHomePage() {
               <Link
                 href="/settings#level"
                 aria-label={`Your level is ${overallCefr}. Change it`}
-                className="font-display text-2xl font-semibold text-ink hover:text-primary"
+                className="flex min-h-11 items-center font-display text-2xl font-semibold text-ink hover:text-primary"
               >
                 {overallCefr}
                 {hasBandEvidence ? (
-                  <span className="text-sm font-normal text-ink-muted">
-                    {" "}
+                  <span className="ml-1.5 text-sm font-normal text-ink-muted">
                     · IELTS {estimatedBand.toFixed(1)} → {targetBand.toFixed(1)}
                   </span>
                 ) : null}

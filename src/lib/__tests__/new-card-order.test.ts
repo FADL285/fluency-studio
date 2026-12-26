@@ -10,8 +10,11 @@ const inCourse = (id: string, course: string, lessonPosition = 1): TestCard => (
   cefrLevel: "C2",
 });
 const outside = (id: string, cefrLevel: NewCardFacts["cefrLevel"]): TestCard => ({ id, course: null, cefrLevel });
-const order = (cards: TestCard[], startedToday = 0) =>
-  orderNewCards(cards, (card) => card, { learnerLevel: "B1", startedToday }).map(({ id }) => id);
+const order = (cards: TestCard[], startedToday: Record<string, number> = {}) =>
+  orderNewCards(cards, (card) => card, {
+    learnerLevel: "B1",
+    startedToday: new Map(Object.entries(startedToday)),
+  }).map(({ id }) => id);
 
 describe("orderNewCards", () => {
   it("gives every course the same share, whatever is waiting or was saved first", () => {
@@ -33,7 +36,14 @@ describe("orderNewCards", () => {
 
   it("continues with the next course when the queue is loaded again mid-day", () => {
     const cards = [inCourse("a2", "a"), inCourse("b1", "b"), inCourse("b2", "b")];
-    expect(order(cards, 1)).toEqual(["b1", "a2", "b2"]);
+    expect(order(cards, { a: 1 })).toEqual(["b1", "a2", "b2"]);
+  });
+
+  it("keeps the shares equal after a course ran out earlier today", () => {
+    const many = (course: string) => Array.from({ length: 20 }, (_, i) => inCourse(`${course}${i}`, course));
+    const rest = order([...many("a"), ...many("c")], { a: 1, b: 1 }).slice(0, 13);
+    expect(rest.filter((id) => id.startsWith("a"))).toHaveLength(6);
+    expect(rest.filter((id) => id.startsWith("c"))).toHaveLength(7);
   });
 
   it("follows the lessons of a course", () => {
@@ -63,5 +73,6 @@ describe("the learner's level", () => {
     expect(isLevelSet(sameLevelForAllSkills("B2"))).toBe(true);
     expect(computeOverallCefr(sameLevelForAllSkills("B1"))).toBe("B1");
     expect(computeOverallCefr({ ...DEFAULT_CEFR_BY_SKILL })).toBe("B2");
+    expect(computeOverallCefr({ ...sameLevelForAllSkills("C2"), grammar: "A1" })).toBe("C2");
   });
 });

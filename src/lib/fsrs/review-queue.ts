@@ -44,7 +44,7 @@ export async function loadReviewQueue(
     includeAll
       ? getReviewSettings(userId)
           .catch(() => DEFAULT_REVIEW_SETTINGS)
-          .then((settings) => ({ settings, newLeft: Number.POSITIVE_INFINITY, introducedToday: 0 }))
+          .then((settings) => ({ settings, newLeft: Number.POSITIVE_INFINITY, dayStart: now }))
       : getDailyPacing(userId, timeZone, now),
   ]);
   if ((lessonId || courseId) && !scope) {
@@ -58,7 +58,15 @@ export async function loadReviewQueue(
     const cards = skipListening ? due.filter((card) => card.itemType !== "vocab_listen") : due;
     if (includeAll) return cards;
     const ordered =
-      pacing.newLeft > 0 ? await putNewCardsInOrder(userId, cards, pacing.introducedToday) : cards;
+      pacing.newLeft > 0
+        ? await putNewCardsInOrder(userId, cards, { dayStart: pacing.dayStart, lessonId, courseId }).catch(
+            (error: unknown) => {
+              // The order is an extra: without it, due reviews and new cards by date still load.
+              console.error("[review-queue] new cards could not be ordered", error);
+              return cards;
+            },
+          )
+        : cards;
     const limited = applyDailyNewLimit(ordered, (card) => card.state, pacing.newLeft);
     newHeldBack = limited.newHeldBack;
     return limited.cards;

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, expect, it, vi } from "vitest";
 import { getDb, schema } from "@/lib/db";
+import * as order from "@/lib/fsrs/new-card-order";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
 import { saveBenchmarkForUser } from "@/lib/ielts/store";
 import { computeOverallCefr, sameLevelForAllSkills } from "@/lib/levels";
@@ -79,6 +80,63 @@ it("keeps a started card on its own schedule, before any new card", async () => 
     .set({ state: 2, reps: 2, stability: 3, difficulty: 5, lastReview: new Date(clock - 72 * HOUR) })
     .where(eq(schema.fsrsCards.itemId, `${userId}-started`));
   expect(await terms()).toEqual(["started", "fresh"]);
+});
+
+it("makes up for cards already started from one course today", async () => {
+  const [work] = await addCourse("business", 1);
+  const [lesson] = await addCourse("level-9", 1);
+  for (let i = 0; i < 4; i += 1) await addWord(`work-${i}`, "C1", work);
+  for (let i = 0; i < 4; i += 1) await addWord(`session-${i}`, "B1", lesson);
+  const now = new Date();
+  for (const term of ["session-0", "session-1"]) {
+    const cardId = `card-${userId}-${term}`;
+    await getDb().insert(schema.reviewLogs).values({
+      id: `log-${cardId}`, cardId, userId, rating: 3, state: 0, due: now, stability: 0, difficulty: 0, reviewedAt: now,
+    });
+    await getDb()
+      .update(schema.fsrsCards)
+      .set({ state: 2, due: new Date(now.getTime() + 72 * HOUR) })
+      .where(eq(schema.fsrsCards.id, cardId));
+  }
+  const waiting = await terms();
+  expect(waiting?.slice(0, 2)).toEqual(["work-0", "work-1"]);
+  expect(waiting?.slice(2, 4).sort()).toEqual(["session-2", "work-2"]);
+});
+
+it("follows the reviewed course's lessons when a word is in another course too", async () => {
+  const [first, second] = await addCourse("a-course", 2);
+  await addWord("lesson-two", "B1", second);
+  await addWord("shared", "B1", first);
+  const [other] = await addCourse("z-course", 1);
+  await getDb().insert(schema.lessonItems).values({
+    id: `other-${userId}`, lessonId: other, userId, itemType: "vocab", itemId: `${userId}-shared`,
+  });
+  const queue = await loadReviewQueue(userId, { timeZone: "Africa/Cairo", courseId: `${userId}-a-course` });
+  expect(queue?.dueCards.map(({ vocab }) => vocab?.term)).toEqual(["shared", "lesson-two"]);
+});
+
+it("still loads the cards when they cannot be put in order", async () => {
+  await addWord("started", "B1");
+  await addWord("one", "C2");
+  await addWord("two", "B1");
+  const spy = vi.spyOn(order, "orderNewCards").mockImplementation(() => {
+    throw new Error("ordering failed");
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  expect(await terms()).toEqual(["started", "one", "two"]);
+  expect(log).toHaveBeenCalled();
+  spy.mockRestore();
+  log.mockRestore();
+});
+
+it("sets the level from a test taken before the profile exists", async () => {
+  await getDb().delete(schema.userProfile).where(eq(schema.userProfile.userId, userId));
+  await saveBenchmarkForUser(userId, {
+    source: "placement", title: "Placement", overallScore100: 45, cefrLevel: "B1", ieltsEquiv: 4.5,
+    skillScores: { reading: 45, listening: 44, writing: 42 },
+  });
+  const [row] = await getDb().select().from(schema.userProfile).where(eq(schema.userProfile.userId, userId));
+  expect(row.cefrBySkill).toEqual(sameLevelForAllSkills("B1"));
 });
 
 it("sets the level from the quick test, speaking included", async () => {
