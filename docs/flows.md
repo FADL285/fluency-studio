@@ -186,6 +186,13 @@ lesson (`lib/courses/current-lesson.ts`), the
 words the learner struggles with, and mistakes to stop repeating. Words the
 learner said in the last sessions go to the back of the line.
 
+The Speak page has three tabs: Talk, Sounds and Journal. Talk is one conversation:
+the learner records, types or starts a live call, then finishes it and gets the
+corrections in place of the conversation. The tabs are hidden while a conversation is
+under way, because leaving it would lose it. `/speak?persona=swe_interviewer` opens with
+that partner and `/speak?tab=sounds` opens on that tab. A conversation that was only
+typed is saved with the mode `text`, so it never counts a weak sound.
+
 An assistant reads the plan with `get_speaking_plan`, holds the conversation
 itself, and sends the result with `save_speaking_session`
 (`lib/speaking/assistant-session.ts`). The session appears on the Speak page like

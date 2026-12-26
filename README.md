@@ -6,7 +6,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 
 | Today | Review | Speak | Progress |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/images/today.webp" width="200" alt="Today page with the next step, the daily goal and the learner's level"> | <img src="docs/images/vault.webp" width="200" alt="Review page showing a flashcard for the word swamped"> | <img src="docs/images/speak.webp" width="200" alt="Speaking coach in push-to-talk mode"> | <img src="docs/images/progress.webp" width="200" alt="Progress page with the streak and the cards coming up"> |
+| <img src="docs/images/today.webp" width="200" alt="Today page with the next step, the daily goal and the learner's level"> | <img src="docs/images/vault.webp" width="200" alt="Review page showing a flashcard for the word swamped"> | <img src="docs/images/speak.webp" width="200" alt="Speaking coach in one microphone button"> | <img src="docs/images/progress.webp" width="200" alt="Progress page with the streak and the cards coming up"> |
 
 <sub>Screenshots are from Demo Mode, with sample data.</sub>
 
@@ -26,7 +26,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | `/import` | **Lesson Import** | Paste a link or text, or upload a PDF or photo. Gemini picks out the words and grammar, marks what you already review, and adds only the new ones. |
 | `/progress` | **Progress & Reminders** | Daily goal, streak, cards coming up, how much you remember, and the daily reminder hour. |
 | `/media` & `/media/[id]` | **Media Hub & Shadowing Studio** | YouTube URL import, 9 seeded podcast RSS feeds + custom RSS subscribe, Article Reader, 3-Step No-Subtitle Listening Ladder, DP word-aligned Dictation Mode, 1-tap Auto-Quizzes, and A–B Shadowing Studio (`0.75x`–`1.15x` + voice recording). |
-| `/speak` | **AI Speaking Coach & 1-Min Journal** | Gemini Multimodal Live API (`v1alpha` ephemeral token) + Push-to-Talk fallback across 4 personas, post-session Native Upgrade Error Log, Accent & Weak-Sounds Tracker, and 1-Minute Daily Journal. |
+| `/speak` | **AI Speaking Coach & 1-Min Journal** | Gemini Multimodal Live API (`v1alpha` ephemeral token) + Push-to-Talk fallback across 4 personas, corrections at the end of each conversation, a weak-sounds drill, and a one-minute journal. |
 | `/vault` | **FSRS Flashcards & Grammar Vault** | `ts-fsrs@6` spaced repetition review player with IndexedDB (`idb`) offline sync queue, lemma-deduplicated Vocab Vault with Struggle Signal priority boosting, and example-rich Grammar Notes with audio, YouTube embeds, and mini-quizzes. |
 | `/ielts` | **IELTS Suite, Placement & EF SET** | Adaptive Placement Test, EF SET-style 15m Quick Check & 50m Full Mock (`0–100` → CEFR → IELTS mapping), external URL/certificate OCR importer, and 4-skill IELTS prep (Writing Task 1/2 with 0.5-rounded 4-criteria grading, Speaking Mock Parts 1–3, Reading & Listening drills). |
 | `/capture` | **Quick Capture & PWA Share Target** | Receives shared text/URLs from the installed PWA Share Sheet (`manifest.ts` `share_target`) or manual input, structures items, deduplicates by lemma, and schedules FSRS review. |

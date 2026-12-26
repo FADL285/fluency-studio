@@ -4,45 +4,32 @@ import * as React from "react";
 import type { LiveServerMessage, Session } from "@google/genai";
 import { motion, useReducedMotion } from "motion/react";
 import {
-  BookOpenCheck,
-  Briefcase,
-  Coffee,
-  Eye,
-  EyeOff,
-  GraduationCap,
+  ChevronDown,
+  Keyboard,
   Loader2,
   Mic,
-  MicOff,
+  Phone,
   PhoneOff,
-  Radio,
-  RotateCcw,
   Send,
   Sparkles,
   Square,
   Volume2,
-  Waves,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { ErrorLog } from "@/features/speaking/error-log";
+import { CoachSettingsSheet } from "@/features/speaking/coach-settings-sheet";
+import { PastCorrections } from "@/features/speaking/past-corrections";
+import { findPartner, type SpeakingPartner } from "@/features/speaking/personas";
+import { PracticePlanCard } from "@/features/speaking/practice-plan-card";
+import { SessionReport } from "@/features/speaking/session-report";
 import type { SpeakingSessionDto } from "@/lib/speaking/types";
 import type {
   SpeakingCorrectionDto,
-  SpeakingPersona,
-  SpeakingPersonaId,
   SpeakingTurnMessage,
   WeakSoundRecordDto,
 } from "@/lib/speaking/types";
@@ -50,12 +37,13 @@ import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 import { isLiveIdle } from "@/features/speaking/live-idle";
 
-type CoachMode = "live" | "push_to_talk";
-type LiveConnectionState = "idle" | "connecting" | "connected" | "fallback";
+type LiveConnectionState = "idle" | "connecting" | "connected";
 
 interface CoachMessage extends SpeakingTurnMessage {
   id: string;
   tipAr?: string;
+  /** How the learner said it. Only what was spoken aloud can show a weak sound. */
+  via?: "live" | "recording" | "typing";
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -82,85 +70,19 @@ interface BrowserSpeechRecognitionLike {
 
 type SpeechRecognitionCtor = new () => BrowserSpeechRecognitionLike;
 
-const FALLBACK_PERSONAS: SpeakingPersona[] = [
-  {
-    id: "casual_friend",
-    name: "Casual Native Friend",
-    subtitleAr: "صاحبك النيتيف — كلام يومي، تعبيرات طبيعية، وidioms خفيفة",
-    defaultAccent: "US",
-    cefrFocus: "B2–C1 Natural Flow",
-    systemPromptHint: "",
-    starterPromptEn:
-      "Hey! Good to catch up — how has your week been going so far? Anything fun or chaotic happening lately?",
-  },
-  {
-    id: "swe_interviewer",
-    name: "Senior Software Engineer Interviewer",
-    subtitleAr: "انترفيو سينيور — System Design، PR reviews، و Tradeoffs",
-    defaultAccent: "US",
-    cefrFocus: "B2–C1 Tech & Leadership",
-    systemPromptHint: "",
-    starterPromptEn:
-      "Thanks for joining today! To kick things off, tell me about a tricky bottleneck or architecture tradeoff you navigated recently.",
-  },
-  {
-    id: "everyday_life",
-    name: "Everyday Life",
-    subtitleAr: "مواقف الحياة اليومية — سفر، مطاعم، ومناقشات سريعة",
-    defaultAccent: "UK",
-    cefrFocus: "B1–B2 Practical Situations",
-    systemPromptHint: "",
-    starterPromptEn:
-      "Hi there! Imagine we just met at a busy coworking cafe in London — what brings you to this neighborhood today?",
-  },
-  {
-    id: "ielts_examiner",
-    name: "IELTS Speaking Examiner",
-    subtitleAr: "ممتحن IELTS — أسئلة Part 1 و 2 و 3 وتجهيز لباند 8+",
-    defaultAccent: "UK",
-    cefrFocus: "Band 7.5–8.5+ Exam",
-    systemPromptHint: "",
-    starterPromptEn:
-      "Good morning. Let's start with Part 1 of the speaking test. Can you tell me about the area where you live and what you like most about it?",
-  },
-];
-
-const PERSONA_QUICK_STARTERS: Record<SpeakingPersonaId, string[]> = {
-  casual_friend: [
-    "My week was swamped with work, so I want to play it by ear this weekend.",
-    "Yesterday I go to a new cafe and I very like their iced coffee.",
-  ],
-  swe_interviewer: [
-    "We noticed a database query bottleneck, so we added a Redis caching layer.",
-    "I am agree with keeping the service stateless, and we discuss about latency tradeoffs.",
-  ],
-  everyday_life: [
-    "I just moved nearby and I am looking for a quiet cafe with solid Wi-Fi.",
-    "Can you recommend me a good neighborhood spot around here?",
-  ],
-  ielts_examiner: [
-    "My neighborhood is lively and walkable, though rush-hour traffic can be tough.",
-    "I think public transport makes a huge difference for commuters.",
-  ],
-};
-
 const WAVEFORM_BARS = 20;
 const IDLE_WAVE_HEIGHTS = Array.from({ length: WAVEFORM_BARS }, (_, i) => {
   const arc = Math.sin((i / (WAVEFORM_BARS - 1)) * Math.PI);
   return 0.18 + arc * 0.22;
 });
 
-function getPersonaIcon(id: SpeakingPersonaId) {
-  switch (id) {
-    case "swe_interviewer":
-      return Briefcase;
-    case "ielts_examiner":
-      return GraduationCap;
-    case "everyday_life":
-      return Coffee;
-    default:
-      return Sparkles;
-  }
+function greetingFrom(partner: SpeakingPartner): CoachMessage {
+  return {
+    id: crypto.randomUUID(),
+    role: "coach",
+    textEn: partner.greeting,
+    createdAt: new Date().toISOString(),
+  };
 }
 
 function formatTimer(totalSec: number): string {
@@ -273,39 +195,28 @@ export interface FinalizedSessionPayload {
   detectedWeakSounds: WeakSoundRecordDto[];
 }
 
-export interface VoiceCoachProps {
-  personas?: SpeakingPersona[];
-  showErrorLog?: boolean;
-  onSessionFinalized?: (payload: FinalizedSessionPayload) => void;
-  onAccentChange?: (accent: AccentPreference) => void;
+interface VoiceCoachProps {
+  /** Who to talk to first, from a link such as /speak?persona=swe_interviewer. */
+  initialPartnerId?: string | null;
+  /** Tells the page when a conversation is under way, so nothing on it can drop the conversation. */
+  onBusyChange: (busy: boolean) => void;
+  onPracticeSounds: () => void;
 }
 
-export function VoiceCoach({
-  personas = FALLBACK_PERSONAS,
-  showErrorLog = false,
-  onSessionFinalized,
-  onAccentChange,
-}: VoiceCoachProps) {
+export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }: VoiceCoachProps) {
   const prefersReducedMotion = Boolean(useReducedMotion());
 
-  const [selectedPersonaId, setSelectedPersonaId] =
-    React.useState<SpeakingPersonaId>("casual_friend");
-  const activePersona = React.useMemo(
-    () => personas.find((p) => p.id === selectedPersonaId) ?? personas[0],
-    [personas, selectedPersonaId],
-  );
-
-  const [accent, setAccent] = React.useState<AccentPreference>(
-    activePersona.defaultAccent,
-  );
-  const [coachMode, setCoachMode] = React.useState<CoachMode>("push_to_talk");
-  const [showTranscript, setShowTranscript] = React.useState(true);
+  const [partner, setPartner] = React.useState(() => findPartner(initialPartnerId));
+  const [accent, setAccent] = React.useState<AccentPreference>(partner.accent);
+  const [showText, setShowText] = React.useState(true);
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [typing, setTyping] = React.useState(false);
 
   const [messages, setMessages] = React.useState<CoachMessage[]>(() => [
     {
       id: "starter-coach-turn",
       role: "coach",
-      textEn: activePersona.starterPromptEn,
+      textEn: partner.greeting,
       createdAt: "2026-01-01T00:00:00.000Z",
     },
   ]);
@@ -323,7 +234,7 @@ export function VoiceCoach({
   // Live Gemini WebSocket state
   const [liveState, setLiveState] =
     React.useState<LiveConnectionState>("idle");
-  const [liveFallbackReasonAr, setLiveFallbackReasonAr] = React.useState<
+  const [liveNoticeAr, setLiveNoticeAr] = React.useState<
     string | null
   >(null);
   const [liveUserDraft, setLiveUserDraft] = React.useState("");
@@ -332,15 +243,7 @@ export function VoiceCoach({
   // Session finalize & report state
   const sessionStartRef = React.useRef<number>(0);
   const [finalizingSession, setFinalizingSession] = React.useState(false);
-  const [finalizedSession, setFinalizedSession] =
-    React.useState<SpeakingSessionDto | null>(null);
-  const [finalizedCorrections, setFinalizedCorrections] = React.useState<
-    SpeakingCorrectionDto[] | null
-  >(null);
-  const [finalizedWeakSounds, setFinalizedWeakSounds] = React.useState<
-    WeakSoundRecordDto[] | null
-  >(null);
-  const [reportRefreshCount, setReportRefreshCount] = React.useState(0);
+  const [report, setReport] = React.useState<FinalizedSessionPayload | null>(null);
 
   // Refs for PTT recording
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
@@ -423,7 +326,8 @@ export function VoiceCoach({
     }
   }, []);
 
-  const disconnectLiveVoice = React.useCallback(() => {
+  /** Ends the call and returns the words that were still being said when it ended. */
+  const disconnectLiveVoice = React.useCallback((): CoachMessage[] => {
     liveEpochRef.current += 1;
     if (liveIdleTimerRef.current) {
       clearInterval(liveIdleTimerRef.current);
@@ -465,34 +369,32 @@ export function VoiceCoach({
     // Commit any lingering live transcription drafts cleanly
     const pendingUser = liveUserDraftRef.current.trim();
     const pendingCoach = liveCoachDraftRef.current.trim();
-    if (pendingUser || pendingCoach) {
-      setMessages((prev) => {
-        const next = [...prev];
-        if (pendingUser) {
-          next.push({
-            id: crypto.randomUUID(),
-            role: "user",
-            textEn: pendingUser,
-            createdAt: new Date().toISOString(),
-          });
-        }
-        if (pendingCoach) {
-          next.push({
-            id: crypto.randomUUID(),
-            role: "coach",
-            textEn: pendingCoach,
-            createdAt: new Date().toISOString(),
-          });
-        }
-        return next;
+    const cutOff: CoachMessage[] = [];
+    if (pendingUser) {
+      cutOff.push({
+        id: crypto.randomUUID(),
+        role: "user",
+        textEn: pendingUser,
+        via: "live",
+        createdAt: new Date().toISOString(),
       });
     }
+    if (pendingCoach) {
+      cutOff.push({
+        id: crypto.randomUUID(),
+        role: "coach",
+        textEn: pendingCoach,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    if (cutOff.length > 0) setMessages((prev) => [...prev, ...cutOff]);
     liveUserDraftRef.current = "";
     liveCoachDraftRef.current = "";
     setLiveUserDraft("");
     setLiveCoachDraft("");
     setWaveformLevels(IDLE_WAVE_HEIGHTS);
     setLiveState("idle");
+    return cutOff;
   }, [stopLiveAudioPlayback]);
 
   React.useEffect(() => {
@@ -519,51 +421,26 @@ export function VoiceCoach({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages.length, liveUserDraft, liveCoachDraft]);
 
-  const handleSelectPersona = React.useCallback(
-    (persona: SpeakingPersona) => {
-      if (isRecording) return;
-      if (liveState === "connected" || liveState === "connecting") {
-        disconnectLiveVoice();
-      }
-      const nowIso = new Date().toISOString();
-      setSelectedPersonaId(persona.id);
-      setAccent(persona.defaultAccent);
-      onAccentChange?.(persona.defaultAccent);
-      setFinalizedSession(null);
-      setFinalizedCorrections(null);
-      setFinalizedWeakSounds(null);
-      sessionStartRef.current = Date.now();
-      setMessages([
-        {
-          id: crypto.randomUUID(),
-          role: "coach",
-          textEn: persona.starterPromptEn,
-          createdAt: nowIso,
-        },
-      ]);
-    },
-    [disconnectLiveVoice, isRecording, liveState, onAccentChange],
-  );
-
-  const handleResetConversation = React.useCallback(() => {
-    if (isRecording) return;
-    if (liveState === "connected" || liveState === "connecting") {
-      disconnectLiveVoice();
-    }
-    const nowIso = new Date().toISOString();
-    setFinalizedSession(null);
-    setFinalizedCorrections(null);
-    setFinalizedWeakSounds(null);
+  const startConversation = (nextPartner: SpeakingPartner) => {
+    if (liveState !== "idle") disconnectLiveVoice();
+    setPartner(nextPartner);
+    setReport(null);
+    setLiveNoticeAr(null);
+    setMicWarning(null);
+    setDraftText("");
     sessionStartRef.current = Date.now();
-    setMessages([
-      {
-        id: crypto.randomUUID(),
-        role: "coach",
-        textEn: activePersona.starterPromptEn,
-        createdAt: nowIso,
-      },
-    ]);
-  }, [activePersona.starterPromptEn, disconnectLiveVoice, isRecording, liveState]);
+    setMessages([greetingFrom(nextPartner)]);
+    setSettingsOpen(false);
+  };
+
+  const handlePartnerChange = (nextPartner: SpeakingPartner) => {
+    if (nextPartner.id === partner.id) {
+      setSettingsOpen(false);
+      return;
+    }
+    setAccent(nextPartner.accent);
+    startConversation(nextPartner);
+  };
 
   const submitSpeakingTurn = React.useCallback(
     async (payload: {
@@ -578,7 +455,7 @@ export function VoiceCoach({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            personaId: selectedPersonaId,
+            personaId: partner.id,
             accent,
             history: messages.map((m) => ({
               role: m.role,
@@ -614,6 +491,7 @@ export function VoiceCoach({
             id: crypto.randomUUID(),
             role: "user",
             textEn: data.userTranscript!,
+            via: payload.audioBase64 ? "recording" : "typing",
             createdAt: nowIso,
           },
           {
@@ -630,7 +508,7 @@ export function VoiceCoach({
         setSubmittingTurn(false);
       }
     },
-    [accent, messages, selectedPersonaId],
+    [accent, messages, partner.id],
   );
 
   const handleSendTextTurn = async (event: React.FormEvent) => {
@@ -651,8 +529,9 @@ export function VoiceCoach({
       typeof MediaRecorder === "undefined"
     ) {
       setMicWarning(
-        "Microphone recording is unavailable in this browser. Type your message below instead!",
+        "This browser can't record. Type your answer instead.",
       );
+      setTyping(true);
       return;
     }
 
@@ -776,8 +655,9 @@ export function VoiceCoach({
       cleanupPttResources();
       setIsRecording(false);
       setMicWarning(
-        "Microphone access was denied or unavailable. Type your response below anytime.",
+        "The microphone is blocked. Allow it in the browser, or type your answer.",
       );
+      setTyping(true);
     }
   };
 
@@ -834,16 +714,15 @@ export function VoiceCoach({
   const startLiveVoiceSession = async () => {
     if (liveState === "connecting" || liveState === "connected") return;
     const epoch = ++liveEpochRef.current;
-    setCoachMode("live");
     setLiveState("connecting");
-    setLiveFallbackReasonAr(null);
+    setLiveNoticeAr(null);
     setMicWarning(null);
 
     try {
       const tokenRes = await fetch("/api/live/token", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ personaId: selectedPersonaId, accent }),
+        body: JSON.stringify({ personaId: partner.id, accent }),
       });
 
       if (liveEpochRef.current !== epoch) return;
@@ -864,9 +743,8 @@ export function VoiceCoach({
         const reason =
           tokenBody?.reasonAr ||
           "وضع الصوت المباشر غير متاح حالياً — تقدر تتكلم بوضع اضغط واتكلم (Push-to-Talk).";
-        setLiveFallbackReasonAr(reason);
-        setLiveState("fallback");
-        setCoachMode("push_to_talk");
+        setLiveNoticeAr(reason);
+        setLiveState("idle");
         return;
       }
 
@@ -874,11 +752,10 @@ export function VoiceCoach({
         typeof navigator === "undefined" ||
         !navigator.mediaDevices?.getUserMedia
       ) {
-        setLiveFallbackReasonAr(
+        setLiveNoticeAr(
           "المتصفح الحالي مش داعم فتح المايك للبث المباشر — استخدم وضع اضغط واتكلم أو الكتابة.",
         );
-        setLiveState("fallback");
-        setCoachMode("push_to_talk");
+        setLiveState("idle");
         return;
       }
 
@@ -931,7 +808,7 @@ export function VoiceCoach({
           onopen: () => {
             if (liveEpochRef.current !== epoch) return;
             setLiveState("connected");
-            toast.success("Live Voice connected — speak naturally!");
+            toast.success("Connected. Start talking!");
           },
           onmessage: (message: LiveServerMessage) => {
             if (liveEpochRef.current !== epoch) return;
@@ -983,6 +860,7 @@ export function VoiceCoach({
                       id: crypto.randomUUID(),
                       role: "user",
                       textEn: userLine,
+                      via: "live",
                       createdAt: nowIso,
                     });
                   }
@@ -1006,11 +884,10 @@ export function VoiceCoach({
           onerror: () => {
             // A cancelled or replaced attempt must not tear down the current one.
             if (liveEpochRef.current !== epoch) return;
-            setLiveFallbackReasonAr(
+            setLiveNoticeAr(
               "اتصال Gemini Live اتقطع — تقدر تكمل فوراً بوضع اضغط واتكلم.",
             );
             disconnectLiveVoice();
-            setCoachMode("push_to_talk");
           },
           onclose: () => {
             if (liveEpochRef.current !== epoch) return;
@@ -1037,7 +914,7 @@ export function VoiceCoach({
         if (coachSpeaking) liveLastActivityRef.current = now;
         if (!isLiveIdle({ lastActivityAt: liveLastActivityRef.current, coachSpeaking, now })) return;
         disconnectLiveVoice();
-        setLiveFallbackReasonAr(
+        setLiveNoticeAr(
           "قفلنا الـ Live عشان بقاله دقيقة من غير كلام، وكده بنوفّر من استهلاك الـ AI. لما تكون جاهز افتحه تاني.",
         );
       }, 5_000);
@@ -1088,20 +965,23 @@ export function VoiceCoach({
     } catch {
       if (liveEpochRef.current !== epoch) return;
       disconnectLiveVoice();
-      setLiveFallbackReasonAr(
+      setLiveNoticeAr(
         "تعذر تشغيل البث المباشر دلوقتي — حولناك تلقائياً لوضع اضغط واتكلم (Push-to-Talk).",
       );
-      setLiveState("fallback");
-      setCoachMode("push_to_talk");
+      setLiveState("idle");
     }
   };
 
   const handleFinalizeSession = async () => {
     if (finalizingSession || userTurnsCount === 0) return;
 
-    if (liveState === "connected" || liveState === "connecting") {
-      disconnectLiveVoice();
-    }
+    const turns = [...messages, ...(liveState === "idle" ? [] : disconnectLiveVoice())];
+    const said = turns.filter((turn) => turn.role === "user");
+    const spokenMode = said.some((turn) => turn.via === "live")
+      ? "live"
+      : said.some((turn) => turn.via === "recording")
+        ? "push_to_talk"
+        : "text";
 
     setFinalizingSession(true);
     try {
@@ -1114,17 +994,14 @@ export function VoiceCoach({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          personaId: selectedPersonaId,
-          mode:
-            selectedPersonaId === "ielts_examiner"
-              ? "ielts_mock"
-              : coachMode,
+          personaId: partner.id,
+          mode: partner.id === "ielts_examiner" && spokenMode !== "text" ? "ielts_mock" : spokenMode,
           accent,
-          topic: activePersona.name,
+          topic: partner.topic,
           durationSec,
           // The first reply names the conversation, so finishing it twice saves it once.
-          conversationId: messages.find((m) => m.role === "user")?.id,
-          turns: messages.map((m) => ({
+          conversationId: said[0]?.id,
+          turns: turns.map((m) => ({
             role: m.role,
             textEn: m.textEn,
             createdAt: m.createdAt,
@@ -1140,561 +1017,301 @@ export function VoiceCoach({
       } | null;
 
       if (!response.ok || !body?.session) {
-        toast.error(body?.error || "Could not finalize speaking session.");
+        toast.error(body?.error || "Could not save this conversation. Try again.");
         return;
       }
 
-      setFinalizedSession(body.session);
-      setFinalizedCorrections(body.corrections ?? []);
-      setFinalizedWeakSounds(body.detectedWeakSounds ?? []);
-      setReportRefreshCount((c) => c + 1);
-      onSessionFinalized?.({
+      setReport({
         session: body.session,
         corrections: body.corrections ?? [],
         detectedWeakSounds: body.detectedWeakSounds ?? [],
       });
+      window.scrollTo({ top: 0 });
       window.dispatchEvent(new CustomEvent("fluency:speaking-updated"));
-      toast.success("Native Upgrade Report ready below!");
     } catch {
-      toast.error("Network error while analyzing your speaking session.");
+      toast.error("No connection. Your conversation is still here, so try again.");
     } finally {
       setFinalizingSession(false);
     }
   };
 
-  const isWaveActive =
-    isRecording || liveState === "connected" || submittingTurn;
+  const started = userTurnsCount > 0;
+  const inCall = liveState === "connected";
+  // Talking, or waiting for an answer: nothing here may change the conversation meanwhile.
+  const occupied = isRecording || submittingTurn || finalizingSession || liveState !== "idle";
+  const busy = !report && (started || occupied);
+
+  React.useEffect(() => {
+    onBusyChange(busy);
+    return () => onBusyChange(false);
+  }, [busy, onBusyChange]);
+
+  if (report) {
+    return (
+      <SessionReport
+        report={report}
+        accent={accent}
+        onKeepTalking={() => setReport(null)}
+        onNewConversation={() => startConversation(partner)}
+        onPracticeSounds={onPracticeSounds}
+      />
+    );
+  }
+
+  const PartnerIcon = partner.icon;
 
   return (
-    <div className="space-y-6">
-      {/* 1. Persona Selector Grid (4 Cards) */}
-      <section aria-labelledby="persona-selector-heading" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2
-              id="persona-selector-heading"
-              className="font-display text-lg font-semibold text-ink"
-            >
-              Choose Your Speaking Partner
-            </h2>
-            <p className="text-xs text-ink-muted">
-              Switch scenarios anytime — each persona adapts tone, follow-ups,
-              and coaching focus.
-            </p>
+    <section aria-label="Conversation" className="space-y-4">
+      <PracticePlanCard />
+
+      <button
+        type="button"
+        disabled={occupied}
+        aria-haspopup="dialog"
+        onClick={() => setSettingsOpen(true)}
+        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted disabled:cursor-default disabled:opacity-60"
+      >
+        <PartnerIcon className="size-4 text-primary" aria-hidden="true" />
+        <span>
+          <span className="font-normal text-ink-muted">Talking to:</span> {partner.label}
+        </span>
+        <ChevronDown className="size-4 text-ink-muted" aria-hidden="true" />
+      </button>
+
+      <ol aria-label="Messages" className="space-y-3">
+        {messages.map((message) => (
+          <MessageBubble key={message.id} message={message} accent={accent} showText={showText} />
+        ))}
+        {liveUserDraft && showText ? <DraftBubble role="user" text={liveUserDraft} /> : null}
+        {liveCoachDraft && showText ? <DraftBubble role="coach" text={liveCoachDraft} /> : null}
+        {submittingTurn ? (
+          <li className="flex items-center gap-2 text-sm text-ink-muted">
+            <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            The coach is answering…
+          </li>
+        ) : null}
+      </ol>
+      {/* The margin keeps the last message above the buttons that stick to the bottom. */}
+      <div ref={messagesEndRef} className="scroll-mb-72 md:scroll-mb-56" />
+
+      {/* Always on screen, however long the conversation gets */}
+      <div
+        className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-30 space-y-3 rounded-2xl border border-border bg-surface/95 p-3 shadow-lg backdrop-blur-md md:bottom-4"
+      >
+        {liveNoticeAr ? (
+          <ArText as="p" role="status" className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-ink">
+            {liveNoticeAr}
+          </ArText>
+        ) : null}
+        {micWarning ? (
+          <p role="status" className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-ink">
+            {micWarning}
+          </p>
+        ) : null}
+
+        {isRecording || inCall ? (
+          <Waveform levels={waveformLevels} still={prefersReducedMotion} />
+        ) : null}
+
+        {isRecording ? (
+          <div className="grid grid-cols-[auto_1fr] gap-2">
+            <Button variant="outline" size="lg" onClick={() => stopPttRecording(true)}>
+              <X className="size-4" aria-hidden="true" />
+              Cancel
+            </Button>
+            <Button size="lg" onClick={() => stopPttRecording(false)}>
+              <Square className="size-4" aria-hidden="true" />
+              Send ({formatTimer(recordingSec)})
+            </Button>
           </div>
-
-          <div
-            className="inline-flex rounded-xl border border-border bg-surface p-1"
-            role="group"
-            aria-label="Accent preference"
-          >
-            {(["US", "UK"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => {
-                  setAccent(option);
-                  onAccentChange?.(option);
-                }}
-                className={cn(
-                  "min-h-9 cursor-pointer rounded-lg px-3 text-xs font-semibold transition-colors [@media(pointer:coarse)]:min-h-11",
-                  accent === option
-                    ? "bg-primary text-primary-foreground"
-                    : "text-ink-muted hover:text-ink",
-                )}
-              >
-                {option} Accent
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {personas.map((persona) => {
-            const Icon = getPersonaIcon(persona.id);
-            const selected = persona.id === selectedPersonaId;
-
-            return (
-              <button
-                key={persona.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => handleSelectPersona(persona)}
-                className={cn(
-                  "group flex min-h-28 cursor-pointer flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-all",
-                  selected
-                    ? "border-primary bg-primary-soft/55 shadow-xs ring-1 ring-primary/30"
-                    : "border-border bg-surface hover:border-border-strong hover:bg-surface-elevated",
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span
-                    className={cn(
-                      "inline-flex size-9 items-center justify-center rounded-xl border",
-                      selected
-                        ? "border-primary/30 bg-primary text-primary-foreground"
-                        : "border-border bg-surface-muted text-primary",
-                    )}
-                  >
-                    <Icon className="size-4" aria-hidden="true" />
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <Badge variant={selected ? "primary" : "outline"}>
-                      {persona.defaultAccent}
-                    </Badge>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <p className="font-display text-sm font-semibold leading-snug text-ink">
-                    {persona.name}
-                  </p>
-                  <p className="text-[11px] font-medium text-primary">
-                    {persona.cefrFocus}
-                  </p>
-                  <ArText
-                    as="p"
-                    className="text-xs leading-relaxed text-ink-muted"
-                  >
-                    {persona.subtitleAr}
-                  </ArText>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 2. Active Voice Studio Card */}
-      <Card className="overflow-hidden border-border bg-surface">
-        <CardHeader className="border-b border-border/70 bg-surface-elevated/60 pb-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge
-                  variant={
-                    liveState === "connected"
-                      ? "success"
-                      : coachMode === "live"
-                        ? "primary"
-                        : "accent"
-                  }
-                  className="gap-1"
-                >
-                  {liveState === "connected" ? (
-                    <>
-                      <Radio className="size-3" aria-hidden="true" />
-                      Live Voice Connected
-                    </>
-                  ) : coachMode === "live" ? (
-                    <>
-                      <Waves className="size-3" aria-hidden="true" />
-                      Gemini Live Mode
-                    </>
-                  ) : (
-                    <>
-                      <Mic className="size-3" aria-hidden="true" />
-                      Push-to-Talk Mode
-                    </>
-                  )}
-                </Badge>
-                <Badge variant="outline">{activePersona.name}</Badge>
-              </div>
-              <CardTitle className="text-lg">
-                Real-Time Conversation &amp; Coaching
-              </CardTitle>
-              <CardDescription>
-                Tap any English word in the conversation for instant Egyptian
-                Arabic meanings, or hide the transcript to train your ear.
-              </CardDescription>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Mode Switcher */}
-              <div
-                className="inline-flex rounded-xl border border-border bg-surface p-1"
-                role="group"
-                aria-label="Speaking mode"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCoachMode("live");
-                  }}
-                  className={cn(
-                    "min-h-9 cursor-pointer rounded-lg px-3 text-xs font-semibold transition-colors [@media(pointer:coarse)]:min-h-11",
-                    coachMode === "live"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-ink-muted hover:text-ink",
-                  )}
-                >
-                  Live Voice
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (
-                      liveState === "connected" ||
-                      liveState === "connecting"
-                    ) {
-                      disconnectLiveVoice();
-                    }
-                    setCoachMode("push_to_talk");
-                  }}
-                  className={cn(
-                    "min-h-9 cursor-pointer rounded-lg px-3 text-xs font-semibold transition-colors [@media(pointer:coarse)]:min-h-11",
-                    coachMode === "push_to_talk"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-ink-muted hover:text-ink",
-                  )}
-                >
-                  Push-to-Talk
-                </button>
-              </div>
-
-              {/* Live Transcript Toggle */}
-              <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-1">
-                {showTranscript ? (
-                  <Eye className="size-4 text-primary" aria-hidden="true" />
-                ) : (
-                  <EyeOff className="size-4 text-ink-muted" aria-hidden="true" />
-                )}
-                <span className="text-xs font-medium text-ink">Transcript</span>
-                <Switch
-                  aria-label="Toggle live transcript"
-                  checked={showTranscript}
-                  onCheckedChange={setShowTranscript}
-                />
-              </div>
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-5 p-4 sm:p-6">
-          {/* Live Fallback Notice if GEMINI_API_KEY unset or unavailable */}
-          {liveFallbackReasonAr ? (
-            <div className="rounded-xl border border-accent/30 bg-accent-soft/60 p-3.5">
-              <ArText as="p" className="text-sm font-medium text-ink">
-                {liveFallbackReasonAr}
-              </ArText>
-            </div>
-          ) : null}
-
-          {/* Animated Motion Waveform Strip */}
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-surface-muted/45 px-4 py-4">
-            <div
-              className="flex h-12 w-full max-w-md items-center justify-center gap-1.5"
-              aria-hidden="true"
-            >
-              {waveformLevels.map((level, idx) => {
-                const targetScale = submittingTurn
-                  ? 0.35 + ((idx % 4) + 1) * 0.14
-                  : level;
-                return (
-                  <motion.span
-                    key={idx}
-                    className={cn(
-                      "w-1.5 rounded-full transition-colors",
-                      isWaveActive ? "bg-primary" : "bg-border-strong",
-                    )}
-                    animate={{
-                      height: `${Math.round(Math.max(18, targetScale * 100))}%`,
-                      opacity: isWaveActive ? 0.95 : 0.55,
-                    }}
-                    transition={
-                      prefersReducedMotion
-                        ? { duration: 0 }
-                        : { duration: 0.12, ease: "easeOut" }
-                    }
-                  />
-                );
-              })}
-            </div>
-
-            {coachMode === "live" ? (
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                {liveState === "connected" ? (
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="md"
-                    onClick={disconnectLiveVoice}
-                  >
-                    <PhoneOff className="size-4" aria-hidden="true" />
-                    End Live Audio
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="lg"
-                    disabled={liveState === "connecting"}
-                    onClick={startLiveVoiceSession}
-                  >
-                    {liveState === "connecting" ? (
-                      <>
-                        <Loader2
-                          className="size-4 animate-spin"
-                          aria-hidden="true"
-                        />
-                        Connecting Gemini Live…
-                      </>
-                    ) : (
-                      <>
-                        <Radio className="size-4" aria-hidden="true" />
-                        Start Live Voice
-                      </>
-                    )}
-                  </Button>
-                )}
-              </div>
+        ) : liveState !== "idle" ? (
+          <Button variant="danger" size="lg" className="w-full" onClick={disconnectLiveVoice}>
+            {inCall ? (
+              <PhoneOff className="size-4" aria-hidden="true" />
             ) : (
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                {isRecording ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="danger"
-                      size="lg"
-                      onClick={() => stopPttRecording(false)}
-                    >
-                      <Square className="size-4" aria-hidden="true" />
-                      Stop &amp; Send ({formatTimer(recordingSec)})
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="md"
-                      onClick={() => stopPttRecording(true)}
-                    >
-                      <MicOff className="size-4" aria-hidden="true" />
-                      Cancel
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="lg"
-                    disabled={submittingTurn}
-                    onClick={startPttRecording}
-                  >
-                    {submittingTurn ? (
-                      <>
-                        <Loader2
-                          className="size-4 animate-spin"
-                          aria-hidden="true"
-                        />
-                        Coach is replying…
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="size-4" aria-hidden="true" />
-                        Tap to Speak (Push-to-Talk)
-                      </>
-                    )}
-                  </Button>
-                )}
-              </div>
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             )}
-
-            {micWarning ? (
-              <p className="text-center text-xs font-medium text-accent-ink">
-                {micWarning}
-              </p>
-            ) : null}
-          </div>
-
-          {/* Conversation Thread (Transcript Toggleable) */}
-          <div className="max-h-96 space-y-3 overflow-y-auto rounded-2xl border border-border bg-canvas/55 p-3.5 sm:p-4">
-            {messages.map((msg) => {
-              const isUser = msg.role === "user";
-
-              return (
-                <div
-                  key={msg.id}
-                  className={cn(
-                    "flex flex-col gap-1.5",
-                    isUser ? "items-end" : "items-start",
-                  )}
-                >
-                  <div
-                    className={cn(
-                      "max-w-[92%] space-y-2 rounded-2xl border px-4 py-3 sm:max-w-[82%]",
-                      isUser
-                        ? "border-primary/25 bg-primary-soft/65 text-ink"
-                        : "border-border bg-surface text-ink shadow-2xs",
-                    )}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                        {isUser ? "You" : activePersona.name}
-                      </span>
-
-                      {!isUser ? (
-                        <AudioButton
-                          text={msg.textEn}
-                          accent={accent}
-                          label="Listen"
-                          size="sm"
-                          variant="soft"
-                        />
-                      ) : null}
-                    </div>
-
-                    {showTranscript ? (
-                      <InteractiveText
-                        text={msg.textEn}
-                        sourceType="speaking"
-                        className="text-sm leading-relaxed [&_p]:m-0"
-                      />
-                    ) : (
-                      <div className="flex items-center gap-2 rounded-xl border border-dashed border-border bg-surface-muted/50 px-3 py-2 text-xs text-ink-muted">
-                        <Volume2
-                          className="size-3.5 shrink-0 text-primary"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {isUser
-                            ? "Your spoken turn was captured (transcript hidden)."
-                            : "Audio-first mode — tap Listen above or toggle Transcript ON."}
-                        </span>
-                      </div>
-                    )}
-
-                    {msg.tipAr ? (
-                      <div className="rounded-xl border border-accent/25 bg-accent-soft/55 px-3 py-2">
-                        <ArText as="p" className="text-xs font-medium text-ink">
-                          {msg.tipAr}
-                        </ArText>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })}
-
-            {(liveUserDraft || liveCoachDraft) && showTranscript ? (
-              <div className="space-y-2 rounded-xl border border-dashed border-primary/30 bg-primary-soft/30 p-3 text-xs">
-                {liveUserDraft ? (
-                  <EnText as="p" className="text-ink">
-                    <strong>You (live):</strong> {liveUserDraft}
-                  </EnText>
-                ) : null}
-                {liveCoachDraft ? (
-                  <EnText as="p" className="text-primary">
-                    <strong>Coach (live):</strong> {liveCoachDraft}
-                  </EnText>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div ref={messagesEndRef} />
-          </div>
-
-          {/* Text Input Fallback + Quick Prompts */}
-          <div className="space-y-2.5">
-            <form
-              onSubmit={handleSendTextTurn}
-              className="flex flex-col gap-2 sm:flex-row"
+            {inCall ? "End call" : "Connecting… Cancel"}
+          </Button>
+        ) : typing ? (
+          <form onSubmit={handleSendTextTurn} className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Use the microphone"
+              disabled={occupied}
+              onClick={() => setTyping(false)}
             >
-              <Input
-                value={draftText}
-                onChange={(e) => setDraftText(e.target.value)}
-                placeholder="Or type your English reply here to practice phrasing…"
-                aria-label="Type your English response"
-                disabled={submittingTurn || isRecording}
-                dir="ltr"
-              />
-              <Button
-                type="submit"
-                variant="secondary"
-                disabled={!draftText.trim() || submittingTurn || isRecording}
-                className="shrink-0"
-              >
-                <Send className="size-4" aria-hidden="true" />
-                Send Turn
-              </Button>
-            </form>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-ink-muted">
-                Quick try:
+              <Mic className="size-5" aria-hidden="true" />
+            </Button>
+            <Input
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              placeholder="Type your answer"
+              aria-label="Your answer in English"
+              disabled={occupied}
+              dir="ltr"
+              className="min-w-0 flex-1"
+            />
+            <Button type="submit" size="icon" aria-label="Send" disabled={!draftText.trim() || occupied}>
+              <Send className="size-5" aria-hidden="true" />
+            </Button>
+          </form>
+        ) : (
+          <div className="grid grid-cols-3 items-end justify-items-center">
+            <SideAction icon={Keyboard} label="Type" disabled={occupied} onClick={() => setTyping(true)} />
+            <button
+              type="button"
+              disabled={occupied}
+              onClick={startPttRecording}
+              className="group flex cursor-pointer flex-col items-center gap-1.5 text-sm font-semibold text-ink disabled:cursor-default disabled:opacity-50"
+            >
+              <span className="flex size-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-colors group-hover:bg-primary-hover">
+                <Mic className="size-7" aria-hidden="true" />
               </span>
-              {PERSONA_QUICK_STARTERS[selectedPersonaId].map((sample) => (
-                <button
-                  key={sample}
-                  type="button"
-                  disabled={submittingTurn || isRecording}
-                  onClick={() => setDraftText(sample)}
-                  className="min-h-8 cursor-pointer rounded-full border border-border bg-surface-muted/70 px-2.5 py-1 text-left text-[11px] text-ink-muted transition-colors hover:border-border-strong hover:text-ink"
-                >
-                  &ldquo;{sample.length > 52 ? `${sample.slice(0, 52)}…` : sample}&rdquo;
-                </button>
-              ))}
-            </div>
+              Tap to speak
+            </button>
+            <SideAction icon={Phone} label="Live call" disabled={occupied} onClick={startLiveVoiceSession} />
           </div>
+        )}
 
-          {/* Finalize Session Action Bar */}
-          <div className="flex flex-col gap-3 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-xs text-ink-muted">
-              <BookOpenCheck className="size-4 text-primary" aria-hidden="true" />
-              <span>
-                {userTurnsCount === 0
-                  ? "Send at least 1 spoken or typed turn to unlock your Native Upgrade Report."
-                  : `${userTurnsCount} user ${userTurnsCount === 1 ? "turn" : "turns"} ready to analyze for upgrades & weak sounds.`}
-              </span>
-            </div>
+        {started && !isRecording ? (
+          <Button
+            variant="soft"
+            className="w-full"
+            disabled={submittingTurn || finalizingSession}
+            onClick={handleFinalizeSession}
+          >
+            {finalizingSession ? (
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : (
+              <Sparkles className="size-4" aria-hidden="true" />
+            )}
+            {finalizingSession ? "Checking your English…" : "Finish and see my corrections"}
+          </Button>
+        ) : null}
+      </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleResetConversation}
-                disabled={submittingTurn || isRecording}
-              >
-                <RotateCcw className="size-3.5" aria-hidden="true" />
-                New Chat
-              </Button>
+      {busy ? null : <PastCorrections />}
 
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                disabled={userTurnsCount === 0 || finalizingSession}
-                onClick={handleFinalizeSession}
-              >
-                {finalizingSession ? (
-                  <>
-                    <Loader2
-                      className="size-4 animate-spin"
-                      aria-hidden="true"
-                    />
-                    Generating Upgrade Report…
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="size-4" aria-hidden="true" />
-                    End Session &amp; Get Upgrade Report
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <CoachSettingsSheet
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        partner={partner}
+        onPartnerChange={handlePartnerChange}
+        accent={accent}
+        onAccentChange={setAccent}
+        showText={showText}
+        onShowTextChange={setShowText}
+        started={started}
+        onStartOver={() => startConversation(partner)}
+      />
+    </section>
+  );
+}
 
-      {/* 3. Post-Session Native Upgrade Report & Error Log (when embedded standalone) */}
-      {showErrorLog ? (
-        <ErrorLog
-          activeSession={finalizedSession}
-          activeCorrections={finalizedCorrections}
-          detectedWeakSounds={finalizedWeakSounds}
-          accent={accent}
-          refreshTrigger={reportRefreshCount}
+function SideAction({
+  icon: Icon,
+  label,
+  disabled,
+  onClick,
+}: {
+  icon: typeof Mic;
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="group flex cursor-pointer flex-col items-center gap-1.5 text-xs font-medium text-ink-muted disabled:cursor-default disabled:opacity-50"
+    >
+      <span className="flex size-12 items-center justify-center rounded-full border border-border bg-surface text-ink transition-colors group-hover:bg-surface-muted">
+        <Icon className="size-5" aria-hidden="true" />
+      </span>
+      {label}
+    </button>
+  );
+}
+
+function Waveform({ levels, still }: { levels: number[]; still: boolean }) {
+  return (
+    <div className="flex h-10 items-center justify-center gap-1.5" aria-hidden="true">
+      {levels.map((level, idx) => (
+        <motion.span
+          key={idx}
+          className="w-1.5 rounded-full bg-primary"
+          animate={{ height: `${Math.round(Math.max(18, level * 100))}%` }}
+          transition={still ? { duration: 0 } : { duration: 0.12, ease: "easeOut" }}
         />
-      ) : null}
+      ))}
     </div>
+  );
+}
+
+function DraftBubble({ role, text }: { role: CoachMessage["role"]; text: string }) {
+  return (
+    <li className={cn("flex", role === "user" ? "justify-end" : "justify-start")}>
+      <EnText
+        as="p"
+        className="max-w-[88%] rounded-2xl border border-dashed border-border px-4 py-3 text-base text-ink-muted"
+      >
+        {text}
+      </EnText>
+    </li>
+  );
+}
+
+function MessageBubble({
+  message,
+  accent,
+  showText,
+}: {
+  message: CoachMessage;
+  accent: AccentPreference;
+  showText: boolean;
+}) {
+  const isUser = message.role === "user";
+  return (
+    <li className={cn("flex flex-col gap-2", isUser ? "items-end" : "items-start")}>
+      {/* The tip is about what the learner just said, so it comes before the coach's answer. */}
+      {message.tipAr ? (
+        <ArText as="p" className="self-stretch rounded-xl bg-accent-soft px-3 py-2 text-sm text-ink">
+          {message.tipAr}
+        </ArText>
+      ) : null}
+      <div
+        className={cn(
+          "flex max-w-[88%] items-start gap-2 rounded-2xl px-4 py-3 text-ink",
+          isUser ? "bg-primary-soft" : "border border-border bg-surface",
+        )}
+      >
+        <span className="visually-hidden">{isUser ? "You:" : "Coach:"}</span>
+        {showText ? (
+          <InteractiveText
+            text={message.textEn}
+            sourceType="speaking"
+            className="min-w-0 text-base leading-relaxed [&_p]:m-0"
+          />
+        ) : (
+          <span className="flex min-h-9 items-center gap-2 text-sm text-ink-muted">
+            <Volume2 className="size-4" aria-hidden="true" />
+            Text hidden
+          </span>
+        )}
+        {isUser ? null : (
+          <AudioButton
+            text={message.textEn}
+            accent={accent}
+            size="sm"
+            label=""
+            ariaLabel="Listen to the coach"
+            className="shrink-0"
+          />
+        )}
+      </div>
+    </li>
   );
 }
