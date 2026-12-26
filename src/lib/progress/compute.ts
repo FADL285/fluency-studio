@@ -121,7 +121,7 @@ export function buildProgress(input: ProgressInputs): Omit<ProgressResponse, "re
     },
     streak: input.streak,
     week: {
-      minutes: toMinutes(weekMs),
+      minutes: toMinutes(weekMs, lastWeek.some((d) => d.minutes > 0)),
       reviews: lastWeek.reduce((sum, d) => sum + d.reviews, 0),
       activeDays: lastWeek.filter((d) => d.minutes > 0).length,
     },
