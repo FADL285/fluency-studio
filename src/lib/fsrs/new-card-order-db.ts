@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, eq, gte } from "drizzle-orm";
-import { courseCardKey } from "@/lib/courses/store";
+import { courseCardKey, getCurrentCourseId } from "@/lib/courses/store";
 import { getDb, schema } from "@/lib/db";
 import { NEW_CARD_STATE } from "@/lib/fsrs/daily-limit";
 import { orderNewCards, type NewCardFacts } from "@/lib/fsrs/new-card-order";
@@ -19,7 +19,7 @@ export async function putNewCardsInOrder(
 
   const db = getDb();
   const { courseLessons, courses, fsrsCards, grammarNotes, lessonItems, reviewLogs, userProfile, vocabItems } = schema;
-  const [links, words, rules, profiles, started] = await Promise.all([
+  const [links, words, rules, profiles, started, firstCourseId] = await Promise.all([
     db
       .select({
         itemType: lessonItems.itemType,
@@ -65,6 +65,7 @@ export async function putNewCardsInOrder(
           gte(reviewLogs.reviewedAt, dayStart),
         ),
       ),
+    lessonId || courseId ? null : getCurrentCourseId(userId),
   ]);
 
   const learnerLevel = knownLevel(profiles[0]?.cefrBySkill);
@@ -95,7 +96,7 @@ export async function putNewCardsInOrder(
       const key = keyOf(card);
       return { course: courseOf.get(key) ?? null, cefrLevel: levelOf.get(key) ?? null };
     },
-    { learnerLevel, startedToday },
+    { learnerLevel, startedToday, firstCourseId },
   );
   return [...cards.filter((card) => card.state !== NEW_CARD_STATE), ...ordered];
 }

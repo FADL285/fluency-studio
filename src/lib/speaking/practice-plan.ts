@@ -33,7 +33,7 @@ const COACH_PLAN_TIMEOUT_MS = 2000;
 /** Lower case words with single spaces around each, so " risk " never matches "asterisk". */
 const spaced = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, " ").trim()} `;
 
-/** Builds the plan from the given lesson, or the last one used. Null when that lesson doesn't exist. */
+/** Builds the plan from the given lesson, or from the one whose turn it is today. Null when that lesson doesn't exist. */
 export async function getPracticePlan(userId: string, lessonId?: string): Promise<PracticePlan | null> {
   const db = getDb();
   const { vocabItems, fsrsCards, grammarNotes, speakingCorrections, speakingSessions, pronunciationWeaknesses } = schema;
@@ -51,7 +51,7 @@ export async function getPracticePlan(userId: string, lessonId?: string): Promis
       .where(eq(vocabItems.userId, userId))
       .orderBy(desc(vocabItems.createdAt)),
     db
-      .select({ itemId: fsrsCards.itemId, itemType: fsrsCards.itemType, lapses: fsrsCards.lapses })
+      .select({ itemId: fsrsCards.itemId, itemType: fsrsCards.itemType, lapses: fsrsCards.lapses, reps: fsrsCards.reps })
       .from(fsrsCards)
       .where(eq(fsrsCards.userId, userId)),
     db
@@ -99,10 +99,14 @@ export async function getPracticePlan(userId: string, lessonId?: string): Promis
   const struggling = findStrugglingWords(vocab, cards);
   const lessonIds = new Set(lesson?.vocabIds);
   const inLesson = (word: { id: string }) => lessonIds.has(word.id);
+  const met = new Set(cards.filter((card) => card.itemType === "vocab" && card.reps > 0).map((card) => card.itemId));
   const strugglingIds = new Set(struggling.map((word) => word.id));
   const lessonWords = unsaidFirst([
     ...struggling.filter(inLesson),
-    ...vocab.filter((word) => inLesson(word) && word.type !== "correction" && !strugglingIds.has(word.id)),
+    // Words already met in a review first: nobody can use a word they haven't seen yet.
+    ...vocab
+      .filter((word) => inLesson(word) && word.type !== "correction" && !strugglingIds.has(word.id))
+      .sort((a, b) => Number(met.has(b.id)) - Number(met.has(a.id))),
   ]).slice(0, MAX_LESSON_WORDS);
   const words: PracticePlan["words"] = unsaidFirst([
     ...lessonWords.map((word) => ({ ...word, reason: "lesson" as const })),
@@ -169,7 +173,7 @@ export async function coachPlanInstructions(userId: string): Promise<string> {
   if (!plan) return "";
 
   const lines = [
-    plan.lesson && `- Topic of their last lesson: ${plan.lesson.title}`,
+    plan.lesson && `- Topic of the lesson they are studying: ${plan.lesson.title}`,
     plan.words.length > 0 && `- Words to get them to use: ${plan.words.map((word) => word.term).join("; ")}`,
     plan.grammar.length > 0 && `- Grammar to get them to use: ${plan.grammar.map((rule) => rule.title).join("; ")}`,
     plan.mistakes.length > 0 &&

@@ -9,6 +9,8 @@ export const queryKeys = {
   grammar: (filters: Record<string, string>) => ["grammar", filters] as const,
   /** Goal minutes, streak, history and forecast from /api/progress. */
   progress: () => ["progress"] as const,
+  /** Today's lesson and words for the speaking coach, from /api/speaking/plan. */
+  speakingPlan: () => ["speaking-plan"] as const,
   /** Daily reminder settings from /api/reminders (not persisted: depends on this device). */
   reminders: () => ["reminders"] as const,
 };
@@ -22,4 +24,4 @@ export const PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
 ]);
 
 /** Roots whose data changes when the learner saves, reviews or deletes study items. */
-export const STUDY_DATA_ROOTS = ["me", "vocab", "grammar", "progress"] as const;
+export const STUDY_DATA_ROOTS = ["me", "vocab", "grammar", "progress", "speaking-plan"] as const;

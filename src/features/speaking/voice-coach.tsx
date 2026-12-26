@@ -514,6 +514,8 @@ export function VoiceCoach({
   }, []);
 
   React.useEffect(() => {
+    // Only the greeting so far: leave the page at the top, where today's words are.
+    if (messages.length <= 1 && !liveUserDraft && !liveCoachDraft) return;
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages.length, liveUserDraft, liveCoachDraft]);
 
@@ -1120,6 +1122,8 @@ export function VoiceCoach({
           accent,
           topic: activePersona.name,
           durationSec,
+          // The first reply names the conversation, so finishing it twice saves it once.
+          conversationId: messages.find((m) => m.role === "user")?.id,
           turns: messages.map((m) => ({
             role: m.role,
             textEn: m.textEn,

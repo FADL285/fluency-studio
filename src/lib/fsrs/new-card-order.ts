@@ -5,7 +5,8 @@ import type { CefrLevel } from "@/lib/types/domain";
  * Which new cards start first when more are waiting than a day allows.
  *
  * Words from the learner's own courses come first, at any level, in lesson order. Courses
- * take turns, so each gets an equal share of the day while it has cards waiting. Everything
+ * take turns, starting with the course of today's lesson, so each gets an equal share of the
+ * day while it has cards waiting. Everything
  * saved outside a course follows, closest to the learner's level first (by due date while
  * the level is unknown). Nothing is dropped:
  * a word that is too hard only waits longer.
@@ -27,10 +28,18 @@ function levelDistance(level: CefrLevel | null, learnerLevel: CefrLevel | null):
 }
 
 /** Gives each place to the course that started the fewest cards today, so shares stay equal. */
-function shareEqually<T>(courses: { id: string; cards: T[] }[], startedToday: ReadonlyMap<string, number>): T[] {
-  // By id, so ties always go the same way.
+function shareEqually<T>(
+  courses: { id: string; cards: T[] }[],
+  startedToday: ReadonlyMap<string, number>,
+  firstCourseId: string | null,
+): T[] {
+  // Ties go to the course of today's lesson, then by id, so they always go the same way.
   const waiting = courses
-    .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+    .toSorted((a, b) => {
+      if (a.id === firstCourseId) return -1;
+      if (b.id === firstCourseId) return 1;
+      return a.id < b.id ? -1 : 1;
+    })
     .map(({ id, cards }) => ({ cards, next: 0, places: startedToday.get(id) ?? 0 }));
   const shared: T[] = [];
   for (;;) {
@@ -46,7 +55,8 @@ function shareEqually<T>(courses: { id: string; cards: T[] }[], startedToday: Re
 /**
  * Orders new cards (given by due date, which decides between equals). `startedToday` counts
  * the new cards each course already started today, so the shares hold when the queue is
- * loaded again or the learner reviewed one lesson on its own.
+ * loaded again or the learner reviewed one lesson on its own. `firstCourseId` is the course
+ * of today's lesson, so a small daily limit still reaches the lesson that Today shows.
  */
 export function orderNewCards<T>(
   cards: T[],
@@ -54,7 +64,12 @@ export function orderNewCards<T>(
   {
     learnerLevel,
     startedToday = new Map(),
-  }: { learnerLevel: CefrLevel | null; startedToday?: ReadonlyMap<string, number> },
+    firstCourseId = null,
+  }: {
+    learnerLevel: CefrLevel | null;
+    startedToday?: ReadonlyMap<string, number>;
+    firstCourseId?: string | null;
+  },
 ): T[] {
   const byCourse = new Map<string, { card: T; position: number }[]>();
   const outside: { card: T; distance: number }[] = [];
@@ -73,7 +88,7 @@ export function orderNewCards<T>(
     cards: list.toSorted((a, b) => a.position - b.position).map(({ card }) => card),
   }));
   return [
-    ...shareEqually(courses, startedToday),
+    ...shareEqually(courses, startedToday, firstCourseId),
     ...outside.toSorted((a, b) => a.distance - b.distance).map(({ card }) => card),
   ];
 }

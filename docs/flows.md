@@ -181,7 +181,8 @@ syncs, as for any deleted card.
 
 The learner can practice with the coach on the Speak page or with an assistant
 such as ChatGPT or Gemini. Both follow the same plan
-(`lib/speaking/practice-plan.ts`): the last lesson's topic, words and rules, the
+(`lib/speaking/practice-plan.ts`): the topic, words and rules of today's
+lesson (`lib/courses/current-lesson.ts`), the
 words the learner struggles with, and mistakes to stop repeating. Words the
 learner said in the last sessions go to the back of the line.
 

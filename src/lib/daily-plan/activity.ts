@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/lib/db";
 import { schema } from "@/lib/db";
 
@@ -7,9 +7,14 @@ import { schema } from "@/lib/db";
 export const STUDY_TIME_ZONE = "Africa/Cairo";
 
 /** Reviews without a recorded duration count as this long. */
-export const DEFAULT_REVIEW_MS = 20_000;
+const DEFAULT_REVIEW_MS = 20_000;
 /** One review never counts for more than this, so an idle open card can't inflate minutes. */
-export const MAX_REVIEW_MS = 120_000;
+const MAX_REVIEW_MS = 120_000;
+
+/** One conversation never counts for more than this, however long the page stayed open. */
+const MAX_SPEAKING_MS = 30 * 60_000;
+/** A journal entry stores no duration: it is a one-minute sprint. */
+const JOURNAL_ENTRY_MS = 60_000;
 
 /** Days of review history read per query while walking back through a streak. */
 const STREAK_PAGE_DAYS = 400;
@@ -49,19 +54,60 @@ function walkStreak(days: ReadonlySet<string>, todayKey: string) {
   return { streak, breakKey: cursor };
 }
 
+/** A time as the database stores it: UTC in a column without a zone. */
+export function utc(date: Date) {
+  return sql`${date.toISOString()}::timestamp`;
+}
+
 /** Converts summed review time to whole minutes. */
 export function reviewMsToMinutes(totalMs: number): number {
   return Math.round(Math.max(0, totalMs) / 60_000);
 }
 
+/**
+ * Everything the learner did, as rows of `at` and `ms`: card reviews, conversations and journal
+ * entries. Watching a video isn't stored anywhere yet, so it can't count.
+ */
+export function studyEvents(userId: string) {
+  const { reviewLogs: r, speakingSessions: s, journalEntries: j } = schema;
+  return sql`(
+    select ${r.reviewedAt} as at, least(coalesce(${r.durationMs}, ${DEFAULT_REVIEW_MS}::integer), ${MAX_REVIEW_MS}::integer) as ms, 1 as review
+      from ${r} where ${r.userId} = ${userId}
+    union all
+    select ${s.createdAt}, least(${s.durationSec} * 1000, ${MAX_SPEAKING_MS}::integer), 0 from ${s} where ${s.userId} = ${userId}
+    union all
+    select ${j.createdAt}, ${JOURNAL_ENTRY_MS}::integer, 0 from ${j} where ${j.userId} = ${userId}
+  ) as study_events`;
+}
+
+/** Whether the learner finished a conversation or a journal entry since `since`. */
+export async function hasSpokenSince(db: AppDatabase, userId: string, since: Date): Promise<boolean> {
+  const { speakingSessions, journalEntries } = schema;
+  const [sessions, entries] = await Promise.all([
+    db
+      .select({ id: speakingSessions.id })
+      .from(speakingSessions)
+      .where(and(eq(speakingSessions.userId, userId), gte(speakingSessions.createdAt, since)))
+      .limit(1),
+    db
+      .select({ id: journalEntries.id })
+      .from(journalEntries)
+      .where(and(eq(journalEntries.userId, userId), gte(journalEntries.createdAt, since)))
+      .limit(1),
+  ]);
+  return sessions.length + entries.length > 0;
+}
+
 export interface StudyActivity {
   streakCount: number;
+  /** Whether today already counts toward the streak. */
+  studiedToday: boolean;
   weeklyMinutes: number;
 }
 
 /**
- * Derives the streak and the last 7 days' review minutes from `review_logs`,
- * the single source of truth for what the learner actually practiced.
+ * Derives the streak and the last 7 days' minutes from what the learner actually did
+ * (see studyEvents).
  */
 export async function getStudyActivity(
   db: AppDatabase,
@@ -69,60 +115,55 @@ export async function getStudyActivity(
   now = new Date(),
 ): Promise<StudyActivity> {
   const weekStart = new Date(now.getTime() - 7 * 86_400_000);
-  const cappedMs = sql<number>`coalesce(sum(least(coalesce(${schema.reviewLogs.durationMs}, ${DEFAULT_REVIEW_MS}), ${MAX_REVIEW_MS})), 0)`;
-
-  const [streakCount, minuteRows] = await Promise.all([
+  const [{ streakCount, studiedToday }, minuteRows] = await Promise.all([
     getStreak(db, userId, now),
     db
-      .select({ totalMs: cappedMs })
-      .from(schema.reviewLogs)
-      .where(
-        and(
-          eq(schema.reviewLogs.userId, userId),
-          gte(schema.reviewLogs.reviewedAt, weekStart),
-          // Offline sync keeps client timestamps; ignore any ahead of the server clock.
-          lte(schema.reviewLogs.reviewedAt, now),
-        ),
-      ),
+      .select({ totalMs: sql<number>`coalesce(sum(ms), 0)` })
+      .from(studyEvents(userId))
+      // Offline sync keeps client timestamps; ignore any ahead of the server clock.
+      .where(sql`at >= ${utc(weekStart)} and at <= ${utc(now)}`),
   ]);
 
   return {
     streakCount,
+    studiedToday,
     weeklyMinutes: reviewMsToMinutes(Number(minuteRows[0]?.totalMs ?? 0)),
   };
 }
 
 /**
- * Reads review days one page at a time, going further back only while the streak
+ * Reads study days one page at a time, going further back only while the streak
  * still reaches the oldest fully loaded day, so long streaks are never cut short.
  */
-async function getStreak(db: AppDatabase, userId: string, now: Date): Promise<number> {
-  const localDay = sql<string>`to_char(${schema.reviewLogs.reviewedAt} at time zone 'UTC' at time zone ${STUDY_TIME_ZONE}, 'YYYY-MM-DD')`;
+async function getStreak(
+  db: AppDatabase,
+  userId: string,
+  now: Date,
+): Promise<Pick<StudyActivity, "streakCount" | "studiedToday">> {
+  const localDay = sql<string>`to_char(at at time zone 'UTC' at time zone ${STUDY_TIME_ZONE}, 'YYYY-MM-DD')`;
   const todayKey = studyDayKey(now);
   const days = new Set<string>();
   let windowEnd = now;
 
-  // Ends on its own: a page that loads no review days always leaves the gap inside it.
+  // Ends on its own: a page that loads no study days always leaves the gap inside it.
   for (;;) {
     const windowStart = new Date(windowEnd.getTime() - STREAK_PAGE_DAYS * 86_400_000);
     const rows = await db
       .selectDistinct({ day: localDay })
-      .from(schema.reviewLogs)
+      .from(studyEvents(userId))
       .where(
-        and(
-          eq(schema.reviewLogs.userId, userId),
-          gte(schema.reviewLogs.reviewedAt, windowStart),
-          // First page includes a review stamped exactly now; later pages stay half-open.
-          windowEnd === now
-            ? lte(schema.reviewLogs.reviewedAt, windowEnd)
-            : lt(schema.reviewLogs.reviewedAt, windowEnd),
-        ),
+        // First page includes a review stamped exactly now; later pages stay half-open.
+        windowEnd === now
+          ? sql`at >= ${utc(windowStart)} and at <= ${utc(windowEnd)}`
+          : sql`at >= ${utc(windowStart)} and at < ${utc(windowEnd)}`,
       );
     for (const row of rows) days.add(row.day);
 
     const { streak, breakKey } = walkStreak(days, todayKey);
     // The window's first day is only partly loaded; stop once the gap is in a full day.
-    if (breakKey > studyDayKey(windowStart)) return streak;
+    if (breakKey > studyDayKey(windowStart)) {
+      return { streakCount: streak, studiedToday: days.has(todayKey) };
+    }
     windowEnd = windowStart;
   }
 }

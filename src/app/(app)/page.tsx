@@ -7,7 +7,6 @@ import {
   ArrowRight,
   BookOpen,
   BookOpenText,
-  CheckCircle2,
   GraduationCap,
   Headphones,
   Mic,
@@ -23,6 +22,7 @@ import { ArText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { TodayGoalCard } from "@/features/progress/today-goal-card";
+import { TodayPath } from "@/features/progress/today-path";
 import { resolveNextStep } from "@/lib/daily-plan/next-step";
 import { knownLevel } from "@/lib/levels";
 import { useDailyPlan } from "@/lib/query/study-queries";
@@ -138,12 +138,12 @@ export default function TodayHomePage() {
         </Card>
       ) : null}
 
-      {/* Next step: one clear action based on where the learner is */}
-      <motion.section {...itemMotion(1)} aria-label="Your next step">
+      {/* Today's path: one clear action at a time */}
+      <motion.section {...itemMotion(1)} aria-label="Today's path">
         <Card className="border-primary/30 bg-gradient-to-br from-surface via-surface to-primary-soft/50">
           <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
             <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-              Next step
+              Today
             </span>
 
             {nextStep.kind === "loading" ? (
@@ -181,117 +181,56 @@ export default function TodayHomePage() {
                     <Plus className="size-4" aria-hidden="true" />
                     Add a word
                   </Button>
-                  <a
-                    href="#try-reader"
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
-                  >
-                    Or tap words in a sample text
-                  </a>
+                  {summary?.courseHome?.continueLesson ? (
+                    <Link
+                      href={`/lessons/${summary.courseHome.continueLesson.lessonId}`}
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+                    >
+                      Or fill {summary.courseHome.continueLesson.lessonTitle}
+                      <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <a
+                      href="#try-reader"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+                    >
+                      Or tap words in a sample text
+                    </a>
+                  )}
                 </div>
-              </>
-            ) : nextStep.kind === "review" ? (
-              <>
-                <div className="space-y-2">
-                  <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">
-                    Review {nextStep.due} {nextStep.due === 1 ? "card" : "cards"}
-                  </h2>
-                  <p className="text-sm text-ink-muted sm:text-base">
-                    About {nextStep.minutes} {nextStep.minutes === 1 ? "minute" : "minutes"}.
-                    These are the words you are about to forget.
-                  </p>
-                  <NewCardsWaiting summary={summary} />
-                </div>
-                <Link
-                  href="/vault"
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover sm:self-start"
-                >
-                  Start review
-                  <ArrowRight className="size-4" aria-hidden="true" />
-                </Link>
               </>
             ) : (
-              <>
-                <div className="space-y-2">
-                  <h2 className="flex items-center gap-2 font-display text-xl font-bold text-ink sm:text-2xl">
-                    <CheckCircle2 className="size-6 text-success" aria-hidden="true" />
-                    Reviews done for now
-                  </h2>
-                  <p className="text-sm text-ink-muted sm:text-base">
-                    Nice. Use the rest of today&apos;s time to speak for a minute.
-                  </p>
-                  <NewCardsWaiting summary={summary} />
-                </div>
-                <Link
-                  href="/speak"
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover sm:self-start"
-                >
-                  <Mic className="size-4" aria-hidden="true" />
-                  Practice speaking
-                </Link>
-              </>
+              <div className="space-y-3">
+                <TodayPath path={nextStep} lesson={summary?.courseHome?.continueLesson ?? null} />
+                <NewCardsWaiting summary={summary} />
+              </div>
             )}
           </CardContent>
         </Card>
       </motion.section>
 
-      {/* The learner's own course: continue the latest lesson, or invite to add one */}
-      {!loading && summary?.courseHome ? (
+      {/* No lesson yet: invite the learner to add their own course */}
+      {!loading && summary?.courseHome && !summary.courseHome.continueLesson ? (
         <motion.section {...itemMotion(2)} aria-label="Your course">
-          {summary.courseHome.continueLesson ? (
-            <Card>
-              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-0.5">
-                  <span className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
-                    <NotebookPen className="size-3.5 text-primary" aria-hidden="true" />
-                    {summary.courseHome.continueLesson.courseTitle}
-                  </span>
-                  <p className="truncate font-semibold text-ink">
-                    {summary.courseHome.continueLesson.lessonTitle}
-                  </p>
-                  <p className="text-xs text-ink-muted">
-                    {summary.courseHome.continueLesson.dueCount > 0
-                      ? `${summary.courseHome.continueLesson.dueCount} to review from this lesson`
-                      : summary.courseHome.continueLesson.itemCount > 0
-                        ? "Nothing due from this lesson right now"
-                        : "Add this lesson's words and grammar"}
-                  </p>
-                </div>
-                <Link
-                  href={
-                    summary.courseHome.continueLesson.dueCount > 0
-                      ? `/vault?lessonId=${summary.courseHome.continueLesson.lessonId}`
-                      : `/lessons/${summary.courseHome.continueLesson.lessonId}`
-                  }
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
-                >
-                  {summary.courseHome.continueLesson.dueCount > 0
-                    ? "Review lesson"
-                    : "Open lesson"}
-                  <ArrowRight className="size-3.5" aria-hidden="true" />
-                </Link>
-              </CardContent>
-            </Card>
-          ) : (
-            <Link
-              href="/learn?tab=course"
-              className="flex items-center gap-3 rounded-2xl border border-dashed border-border-strong bg-surface p-4 text-sm transition-colors hover:bg-surface-muted"
-            >
-              <NotebookPen className="size-5 shrink-0 text-primary" aria-hidden="true" />
-              <span className="flex-1">
-                <span className="block font-semibold text-ink">
-                  {summary.courseHome.courseCount > 0
-                    ? "Add your first lesson"
-                    : "Taking an English course?"}
-                </span>
-                <span className="block text-xs text-ink-muted">
-                  {summary.courseHome.courseCount > 0
-                    ? "Put in the words and grammar from class to review them here."
-                    : "Add it here and review each lesson's words and grammar."}
-                </span>
+          <Link
+            href="/learn?tab=course"
+            className="flex items-center gap-3 rounded-2xl border border-dashed border-border-strong bg-surface p-4 text-sm transition-colors hover:bg-surface-muted"
+          >
+            <NotebookPen className="size-5 shrink-0 text-primary" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold text-ink">
+                {summary.courseHome.courseCount > 0
+                  ? "Add your first lesson"
+                  : "Taking an English course?"}
               </span>
-              <ArrowRight className="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
-            </Link>
-          )}
+              <span className="block text-xs text-ink-muted">
+                {summary.courseHome.courseCount > 0
+                  ? "Put in the words and grammar from class to review them here."
+                  : "Add it here and review each lesson's words and grammar."}
+              </span>
+            </span>
+            <ArrowRight className="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
+          </Link>
         </motion.section>
       ) : null}
 

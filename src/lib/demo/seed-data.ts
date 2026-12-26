@@ -782,7 +782,7 @@ export function createDemoSpeakingCorrections(): SpeakingCorrectionDto[] {
         "في الإنجليزي بنقول I agree أو I completely agree على طول من غير am لأن agree فعل مش صفة.",
       severity: "medium",
       savedToFsrs: false,
-      createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
+      createdAt: new Date(now - 27 * 60 * 60 * 1000).toISOString(),
     },
     {
       id: "seed-corr-2",
@@ -794,7 +794,7 @@ export function createDemoSpeakingCorrections(): SpeakingCorrectionDto[] {
         "طالما الجملة فيها yesterday يبقى نستخدم الماضي (discussed)، والفعل discuss بيجي وراه المفعول على طول من غير about.",
       severity: "high",
       savedToFsrs: false,
-      createdAt: new Date(now - 3 * 60 * 60 * 1000 - 1000).toISOString(),
+      createdAt: new Date(now - 27 * 60 * 60 * 1000 - 1000).toISOString(),
     },
     {
       id: "seed-corr-3",
@@ -806,7 +806,7 @@ export function createDemoSpeakingCorrections(): SpeakingCorrectionDto[] {
         "قبل الأفعال زي like أو enjoy بنقول really مش very، وكلمة smooth بتدي وصف أشيك لتجربة المستخدم.",
       severity: "medium",
       savedToFsrs: false,
-      createdAt: new Date(now - 3 * 60 * 60 * 1000 - 2000).toISOString(),
+      createdAt: new Date(now - 27 * 60 * 60 * 1000 - 2000).toISOString(),
     },
     {
       id: "seed-corr-4",
@@ -818,7 +818,7 @@ export function createDemoSpeakingCorrections(): SpeakingCorrectionDto[] {
         "كلمة information ما بتتجمعش بـ s أبداً، وفي كلام الشغل النيتيف بيحبوا يقولوا more context أو more details.",
       severity: "low",
       savedToFsrs: false,
-      createdAt: new Date(now - 3 * 60 * 60 * 1000 - 3000).toISOString(),
+      createdAt: new Date(now - 27 * 60 * 60 * 1000 - 3000).toISOString(),
     },
   ];
 }
@@ -841,7 +841,7 @@ export function createDemoSpeakingSessions(): SpeakingSessionDto[] {
       cefrEstimate: "B2",
       feedbackAr:
         "بداية قوية وواضحة جداً! قدرت تشرح المشكلة التقنية بثقة، ومع شوية تظبيط في الأزمنة وحروف الجر (زي discussed من غير about) مستواك هينط لـ B2+/C1 بسهولة.",
-      createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
+      createdAt: new Date(now - 27 * 60 * 60 * 1000).toISOString(),
     },
   ];
 }

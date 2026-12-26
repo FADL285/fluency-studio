@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { studyDayKey } from "@/lib/daily-plan/activity";
 import { isDemoMode } from "@/lib/db";
 import {
   buildFallbackSessionReport,
@@ -11,6 +13,7 @@ import {
   type SpeakingSessionReport,
 } from "@/lib/speaking/analysis";
 import {
+  findLastSession,
   getPersonaById,
   getSpeakingOverviewForUser,
   saveSpeakingSessionForUser,
@@ -30,6 +33,8 @@ const sessionFinalizeSchema = z
       .default("push_to_talk"),
     accent: z.enum(["US", "UK"]).optional(),
     topic: z.string().trim().max(200).optional(),
+    /** The conversation, so finishing it again updates its session. */
+    conversationId: z.string().uuid().optional(),
     durationSec: z.number().min(0).max(7200).optional().default(60),
     turns: z
       .array(
@@ -52,6 +57,26 @@ const sessionFinalizeSchema = z
       message: "Provide session 'turns' or 'transcript' to finalize.",
     },
   );
+
+/** Starts the id of every session of a conversation. The learner is part of it, so nobody can reach another's. */
+function conversationKey(userId: string, conversationId: string): string {
+  return `talk-${createHash("sha256").update(JSON.stringify([userId, conversationId])).digest("hex")}-`;
+}
+
+/** The fallback report never replaces what was found before; it only adds to it. */
+function keepSavedFeedback(
+  report: SpeakingSessionReport,
+  saved: NonNullable<Awaited<ReturnType<typeof findLastSession>>>,
+): void {
+  const known = new Set(saved.corrections.map((item) => item.userSentence.toLowerCase()));
+  report.corrections = [
+    ...speakingSessionReportSchema.shape.corrections.parse(saved.corrections),
+    ...report.corrections.filter((item) => !known.has(item.userSentence.toLowerCase())),
+  ];
+  report.summaryAr = saved.feedbackAr;
+  report.estimatedBand = saved.estimatedBand ?? report.estimatedBand;
+  report.cefrEstimate = saved.cefrEstimate ?? report.cefrEstimate;
+}
 
 async function analyzeSessionWithAi(params: {
   userId: string;
@@ -172,20 +197,30 @@ export async function POST(request: Request) {
           accent,
         })
       : null;
-  const report =
-    aiReport ?? buildFallbackSessionReport({ userOnlyText, personaId: data.personaId, accent });
+  const key = data.conversationId && conversationKey(user.id, data.conversationId);
+  const saved = key ? await findLastSession(user.id, key) : null;
+  // Finished again with nothing new said: the same practice, on the day it took place.
+  const repeated = saved?.transcript === fullTranscript ? saved : null;
+  // Otherwise one session per study day: a conversation carried on tomorrow is practice then too.
+  const sessionId = key && (repeated?.id ?? `${key}${studyDayKey(new Date())}`);
+
+  const report = aiReport ?? buildFallbackSessionReport({ userOnlyText, personaId: data.personaId, accent });
+  if (!aiReport && saved && saved.id === sessionId) keepSavedFeedback(report, saved);
   // Without the AI the sounds are guessed from spelling, and nobody hears a typed conversation.
   // Neither is an error. In Demo Mode the guess is the sample that stands in for the AI.
   const heard = data.mode !== "text" && (aiReport !== null || isDemoMode());
 
   const persisted = await saveSpeakingSessionForUser({
+    ...(sessionId && { id: sessionId, replace: true }),
+    createdAt: repeated?.createdAt,
+    countWeakSounds: !saved,
     userId: user.id,
     personaId: data.personaId,
     mode: data.mode,
     accent,
     topic: data.topic,
     transcript: fullTranscript,
-    durationSec: data.durationSec,
+    durationSec: repeated?.durationSec ?? data.durationSec,
     summaryAr: report.summaryAr,
     estimatedBand: report.estimatedBand,
     cefrEstimate: report.cefrEstimate,

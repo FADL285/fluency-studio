@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, exists, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { captureAndSchedule } from "@/lib/capture/capture-service";
 import { newCardRow, saveWords } from "@/lib/capture/save-words";
 import { mapWithConcurrency } from "@/lib/concurrency";
@@ -12,6 +12,9 @@ import {
   rowToVocabDto,
   schema,
 } from "@/lib/db";
+import { State } from "ts-fsrs";
+import { STUDY_TIME_ZONE, studyDayKey } from "@/lib/daily-plan/activity";
+import { NEW_CARD_STATE, startOfDayInTimeZone } from "@/lib/fsrs/daily-limit";
 import { createInitialFsrsCard } from "@/lib/fsrs/scheduler";
 import { VOCAB_SIBLING_TYPES } from "@/lib/fsrs/siblings";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
@@ -21,6 +24,7 @@ import type {
   GrammarNoteDto,
   VocabItemDto,
 } from "@/lib/types/domain";
+import { pickCurrentLesson } from "@/lib/courses/current-lesson";
 import { isSameGrammarTopic, titleKey } from "@/lib/courses/dedup";
 import type { ParsedWordLine } from "@/lib/courses/parse";
 import type {
@@ -444,6 +448,8 @@ export async function getLessonItemIds(
   grammarIds: string[];
 } | null> {
   const { courses, courseLessons, lessonItems } = schema;
+  const id = lessonId ?? (await loadCurrentLesson(userId)).lesson?.id;
+  if (!id) return null;
   const db = getDb();
   const [found] = await db
     .select({
@@ -455,12 +461,9 @@ export async function getLessonItemIds(
     .where(
       and(
         eq(courseLessons.userId, userId),
-        lessonId
-          ? eq(courseLessons.id, lessonId)
-          : exists(db.select({ id: lessonItems.id }).from(lessonItems).where(eq(lessonItems.lessonId, courseLessons.id))),
+        eq(courseLessons.id, id),
       ),
     )
-    .orderBy(desc(courseLessons.updatedAt))
     .limit(1);
   if (!found) return null;
 
@@ -763,20 +766,72 @@ export { cardKey as courseCardKey };
 export async function getCourseHomeForUser(
   userId: string,
 ): Promise<{ courseCount: number; continueLesson: ContinueLessonDto | null }> {
-  const graph = await loadCourseGraph(userId);
+  const { graph, lesson } = await loadCurrentLesson(userId);
   return {
     courseCount: graph.courses.length,
-    continueLesson: continueLessonFromGraph(graph),
+    continueLesson: lesson && toContinueLesson(graph, lesson),
   };
 }
 
-function continueLessonFromGraph(
-  graph: Awaited<ReturnType<typeof loadCourseGraph>>,
-): ContinueLessonDto | null {
-  const lesson = [...graph.lessons].sort(
-    (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime(),
-  )[0];
-  if (!lesson) return null;
+/** The course whose turn it is today, or null when the learner has no lessons. */
+export async function getCurrentCourseId(userId: string): Promise<string | null> {
+  return (await loadCurrentLesson(userId)).lesson?.courseId ?? null;
+}
+
+/** The lesson whose turn it is today (see pickCurrentLesson), with the graph it was picked from. */
+async function loadCurrentLesson(
+  userId: string,
+  now = new Date(),
+): Promise<{ graph: CourseGraph; lesson: LessonRecord | null }> {
+  const { reviewLogs } = schema;
+  const [graph, firstReviews] = await Promise.all([
+    loadCourseGraph(userId),
+    // From the log: the card itself forgets when it was first reviewed.
+    getDb()
+      .select({ cardId: reviewLogs.cardId })
+      .from(reviewLogs)
+      .where(
+        and(
+          eq(reviewLogs.userId, userId),
+          eq(reviewLogs.state, NEW_CARD_STATE),
+          gte(reviewLogs.reviewedAt, startOfDayInTimeZone(now, STUDY_TIME_ZONE)),
+        ),
+      ),
+  ]);
+  return { graph, lesson: currentLessonOf(graph, now, new Set(firstReviews.map(({ cardId }) => cardId))) };
+}
+
+function currentLessonOf(
+  graph: CourseGraph,
+  now: Date,
+  startedToday: ReadonlySet<string>,
+): LessonRecord | null {
+  const isOpen = (item: LessonItemRecord) => {
+    const card = graph.cardsByKey.get(cardKey(item.itemType, item.itemId));
+    return card !== undefined && (card.state === State.New || startedToday.has(card.id));
+  };
+  // An item in several lessons is open in one of them, the first of the oldest course: the
+  // review queue starts it there (see putNewCardsInOrder).
+  const courseAge = new Map(
+    graph.courses
+      .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
+      .map((course, index) => [course.id, index]),
+  );
+  const ageOf = (lesson: LessonRecord) => courseAge.get(lesson.courseId) ?? courseAge.size;
+  const placed = new Set<string>();
+  const standings = graph.lessons
+    .toSorted((a, b) => ageOf(a) - ageOf(b) || a.position - b.position)
+    .map((lesson) => {
+      const items = graph.items.filter((item) => item.lessonId === lesson.id);
+      const own = items.filter((item) => !placed.has(cardKey(item.itemType, item.itemId)));
+      for (const item of own) placed.add(cardKey(item.itemType, item.itemId));
+      return { ...lesson, itemCount: items.length, openCount: own.filter(isOpen).length };
+    });
+  const dayNumber = Math.floor(Date.parse(studyDayKey(now)) / 86_400_000);
+  return pickCurrentLesson(standings, dayNumber);
+}
+
+function toContinueLesson(graph: CourseGraph, lesson: LessonRecord): ContinueLessonDto | null {
   const course = graph.courses.find((c) => c.id === lesson.courseId);
   if (!course) return null;
 
