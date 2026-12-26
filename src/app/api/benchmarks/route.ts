@@ -77,7 +77,11 @@ export async function POST(request: Request) {
   }
 
   // An empty test measures nothing, and saving it would reset the learner's level to A1.
-  if (!questionSet.questions.some(({ id }) => parsed.data.answers[id] !== undefined)) {
+  const answered = questionSet.questions.some(({ id, options }) => {
+    const answer = parsed.data.answers[id];
+    return answer !== undefined && String(answer).trim() !== "" && options[Number(answer)] !== undefined;
+  });
+  if (!answered) {
     return NextResponse.json({ error: "Answer at least one question first." }, { status: 400 });
   }
 
