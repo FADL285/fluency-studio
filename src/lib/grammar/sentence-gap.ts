@@ -14,9 +14,18 @@ const SEPARATOR = /\s*(?:\/|,(?:\s*(?:and|or)\b)?)\s*|\s+(?:and|or|vs\.?|versus)
 
 const plain = (word: string) => word.toLowerCase().replace(/’/g, "'");
 
-/** The words a rule chooses between, read from a title such as "Should and shouldn't (advice)". */
+/**
+ * The words a rule chooses between, read from a title such as "Should and shouldn't (advice)".
+ * A list with another word right beside it is cut out of longer names ("Past simple and present
+ * perfect", "must and have to"), so it doesn't count.
+ */
 function choicesIn(title: string): string[] {
-  const words = (title.match(WORD_LIST) ?? []).flatMap((list) => list.split(SEPARATOR));
+  const words = [...title.matchAll(WORD_LIST)]
+    .filter(({ 0: list, index }) => {
+      const isInsideName = /[A-Za-z]\s+$/.test(title.slice(0, index)) || /^\s+[A-Za-z]/.test(title.slice(index + list.length));
+      return !isInsideName;
+    })
+    .flatMap(([list]) => list.split(SEPARATOR));
   return [...new Set(words.map(plain).filter(Boolean))];
 }
 
