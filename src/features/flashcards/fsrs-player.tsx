@@ -146,6 +146,14 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
     };
   }, [session]);
 
+  // After reading down a long answer, the next card must start at its top.
+  const cardTop = React.useRef<HTMLDivElement>(null);
+  const { turn } = state;
+  React.useEffect(() => {
+    const card = cardTop.current;
+    if (turn > 0 && card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: "start" });
+  }, [turn]);
+
   React.useEffect(() => {
     if (scopeLabel) onScopeLabel?.(scopeLabel);
   }, [onScopeLabel, scopeLabel]);
@@ -435,9 +443,10 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
       ) : (
         <div className="flex flex-col gap-4">
           {/* 3D Spring Flip Card */}
-          <div style={{ perspective: 1200 }} className="w-full">
+          <div ref={cardTop} style={{ perspective: 1200 }} className="w-full scroll-mt-24">
             <motion.div
-              key={current.card.id}
+              // A forgotten card can come straight back: it must start face down, not turn over.
+              key={`${current.card.id}:${state.turn}`}
               onClick={handleCardSurfaceClick}
               animate={
                 prefersReducedMotion
@@ -486,10 +495,11 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
                             ? current.vocab.type.replace("_", " ")
                             : "grammar note"}
                         </Badge>
+                        {state.isRetry ? <Badge variant="accent">One more try</Badge> : null}
                         {recallKind ? (
                           <Badge variant="accent">{RECALL_KIND_LABEL[recallKind]}</Badge>
                         ) : null}
-                        {!recallKind && (current.vocab?.lookupStruggleCount ?? 0) > 0 ? (
+                        {!recallKind && !state.isRetry && (current.vocab?.lookupStruggleCount ?? 0) > 0 ? (
                           <Badge variant="accent" className="gap-1">
                             <Flame className="size-3" aria-hidden="true" />
                             Looked up{" "}
@@ -563,21 +573,6 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
                         ) : null}
                       </div>
                     )}
-
-                    <div className="flex items-center justify-center pt-2">
-                      <Button
-                        type="button"
-                        variant="soft"
-                        size="lg"
-                        onClick={() => session.flip(true)}
-                        className="w-full max-w-sm gap-2"
-                      >
-                        <RotateCw className="size-4" aria-hidden="true" />
-                        {recallKind
-                          ? RECALL_FLIP_LABEL[recallKind]
-                          : "Show Egyptian Arabic Meaning (Space)"}
-                      </Button>
-                    </div>
                   </div>
                 </Card>
               )}
@@ -888,44 +883,54 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
             </motion.div>
           </div>
 
-          {/* 4-Rating Action Bar */}
-          <Card className="border-border bg-surface p-4">
-            <div className="mb-2.5 flex items-center justify-between text-xs text-ink-muted">
-              <span>
-                {flipped
-                  ? "How well did you remember it?"
-                  : "Flip the card first to test recall, then rate"}
-              </span>
-              <span className="hidden sm:inline font-mono">
-                Keys: 1–4
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {RATING_BUTTONS.map((btn) => (
-                <button
-                  key={btn.key}
-                  type="button"
-                  disabled={!flipped || submitting}
-                  onClick={() => void session.rate(btn.key)}
-                  className={cn(
-                    "flex min-h-14 cursor-pointer flex-col items-center justify-center rounded-xl border px-3 py-2 transition-colors",
-                    "disabled:cursor-not-allowed disabled:opacity-45",
-                    btn.tone,
-                  )}
-                >
-                  <span className="text-sm font-semibold">
-                    {btn.label}{" "}
-                    <span className="hidden sm:inline font-mono text-[11px] opacity-70">
-                      [{btn.shortcut}]
+          {/* Always on screen, however long the card is: show the answer, then rate it */}
+          <div
+            data-review-actions="true"
+            className={cn(
+              "sticky z-30 rounded-2xl border border-border bg-surface/95 p-2.5 shadow-lg backdrop-blur-md",
+              "bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4",
+            )}
+          >
+            {flipped ? (
+              <div role="group" aria-label="How well did you remember it?" className="grid grid-cols-4 gap-2">
+                {RATING_BUTTONS.map((btn) => (
+                  <button
+                    key={btn.key}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void session.rate(btn.key)}
+                    className={cn(
+                      "flex min-h-14 cursor-pointer flex-col items-center justify-center rounded-xl border px-1.5 py-2 transition-colors",
+                      "disabled:cursor-not-allowed disabled:opacity-45",
+                      btn.tone,
+                    )}
+                  >
+                    <span className="text-sm font-semibold">
+                      {btn.label}{" "}
+                      <span className="hidden sm:inline font-mono text-[11px] opacity-70">
+                        [{btn.shortcut}]
+                      </span>
                     </span>
-                  </span>
-                  <span className="font-mono text-xs opacity-90">
-                    {current.previewIntervals[btn.key]}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </Card>
+                    <span className="font-mono text-xs opacity-90">
+                      {current.previewIntervals[btn.key]}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                onClick={() => session.flip(true)}
+                className="min-h-14 w-full gap-2"
+              >
+                <RotateCw className="size-4" aria-hidden="true" />
+                {recallKind ? RECALL_FLIP_LABEL[recallKind] : "Show the meaning"}
+                <span className="hidden font-mono text-xs opacity-70 md:inline">[Space]</span>
+              </Button>
+            )}
+          </div>
         </div>
       )}
 

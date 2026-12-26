@@ -21,6 +21,10 @@ interface ReviewSessionState {
   /** Between chunks: cards are left, but the learner gets a break screen first. */
   onBreak: boolean;
   queue: FsrsDueCardView[];
+  /** The card on screen was forgotten earlier in this session and is back for another try. */
+  isRetry: boolean;
+  /** Goes up with each rating, so a card that comes straight back still counts as a new one. */
+  turn: number;
   flipped: boolean;
   loading: boolean;
   loadError: string | null;
@@ -74,6 +78,8 @@ export interface ReviewSession {
 }
 
 const SESSION_SIZE_STORAGE_KEY = "fs_review_session_size";
+/** Other cards shown before a forgotten one comes back, when that many are left. */
+const CARDS_BEFORE_RETRY = 4;
 const FIRST_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 5 * 60_000;
 
@@ -161,12 +167,28 @@ async function fetchCards(
   }
 }
 
+/** The card with its new schedule, or as it was when the server hasn't answered (offline). */
+async function reviewedView(
+  view: FsrsDueCardView,
+  response: Response | null,
+): Promise<FsrsDueCardView> {
+  if (!response?.ok) return view;
+  const body = (await response.json().catch(() => null)) as Partial<
+    Pick<FsrsDueCardView, "card" | "previewIntervals">
+  > | null;
+  return body?.card && body.previewIntervals
+    ? { ...view, card: body.card, previewIntervals: body.previewIntervals }
+    : view;
+}
+
 /**
  * One learner's review session: the queue, its short chunks, and the reviews waiting on this
  * device. Holds no React, so the rules can be tested without a screen.
  *
  * - A rating the server didn't take is queued, then sent on the next load, when the
  *   connection returns, or by a retry that waits longer each time.
+ * - A forgotten card (Again) comes back a few cards later, until the learner remembers it once.
+ *   Only then does it count as done.
  * - Only `load` starts the session over. Anything that happens during a review goes through
  *   `refresh`, which keeps the card on screen, the progress and the practice mode.
  */
@@ -176,11 +198,15 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
   const listeners = new Set<() => void>();
   /** Rated in this session: a card list fetched before the rating must not bring them back. */
   const ratedIds = new Set<string>();
+  /** Forgotten in this session and not remembered since. */
+  const retryIds = new Set<string>();
 
   let state: ReviewSessionState = {
     current: null,
     onBreak: false,
     queue: [],
+    isRetry: false,
+    turn: 0,
     flipped: false,
     loading: true,
     loadError: null,
@@ -211,7 +237,8 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     const next = { ...state, ...patch };
     next.onBreak = next.queue.length > 0 && next.chunkTotal > 0 && next.chunkDone >= next.chunkTotal;
     next.current = next.onBreak ? null : (next.queue[0] ?? null);
-    if (next.current?.card.id !== state.current?.card.id) {
+    next.isRetry = next.current !== null && retryIds.has(next.current.card.id);
+    if (next.current?.card.id !== state.current?.card.id || next.turn !== state.turn) {
       next.flipped = false;
       shownAt = Date.now();
     }
@@ -308,6 +335,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
         : { deckSize: null, sessionSize: readSavedSessionSize() ?? state.sessionSize };
     if (snapshot.status === "ok") saveSessionSize(details.sessionSize);
     ratedIds.clear();
+    retryIds.clear();
     shownAt = Date.now();
     update({
       ...details,
@@ -332,7 +360,8 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     const fresh = new Map(snapshot.cards.map((view) => [view.card.id, view]));
     const shown = state.queue[0];
     const kept = state.queue
-      .filter((view) => view === shown || fresh.has(view.card.id))
+      // A forgotten card may not be due for another minute, but it still belongs here.
+      .filter((view) => view === shown || fresh.has(view.card.id) || retryIds.has(view.card.id))
       .map((view) => fresh.get(view.card.id) ?? view);
     const keptIds = new Set(kept.map(({ card }) => card.id));
     const added = snapshot.cards.filter(({ card }) => !keptIds.has(card.id) && !ratedIds.has(card.id));
@@ -396,16 +425,29 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
         scheduleRetry();
       }
 
+      const isGone = response?.status === 404;
+      const comesBack = rating === "again" && !isGone;
+      const reviewed = comesBack ? await reviewedView(current, response) : current;
+      // No waiting from here to the update: a refresh in between would be lost.
       ratedIds.add(cardId);
-      const counted = response?.status === 404 ? 0 : 1;
       const queue = state.queue.filter(({ card }) => card.id !== cardId);
+      if (comesBack) {
+        retryIds.add(cardId);
+        // Before the break, so a session never ends on a word that was just forgotten.
+        const othersInChunk = Math.max(0, state.chunkTotal - state.chunkDone - 1);
+        queue.splice(Math.min(CARDS_BEFORE_RETRY, othersInChunk), 0, reviewed);
+      } else {
+        retryIds.delete(cardId);
+      }
+      const counted = isGone || comesBack ? 0 : 1;
       update({
         queue,
+        turn: state.turn + 1,
         completedCount: state.completedCount + counted,
         chunkDone: state.chunkDone + counted,
-        chunkTotal: counted
-          ? state.chunkTotal
-          : Math.min(state.chunkTotal, state.chunkDone + queue.length),
+        chunkTotal: isGone
+          ? Math.min(state.chunkTotal, state.chunkDone + queue.length)
+          : state.chunkTotal,
       });
       // The review is already recorded; a browser storage failure must not block the next card.
       await removeCachedDueCard(cardId, userId).catch(() => undefined);

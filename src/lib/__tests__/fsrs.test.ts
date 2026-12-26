@@ -1,3 +1,4 @@
+import { DefaultScheduler, Rating, State } from "ts-fsrs";
 import { describe, expect, it } from "vitest";
 import {
   applyStruggleBoost,
@@ -140,5 +141,36 @@ describe("FSRS scheduler (@/lib/fsrs/scheduler)", () => {
     );
     expect(boosted.reps).toBe(overdueCard.reps);
     expect(boosted.lapses).toBe(overdueCard.lapses);
+  });
+
+  it("schedules like ts-fsrs does when it keeps the learning step itself", async () => {
+    const scheduler = await DefaultScheduler({ version: "FSRS-6", enableShortTerm: true });
+    const grades = { again: Rating.Again, hard: Rating.Hard, good: Rating.Good, easy: Rating.Easy } as const;
+    const keys = ["again", "hard", "good", "easy"] as const;
+
+    // Every order of four ratings, each given when the card is due.
+    for (let n = 0; n < keys.length ** 4; n += 1) {
+      const ratings = [0, 1, 2, 3].map((place) => keys[Math.floor(n / 4 ** place) % 4]);
+      let now = fixedNow;
+      let expected = scheduler.newCard({ now, cardId: "card-steps" });
+      let card = await createInitialFsrsCard({ id: "card-steps", userId: "user-1", itemType: "vocab", itemId: "v", now });
+      for (const rating of ratings) {
+        // The one case the stored card can't tell apart (see learningStepOf).
+        if (rating === "hard" && expected.state === State.Learning && expected.learningStep === 1) break;
+        expected = scheduler.review({ card: expected, now, grade: grades[rating] }).card;
+        card = (await reviewFsrsCard(card, rating, now)).nextCard;
+        expect({ state: card.state, due: card.due }, ratings.join(" > ")).toEqual({
+          state: expected.state,
+          due: expected.dueAt.toISOString(),
+        });
+        now = expected.dueAt;
+      }
+    }
+  });
+
+  it("gives a forgotten new card ten more minutes before it waits a day", async () => {
+    const card = await createInitialFsrsCard({ id: "c", userId: "u", itemType: "vocab", itemId: "v", now: fixedNow });
+    const { nextCard } = await reviewFsrsCard(card, "again", fixedNow);
+    expect((await previewReviewIntervals(nextCard, new Date(nextCard.due))).good).toBe("10m");
   });
 });

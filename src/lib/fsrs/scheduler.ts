@@ -59,12 +59,24 @@ function toScheduleStatus(state: number): ScheduleStatus {
   return STATE_TO_STATUS[state] ?? "new";
 }
 
+/** The scheduler's second learning step ("1m", then "10m"). */
+const SECOND_STEP_MS = 10 * 60_000;
+
+/**
+ * Which learning step a card is on. The step isn't stored, but the wait it gave is: the first
+ * step (after Again or Hard) waits less than the second one. Relearning has a single step.
+ * Hard on the second step waits as little as on the first, so it counts as the first: that
+ * card gets one more ten-minute step than ts-fsrs would give it.
+ */
+function learningStepOf(card: Pick<FsrsCardDto, "due" | "lastReview">): number {
+  if (!card.lastReview) return 0;
+  const waitMs = new Date(card.due).getTime() - new Date(card.lastReview).getTime();
+  return waitMs >= SECOND_STEP_MS ? 1 : 0;
+}
+
 function toFsrs6Card(card: FsrsCardDto): Fsrs6Card {
   const scheduleStatus = toScheduleStatus(card.state);
-  const learningStep =
-    card.state === State.Learning || card.state === State.Relearning
-      ? Math.min(1, Math.max(0, card.reps))
-      : 0;
+  const learningStep = card.state === State.Learning ? learningStepOf(card) : 0;
 
   return {
     cardId: card.id,

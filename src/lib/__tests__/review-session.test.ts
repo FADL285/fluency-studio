@@ -125,6 +125,55 @@ describe("review session", () => {
     expect(server.saved).toEqual(["a"]);
   });
 
+  it("brings a forgotten card back until the learner remembers it", async () => {
+    const session = await open();
+    await session.rate("again");
+    expect(queueOf(session)).toEqual(["b", "c", "a"]);
+    expect(session.getState()).toMatchObject({ completedCount: 0, chunkDone: 0, chunkTotal: 3, isRetry: false });
+
+    await session.rate("good");
+    await session.rate("good");
+    expect(session.getState()).toMatchObject({ completedCount: 2, isRetry: true, flipped: false });
+    session.flip(true);
+    await session.rate("again");
+    // The only card left: it comes straight back, face down.
+    expect(queueOf(session)).toEqual(["a"]);
+    expect(session.getState().flipped).toBe(false);
+    await session.rate("hard");
+    expect(session.getState()).toMatchObject({ current: null, completedCount: 3, chunkDone: 3, isRetry: false });
+  });
+
+  it("shows a forgotten card again before the break", async () => {
+    server.sessionSize = 2;
+    const session = await open();
+    await session.rate("again");
+    expect(queueOf(session)).toEqual(["b", "a", "c"]);
+    await session.rate("good");
+    expect(session.getState().onBreak).toBe(false);
+    await session.rate("good");
+    expect(session.getState().onBreak).toBe(true);
+  });
+
+  it("keeps a forgotten card when the cards are refreshed", async () => {
+    const session = await open();
+    await session.rate("again");
+    await session.refresh();
+    expect(queueOf(session)).toEqual(["b", "c", "a"]);
+  });
+
+  it("brings a card forgotten offline back too, and queues each rating", async () => {
+    const session = await open();
+    device.onLine = false;
+    session.setOnline(false);
+    await session.rate("again");
+    await session.rate("good");
+    await session.rate("good");
+    vi.advanceTimersByTime(5);
+    await session.rate("good");
+    expect(waiting()).toEqual(["a", "b", "c", "a"]);
+    expect(session.getState().completedCount).toBe(3);
+  });
+
   it("sends reviews left from an earlier visit before it loads the cards", async () => {
     stores.pendingReviews.set("old", { id: "old", userId: USER, cardId: "a", rating: "good", reviewedAt: "2026-12-01T00:00:00.000Z" });
 
