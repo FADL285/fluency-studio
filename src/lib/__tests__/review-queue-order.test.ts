@@ -191,13 +191,29 @@ it("counts the level as set when a test finds the same levels as the starting gu
   expect(knownLevel(row.cefrBySkill)).toBe("B1");
 });
 
-it("refuses a test without any answer, so the level isn't reset", async () => {
+it.each([{}, { "pl-3": " ", "pl-4": "none" }, { "pl-3": 99 }])(
+  "refuses a test without any real answer, so the level isn't reset: %j",
+  async (answers) => {
   const response = await submitBenchmark(
     new Request("http://localhost:3000/api/benchmarks", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mode: "built_in_efset_quick", answers: {}, writingSample: "I work in Cairo." }),
+      body: JSON.stringify({ mode: "built_in_efset_quick", answers, writingSample: "I work in Cairo." }),
     }),
   );
-  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: "Answer at least one question first." });
+  },
+);
+
+it("keeps the order of the other cards when listening cards are left out", async () => {
+  const [a] = await addCourse("a-course", 1);
+  const [b] = await addCourse("b-course", 1);
+  await addWord("a-heard", "B1", a);
+  await getDb().update(schema.fsrsCards).set({ itemType: "vocab_listen" })
+    .where(eq(schema.fsrsCards.itemId, `${userId}-a-heard`));
+  await addWord("a-read", "B1", a);
+  await addWord("b-read", "B1", b);
+  expect(await terms()).toEqual(["a-heard", "b-read", "a-read"]);
+  const spoken = await loadReviewQueue(userId, { timeZone: "Africa/Cairo", skipListening: true });
+  expect(spoken?.dueCards.map(({ vocab }) => vocab?.term)).toEqual(["b-read", "a-read"]);
 });

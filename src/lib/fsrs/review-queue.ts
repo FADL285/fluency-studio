@@ -54,9 +54,10 @@ export async function loadReviewQueue(
     !scope || scope.keys.has(courseCardKey(baseItemType(card.itemType), card.itemId));
   let newHeldBack = 0;
   /** Keeps all due reviews and only today's allowed new cards (practice-all keeps every card). */
-  const limitDue = async (due: FsrsCardDto[]) => {
-    const cards = skipListening ? due.filter((card) => card.itemType !== "vocab_listen") : due;
-    if (includeAll) return cards;
+  const limitDue = async (cards: FsrsCardDto[]) => {
+    const wanted = (list: FsrsCardDto[]) =>
+      skipListening ? list.filter((card) => card.itemType !== "vocab_listen") : list;
+    if (includeAll) return wanted(cards);
     const ordered =
       pacing.newLeft > 0
         ? await putNewCardsInOrder(userId, cards, { dayStart: pacing.dayStart, lessonId, courseId }).catch(
@@ -67,7 +68,9 @@ export async function loadReviewQueue(
             },
           )
         : cards;
-    const limited = applyDailyNewLimit(ordered, (card) => card.state, pacing.newLeft);
+    // Left out only after ordering, so the other cards come in the same order with or without
+    // listening, and before the limit, so they don't use up the day's places.
+    const limited = applyDailyNewLimit(wanted(ordered), (card) => card.state, pacing.newLeft);
     newHeldBack = limited.newHeldBack;
     return limited.cards;
   };
