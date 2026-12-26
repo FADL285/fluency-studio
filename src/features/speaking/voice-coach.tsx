@@ -514,6 +514,8 @@ export function VoiceCoach({
   }, []);
 
   React.useEffect(() => {
+    // Only the greeting so far: leave the page at the top, where today's words are.
+    if (messages.length <= 1 && !liveUserDraft && !liveCoachDraft) return;
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages.length, liveUserDraft, liveCoachDraft]);
 

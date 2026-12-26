@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, exists, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { captureAndSchedule } from "@/lib/capture/capture-service";
 import { newCardRow, saveWords } from "@/lib/capture/save-words";
 import { mapWithConcurrency } from "@/lib/concurrency";
@@ -12,6 +12,9 @@ import {
   rowToVocabDto,
   schema,
 } from "@/lib/db";
+import { State } from "ts-fsrs";
+import { STUDY_TIME_ZONE, studyDayKey } from "@/lib/daily-plan/activity";
+import { startOfDayInTimeZone } from "@/lib/fsrs/daily-limit";
 import { createInitialFsrsCard } from "@/lib/fsrs/scheduler";
 import { VOCAB_SIBLING_TYPES } from "@/lib/fsrs/siblings";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
@@ -21,6 +24,7 @@ import type {
   GrammarNoteDto,
   VocabItemDto,
 } from "@/lib/types/domain";
+import { pickCurrentLesson } from "@/lib/courses/current-lesson";
 import { isSameGrammarTopic, titleKey } from "@/lib/courses/dedup";
 import type { ParsedWordLine } from "@/lib/courses/parse";
 import type {
@@ -444,6 +448,8 @@ export async function getLessonItemIds(
   grammarIds: string[];
 } | null> {
   const { courses, courseLessons, lessonItems } = schema;
+  const id = lessonId ?? currentLessonOf(await loadCourseGraph(userId), new Date())?.id;
+  if (!id) return null;
   const db = getDb();
   const [found] = await db
     .select({
@@ -455,12 +461,9 @@ export async function getLessonItemIds(
     .where(
       and(
         eq(courseLessons.userId, userId),
-        lessonId
-          ? eq(courseLessons.id, lessonId)
-          : exists(db.select({ id: lessonItems.id }).from(lessonItems).where(eq(lessonItems.lessonId, courseLessons.id))),
+        eq(courseLessons.id, id),
       ),
     )
-    .orderBy(desc(courseLessons.updatedAt))
     .limit(1);
   if (!found) return null;
 
@@ -770,12 +773,26 @@ export async function getCourseHomeForUser(
   };
 }
 
-function continueLessonFromGraph(
-  graph: Awaited<ReturnType<typeof loadCourseGraph>>,
-): ContinueLessonDto | null {
-  const lesson = [...graph.lessons].sort(
-    (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime(),
-  )[0];
+/** The lesson whose turn it is today (see pickCurrentLesson), as it stands in the graph. */
+function currentLessonOf(graph: CourseGraph, now: Date): LessonRecord | null {
+  const dayStart = startOfDayInTimeZone(now, STUDY_TIME_ZONE).getTime();
+  const isOpen = (item: LessonItemRecord) => {
+    const card = graph.cardsByKey.get(cardKey(item.itemType, item.itemId));
+    if (!card) return false;
+    if (card.state === State.New) return true;
+    const startedToday = card.reps === 1 || card.state === State.Learning;
+    return startedToday && card.lastReview !== null && new Date(card.lastReview).getTime() >= dayStart;
+  };
+  const standings = graph.lessons.map((lesson) => {
+    const items = graph.items.filter((item) => item.lessonId === lesson.id);
+    return { ...lesson, itemCount: items.length, openCount: items.filter(isOpen).length };
+  });
+  const dayNumber = Math.floor(Date.parse(studyDayKey(now)) / 86_400_000);
+  return pickCurrentLesson(standings, dayNumber);
+}
+
+function continueLessonFromGraph(graph: CourseGraph, now = new Date()): ContinueLessonDto | null {
+  const lesson = currentLessonOf(graph, now);
   if (!lesson) return null;
   const course = graph.courses.find((c) => c.id === lesson.courseId);
   if (!course) return null;

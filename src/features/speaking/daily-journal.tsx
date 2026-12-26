@@ -530,6 +530,7 @@ export function DailyJournal() {
       clearRecordedAudio();
       handleResetTimer();
 
+      window.dispatchEvent(new CustomEvent("fluency:speaking-updated"));
       toast.success("عاش! Native rewrite and Egyptian coaching feedback ready.");
     } catch (err) {
       const message =

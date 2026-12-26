@@ -98,8 +98,9 @@ beforeEach(async () => {
 });
 
 describe("MCP get_speaking_plan", () => {
-  it("uses the last lesson, and moves words the learner already said to the back", async () => {
+  it("uses the first lesson still to learn, and moves words the learner already said to the back", async () => {
     await addLesson("Old lesson", ["old word"]);
+    await getDb().update(schema.fsrsCards).set({ state: 2, lastReview: new Date() });
     await addLesson("Session 7: Risk", ["mitigate risk", "trade-off", "asterisk", "rollout", "backlog", "deadline"]);
 
     const before = await call("get_speaking_plan");
@@ -326,5 +327,43 @@ describe("MCP save_speaking_session", () => {
   it("refuses a session without a transcript", async () => {
     expect(await raw("save_speaking_session", session({ transcript: " " }))).toMatchObject({ isError: true });
     expect(await getDb().select().from(schema.speakingSessions)).toHaveLength(0);
+  });
+});
+
+describe("MCP get_today_plan", () => {
+  it("follows the Today page from reviewing to speaking to done", async () => {
+    await getDb().delete(schema.fsrsCards);
+    expect(await call("get_today_plan")).toMatchObject({ next: "add-lesson", lesson: null });
+
+    await addLesson("Session 1", ["mitigate risk"]);
+    await addLesson("Session 2", ["roll out"]);
+    const start = await call("get_today_plan");
+    expect(start).toMatchObject({
+      next: "review",
+      lesson: { title: "Session 1", courseTitle: "Plan Course" },
+      review: { cardsDue: 4, done: false },
+      speak: { done: false },
+    });
+    // The speaking plan is built on the same lesson.
+    expect((await call("get_speaking_plan")).topic).toBe("Session 1");
+
+    const reviewAll = async () => {
+      for (const { cardId, reviewCount } of (await call("get_due_reviews")).cards) {
+        await call("record_review", { cardId, reviewCount, rating: "easy" });
+      }
+    };
+    await reviewAll();
+    const reviewed = await call("get_today_plan");
+    expect(reviewed).toMatchObject({ next: "speak", review: { done: true } });
+
+    await call("save_speaking_session", session());
+    const spoken = await call("get_today_plan");
+    // The mistakes from the conversation became cards: a short review closes the day.
+    expect(spoken).toMatchObject({ next: "review", speak: { done: true } });
+    expect(spoken.minutesToday - reviewed.minutesToday).toBeGreaterThanOrEqual(12);
+    expect(spoken.streakDays).toBeGreaterThan(0);
+
+    await reviewAll();
+    expect(await call("get_today_plan")).toMatchObject({ next: "done", review: { cardsDue: 0, done: true } });
   });
 });

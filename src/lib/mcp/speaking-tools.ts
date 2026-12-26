@@ -77,7 +77,7 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
     {
       title: "Get Today's Speaking Plan",
       description:
-        "Get what the learner should practice speaking now: the topic, words and grammar of their last lesson, words they struggle with, mistakes to stop repeating and weak sounds. Call it when they want to practice speaking or ask what to talk about, then hold the conversation yourself.",
+        "Get what the learner should practice speaking now: the topic, words and grammar of the lesson they are studying today, words they struggle with, mistakes to stop repeating and weak sounds. Call it when they want to practice speaking or ask what to talk about, then hold the conversation yourself.",
       inputSchema: z.object({
         lessonId: z
           .string()
@@ -85,7 +85,7 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
           .min(1)
           .max(100)
           .optional()
-          .describe("Only to practice a lesson other than the last one: its id from list_courses."),
+          .describe("Only to practice a lesson other than today's: its id from list_courses."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

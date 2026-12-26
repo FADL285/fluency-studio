@@ -1,33 +1,47 @@
 import type { DailyPlanSummary } from "@/lib/types/domain";
 
+export type TodayStep = "review" | "speak";
+
 export type NextStep =
   | { kind: "loading" }
   | { kind: "empty-deck" }
-  | { kind: "review"; due: number; minutes: number }
-  | { kind: "caught-up" }
+  | {
+      kind: "path";
+      review: { due: number; minutes: number; done: boolean };
+      speak: { done: boolean };
+      /** The step to do now, or null when today's path is finished. */
+      next: TodayStep | null;
+    }
   | { kind: "unknown" };
 
 /** Average seconds to flip and rate one card. */
 const SECONDS_PER_CARD = 8;
 
 /**
- * Picks the single most useful action for the Today page:
- * review due cards first, then help an empty deck get its first words,
- * otherwise send the learner to speaking practice.
+ * Today's path: review the cards, then speak with the lesson's words. An empty deck gets its
+ * first words instead. Cards already seen today that come back after their ten-minute step
+ * don't reopen the review step.
  */
 export function resolveNextStep(
   loading: boolean,
-  summary: Pick<DailyPlanSummary, "dueCardsCount" | "totalCardsCount"> | null,
+  summary: Pick<
+    DailyPlanSummary,
+    "dueCardsCount" | "secondLookCount" | "totalCardsCount" | "spokeToday"
+  > | null,
 ): NextStep {
   if (!summary) return loading ? { kind: "loading" } : { kind: "unknown" };
+  if (summary.totalCardsCount === 0) return { kind: "empty-deck" };
   const due = summary.dueCardsCount;
-  if (due > 0) {
-    return {
-      kind: "review",
+  const reviewDone = due - (summary.secondLookCount ?? 0) <= 0;
+  const spoke = summary.spokeToday ?? false;
+  return {
+    kind: "path",
+    review: {
       due,
       minutes: Math.max(1, Math.ceil((due * SECONDS_PER_CARD) / 60)),
-    };
-  }
-  if (summary.totalCardsCount === 0) return { kind: "empty-deck" };
-  return { kind: "caught-up" };
+      done: reviewDone,
+    },
+    speak: { done: spoke },
+    next: !reviewDone ? "review" : !spoke ? "speak" : null,
+  };
 }

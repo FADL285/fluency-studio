@@ -167,6 +167,10 @@ export interface UserProfileDto {
 export interface DailyPlanSummary {
   /** Cards to review today: due reviews plus the new cards today's limit still allows. */
   dueCardsCount: number;
+  /** Of those, cards already reviewed today that are back after a short learning step. */
+  secondLookCount?: number;
+  /** Whether the learner finished a speaking session or journal entry today. */
+  spokeToday?: boolean;
   /** Due new cards held back by the daily limit; they come in over the next days. */
   newCardsWaiting?: number;
   /** The learner's daily new-card limit. */

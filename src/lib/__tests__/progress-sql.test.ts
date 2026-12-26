@@ -96,7 +96,7 @@ describe("progress on Postgres", () => {
   it("summarizes a realistic history in Cairo days", async () => {
     const { getProgressForUser } = await import("@/lib/progress/store");
     const progress = await getProgressForUser(
-      { id: USER, name: "Fadl", email: "learner@example.test", isDemoMode: false },
+      { id: USER },
       NOW,
     );
 
@@ -130,6 +130,38 @@ describe("progress on Postgres", () => {
       expect.objectContaining({ id: "course-1", total: 40 }),
     ]);
     expect(progress.courses[0].learned).toBeGreaterThan(10);
+  });
+
+  it("counts speaking and journal days in the minutes and the streak", async () => {
+    const { getProgressForUser } = await import("@/lib/progress/store");
+    const { hasSpokenSince } = await import("@/lib/daily-plan/activity");
+    const user = { id: USER };
+    const dayOf = async (day: string) => {
+      const progress = await getProgressForUser(user, NOW);
+      return { streak: progress.streak, ...progress.history.find((d) => d.day === day) };
+    };
+    // The day with no reviews, which ends the streak.
+    expect(await dayOf("2026-12-10")).toMatchObject({ streak: 9, minutes: 0 });
+    const missedDay = new Date("2026-12-10T17:00:00Z");
+    expect(await hasSpokenSince(db as never, USER, NOW)).toBe(false);
+
+    const session = { userId: USER, topic: "Small talk", transcript: "User: hi", createdAt: missedDay };
+    await db.insert(schema.speakingSessions).values([
+      { ...session, id: "talk-1", durationSec: 300 },
+      // A page left open for ten hours.
+      { ...session, id: "talk-2", durationSec: 36_000 },
+    ]);
+    await db
+      .insert(schema.journalEntries)
+      .values({ id: "journal-1", userId: USER, entryText: "Today I learned", createdAt: missedDay });
+
+    const after = await dayOf("2026-12-10");
+    expect(after).toMatchObject({ reviews: 0, minutes: 5 + 30 + 1 });
+    expect(after.streak).toBeGreaterThan(9);
+    expect(await hasSpokenSince(db as never, USER, missedDay)).toBe(true);
+
+    await db.delete(schema.speakingSessions);
+    await db.delete(schema.journalEntries);
   });
 });
 
@@ -332,7 +364,7 @@ describe("new-card limit in counts", () => {
     expect(tight).toBeLessThan(roomy);
     expect(tight).toBeGreaterThan(0);
     const progress = await getProgressForUser(
-      { id: USER, name: "Fadl", email: "learner@example.test", isDemoMode: false },
+      { id: USER },
       NOW,
       "Africa/Cairo",
     );

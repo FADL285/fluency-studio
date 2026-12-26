@@ -1,11 +1,11 @@
 import "server-only";
-import { and, count, eq, lte } from "drizzle-orm";
-import { countDueWithLimit, NEW_CARD_STATE } from "@/lib/fsrs/daily-limit";
+import { and, count, eq, lte, sql } from "drizzle-orm";
+import { countDueWithLimit, NEW_CARD_STATE, startOfDayInTimeZone } from "@/lib/fsrs/daily-limit";
 import { getDailyPacing } from "@/lib/fsrs/review-settings";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { getCourseHomeForUser } from "@/lib/courses/store";
-import { getStudyActivity } from "@/lib/daily-plan/activity";
+import { getStudyActivity, hasSpokenSince, utc } from "@/lib/daily-plan/activity";
 import { getBenchmarksForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
 import type { WeaknessInsightDto } from "@/lib/ielts/types";
 import type { DailyPlanSummary } from "@/lib/types/domain";
@@ -21,7 +21,7 @@ export interface DailyPlanResponse extends DailyPlanSummary {
  * and the learner's course home.
  */
 export async function buildDailyPlan(
-  user: AuthenticatedUser,
+  user: Pick<AuthenticatedUser, "id">,
   timeZone = "UTC",
 ): Promise<DailyPlanResponse> {
   const now = new Date();
@@ -34,9 +34,11 @@ export async function buildDailyPlan(
   ]);
 
   const db = getDb();
-  const [dueRows, totalRows, profileRows, activity] = await Promise.all([
+  const dayStart = startOfDayInTimeZone(now, timeZone);
+  const seenToday = sql<boolean>`coalesce(${schema.fsrsCards.lastReview} >= ${utc(dayStart)}, false)`;
+  const [dueRows, totalRows, profileRows, activity, spokeToday] = await Promise.all([
     db
-      .select({ state: schema.fsrsCards.state, due: count() })
+      .select({ state: schema.fsrsCards.state, seenToday, due: count() })
       .from(schema.fsrsCards)
       .where(
         and(
@@ -44,7 +46,8 @@ export async function buildDailyPlan(
           lte(schema.fsrsCards.due, now),
         ),
       )
-      .groupBy(schema.fsrsCards.state),
+      // By position: the day start is a bound parameter, so repeating it would not match the select.
+      .groupBy(sql`1`, sql`2`),
     db
       .select({ total: count() })
       .from(schema.fsrsCards)
@@ -59,20 +62,25 @@ export async function buildDailyPlan(
       console.error("[daily-plan] study activity unavailable", error);
       return { streakCount: 0, weeklyMinutes: 0 };
     }),
+    hasSpokenSince(db, user.id, dayStart),
   ]);
 
   const profileRow = profileRows[0];
 
   let dueNew = 0;
   let dueReviews = 0;
+  let secondLook = 0;
   for (const row of dueRows) {
     if (row.state === NEW_CARD_STATE) dueNew += Number(row.due);
     else dueReviews += Number(row.due);
+    if (row.state !== NEW_CARD_STATE && row.seenToday) secondLook += Number(row.due);
   }
   const limited = countDueWithLimit({ dueReviews, dueNew, newLeft: pacing.newLeft });
 
   const summary: DailyPlanSummary = {
     dueCardsCount: limited.due,
+    secondLookCount: secondLook,
+    spokeToday,
     newCardsWaiting: limited.newHeldBack,
     newCardsPerDay: pacing.settings.newCardsPerDay,
     totalCardsCount: Number(totalRows[0]?.total ?? 0),

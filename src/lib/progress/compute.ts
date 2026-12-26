@@ -109,7 +109,7 @@ export function buildProgress(input: ProgressInputs): Omit<ProgressResponse, "re
     week: {
       minutes: toMinutes(weekMs),
       reviews: lastWeek.reduce((sum, d) => sum + d.reviews, 0),
-      activeDays: lastWeek.filter((d) => d.reviews > 0).length,
+      activeDays: lastWeek.filter((d) => d.minutes > 0).length,
     },
     history,
     forecast,
