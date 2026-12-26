@@ -919,7 +919,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
 
           {/* Always on screen, however long the card is: show the answer, then rate it */}
           <div
-            data-review-actions="true"
+            data-page-actions="true"
             className={cn(
               "sticky z-30 rounded-2xl border border-border bg-surface/95 p-2.5 shadow-lg backdrop-blur-md",
               "bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4",

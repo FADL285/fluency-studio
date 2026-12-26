@@ -248,7 +248,7 @@ export function rankWeaknessInsights(
             .map((s) => `${s.phonemeOrPattern} in "${s.exampleWord}" (${s.errorCount}x)`)
         : ["/θ/ in think", "/p/ in deploy"],
     recommendedAction: "Practice 3-sentence weak sound micro-drills in Voice Lab",
-    route: "/speak",
+    route: "/speak?tab=sounds",
   });
 
   // 2. Vocabulary struggle + lapsed FSRS signal
