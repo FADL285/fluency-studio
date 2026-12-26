@@ -7,12 +7,12 @@ import { schema } from "@/lib/db";
 export const STUDY_TIME_ZONE = "Africa/Cairo";
 
 /** Reviews without a recorded duration count as this long. */
-export const DEFAULT_REVIEW_MS = 20_000;
+const DEFAULT_REVIEW_MS = 20_000;
 /** One review never counts for more than this, so an idle open card can't inflate minutes. */
-export const MAX_REVIEW_MS = 120_000;
+const MAX_REVIEW_MS = 120_000;
 
 /** One conversation never counts for more than this, however long the page stayed open. */
-export const MAX_SPEAKING_MS = 30 * 60_000;
+const MAX_SPEAKING_MS = 30 * 60_000;
 /** A journal entry stores no duration: it is a one-minute sprint. */
 const JOURNAL_ENTRY_MS = 60_000;
 
