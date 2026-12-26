@@ -810,10 +810,23 @@ function currentLessonOf(
     const card = graph.cardsByKey.get(cardKey(item.itemType, item.itemId));
     return card !== undefined && (card.state === State.New || startedToday.has(card.id));
   };
-  const standings = graph.lessons.map((lesson) => {
-    const items = graph.items.filter((item) => item.lessonId === lesson.id);
-    return { ...lesson, itemCount: items.length, openCount: items.filter(isOpen).length };
-  });
+  // An item in several lessons is open in one of them, the first of the oldest course: the
+  // review queue starts it there (see putNewCardsInOrder).
+  const courseAge = new Map(
+    graph.courses
+      .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
+      .map((course, index) => [course.id, index]),
+  );
+  const ageOf = (lesson: LessonRecord) => courseAge.get(lesson.courseId) ?? courseAge.size;
+  const placed = new Set<string>();
+  const standings = graph.lessons
+    .toSorted((a, b) => ageOf(a) - ageOf(b) || a.position - b.position)
+    .map((lesson) => {
+      const items = graph.items.filter((item) => item.lessonId === lesson.id);
+      const own = items.filter((item) => !placed.has(cardKey(item.itemType, item.itemId)));
+      for (const item of own) placed.add(cardKey(item.itemType, item.itemId));
+      return { ...lesson, itemCount: items.length, openCount: own.filter(isOpen).length };
+    });
   const dayNumber = Math.floor(Date.parse(studyDayKey(now)) / 86_400_000);
   return pickCurrentLesson(standings, dayNumber);
 }

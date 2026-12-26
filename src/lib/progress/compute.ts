@@ -45,10 +45,15 @@ export interface ProgressInputs {
 }
 
 /** One decimal place is enough for minutes and keeps the goal ring moving after one card. */
-function toMinutes(ms: number): number {
-  if (ms <= 0) return 0;
+function toMinutes(ms: number, studied = ms > 0): number {
+  if (!studied) return 0;
   // Never rounded down to nothing: a day with one quick review is still a study day.
   return Math.max(0.1, Math.round(ms / 6_000) / 10);
+}
+
+/** A day with a review counts as studied even when the review stored no time. */
+function dayMinutes(day: DayAggregate | undefined): number {
+  return day ? toMinutes(day.ms, day.ms > 0 || day.reviews > 0) : 0;
 }
 
 /** Turns per-day and per-state aggregates into the progress page payload. */
@@ -68,7 +73,7 @@ export function buildProgress(input: ProgressInputs): Omit<ProgressResponse, "re
   for (let offset = HISTORY_DAYS - 1; offset >= 0; offset -= 1) {
     const day = shiftDayKey(todayKey, -offset);
     const row = byDay.get(day);
-    history.push({ day, reviews: row?.reviews ?? 0, minutes: toMinutes(row?.ms ?? 0) });
+    history.push({ day, reviews: row?.reviews ?? 0, minutes: dayMinutes(row) });
   }
 
   const lastWeek = history.slice(-7);
@@ -103,7 +108,7 @@ export function buildProgress(input: ProgressInputs): Omit<ProgressResponse, "re
     timeZone: input.timeZone,
     todayKey,
     today: {
-      minutes: toMinutes(today?.ms ?? 0),
+      minutes: dayMinutes(today),
       reviews: today?.reviews ?? 0,
       goalMinutes: input.goalMinutes,
     },

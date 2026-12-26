@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, like } from "drizzle-orm";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
 import { saveWords } from "@/lib/capture/save-words";
@@ -371,11 +371,34 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
 /**
  * Finalizes and persists a speaking session, its extracted corrections, and detected weak sounds.
  */
+/** The last session saved under an id that starts with `idPrefix`, with its corrections in order. */
+export async function findLastSession(userId: string, idPrefix: string) {
+  const { speakingCorrections, speakingSessions } = schema;
+  const db = getDb();
+  const [session] = await db
+    .select()
+    .from(speakingSessions)
+    .where(and(eq(speakingSessions.userId, userId), like(speakingSessions.id, `${idPrefix}%`)))
+    .orderBy(desc(speakingSessions.createdAt))
+    .limit(1);
+  if (!session) return null;
+  const corrections = await db
+    .select()
+    .from(speakingCorrections)
+    .where(and(eq(speakingCorrections.userId, userId), eq(speakingCorrections.sessionId, session.id)))
+    .orderBy(desc(speakingCorrections.createdAt));
+  return { ...session, corrections };
+}
+
 export async function saveSpeakingSessionForUser(params: {
   /** Set to make a repeated save fail instead of adding the session twice. */
   id?: string;
   /** With `id`: a repeated save replaces the session and its corrections instead of failing. */
   replace?: boolean;
+  /** When the learner spoke, if not now. */
+  createdAt?: Date;
+  /** False when this conversation's sounds were counted before: then they are only read. */
+  countWeakSounds?: boolean;
   userId: string;
   personaId: SpeakingPersonaId;
   mode: "live" | "push_to_talk" | "ielts_mock" | "text";
@@ -398,6 +421,7 @@ export async function saveSpeakingSessionForUser(params: {
   cardItemIds: string[];
 }> {
   const now = new Date();
+  const spokenAt = params.createdAt ?? now;
   const persona = getPersonaById(params.personaId);
   const sessionId = params.id ?? crypto.randomUUID();
 
@@ -412,7 +436,7 @@ export async function saveSpeakingSessionForUser(params: {
     estimatedBand: params.estimatedBand,
     cefrEstimate: params.cefrEstimate,
     feedbackAr: params.summaryAr,
-    createdAt: now.toISOString(),
+    createdAt: spokenAt.toISOString(),
   };
 
   const savedLemmas = await getSavedCorrectionLemmaSet(params.userId);
@@ -429,7 +453,7 @@ export async function saveSpeakingSessionForUser(params: {
       severity: item.severity,
       savedToFsrs: savedLemmas.has(normalizeLemma(item.correctedSentence)),
       // Lists show the newest first, so this keeps them in the order they were reported.
-      createdAt: new Date(now.getTime() - idx).toISOString(),
+      createdAt: new Date(spokenAt.getTime() - idx).toISOString(),
     }),
   );
 
@@ -447,7 +471,7 @@ export async function saveSpeakingSessionForUser(params: {
     estimatedBand: session.estimatedBand,
     cefrEstimate: session.cefrEstimate,
     feedbackAr: session.feedbackAr,
-    createdAt: now,
+    createdAt: spokenAt,
   };
   const sessionInsert = params.replace
     ? db
@@ -487,7 +511,8 @@ export async function saveSpeakingSessionForUser(params: {
       : [];
 
   // All or nothing, so a retry never finds a session without its corrections, sounds and cards.
-  const inserts = [...oldCorrections, ...correctionInserts, ...weakSoundQueries(params.userId, params.detectedWeakSounds)];
+  const newSounds = params.countWeakSounds === false ? [] : params.detectedWeakSounds;
+  const inserts = [...oldCorrections, ...correctionInserts, ...weakSoundQueries(params.userId, newSounds)];
   let cardItemIds: string[] = [];
   if (params.cards && params.cards.length > 0) {
     const saved = await saveWords({

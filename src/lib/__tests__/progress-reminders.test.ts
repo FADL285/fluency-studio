@@ -49,6 +49,8 @@ describe("buildProgress", () => {
     const p = buildProgress({ ...base, days: [{ day: "2026-12-19", reviews: 1, ms: 2_000 }] });
     expect(p.history.at(-1)).toEqual({ day: "2026-12-19", reviews: 1, minutes: 0.1 });
     expect(p.week.activeDays).toBe(1);
+    const untimed = buildProgress({ ...base, days: [{ day: "2026-12-19", reviews: 1, ms: 0 }] });
+    expect(untimed.week.activeDays).toBe(1);
   });
 
   it("groups card states and computes the recall rate", () => {
