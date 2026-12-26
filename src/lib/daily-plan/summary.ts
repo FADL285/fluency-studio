@@ -3,14 +3,11 @@ import { and, count, eq, lte } from "drizzle-orm";
 import { countDueWithLimit, NEW_CARD_STATE } from "@/lib/fsrs/daily-limit";
 import { getDailyPacing } from "@/lib/fsrs/review-settings";
 import type { AuthenticatedUser } from "@/lib/auth/session";
-import {
-  computeOverallCefr,
-  getDb,
-  schema,
-} from "@/lib/db";
+import { getDb, schema } from "@/lib/db";
 import { getCourseHomeForUser } from "@/lib/courses/store";
 import { getStudyActivity } from "@/lib/daily-plan/activity";
 import { getBenchmarksForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
+import { DEFAULT_CEFR_BY_SKILL, computeOverallCefr, isLevelSet } from "@/lib/levels";
 import type { WeaknessInsightDto } from "@/lib/ielts/types";
 import type { DailyPlanSummary } from "@/lib/types/domain";
 
@@ -66,12 +63,7 @@ export async function buildDailyPlan(
   ]);
 
   const profileRow = profileRows[0];
-  const cefrBySkill = profileRow?.cefrBySkill ?? {
-    reading: "B2",
-    listening: "B2",
-    writing: "B1",
-    speaking: "B1",
-  };
+  const cefrBySkill = profileRow?.cefrBySkill ?? DEFAULT_CEFR_BY_SKILL;
 
   let dueNew = 0;
   let dueReviews = 0;
@@ -87,6 +79,7 @@ export async function buildDailyPlan(
     newCardsPerDay: pacing.settings.newCardsPerDay,
     totalCardsCount: Number(totalRows[0]?.total ?? 0),
     hasBandEvidence: weaknessData.hasBandEvidence,
+    levelKnown: weaknessData.hasBandEvidence || isLevelSet(cefrBySkill),
     courseHome,
     streakCount: activity.streakCount,
     weeklyMinutes: activity.weeklyMinutes,

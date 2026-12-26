@@ -89,6 +89,7 @@ export default function TodayHomePage() {
   const overallCefr = summary?.overallCefr ?? "B2";
   const estimatedBand = summary?.estimatedIeltsBand ?? 7.0;
   const hasBandEvidence = summary?.hasBandEvidence ?? false;
+  const levelKnown = summary?.levelKnown ?? hasBandEvidence;
   const insights = summary?.weaknessInsights ?? [];
   const nextStep = resolveNextStep(loading, summary);
 
@@ -309,19 +310,26 @@ export default function TodayHomePage() {
             </span>
             {loading ? (
               <div className="h-7 w-24 rounded bg-surface-muted motion-safe:animate-pulse" />
-            ) : hasBandEvidence ? (
-              <span className="font-display text-2xl font-semibold text-ink">
-                {overallCefr}{" "}
-                <span className="text-sm font-normal text-ink-muted">
-                  · IELTS {estimatedBand.toFixed(1)} → {targetBand.toFixed(1)}
-                </span>
-              </span>
+            ) : levelKnown ? (
+              <Link
+                href="/settings#level"
+                aria-label={`Your level is ${overallCefr}. Change it`}
+                className="font-display text-2xl font-semibold text-ink hover:text-primary"
+              >
+                {overallCefr}
+                {hasBandEvidence ? (
+                  <span className="text-sm font-normal text-ink-muted">
+                    {" "}
+                    · IELTS {estimatedBand.toFixed(1)} → {targetBand.toFixed(1)}
+                  </span>
+                ) : null}
+              </Link>
             ) : (
               <Link
-                href="/ielts?tab=placement"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                href="/settings#level"
+                className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary hover:underline"
               >
-                Find your level (15 min)
+                Set your level
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>
             )}

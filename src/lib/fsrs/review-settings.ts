@@ -72,6 +72,8 @@ export interface DailyPacing {
   settings: ReviewSettings;
   /** New cards still allowed today. */
   newLeft: number;
+  /** New cards already started today. */
+  introducedToday: number;
 }
 
 /** Settings plus how many new cards the learner may still start today. */
@@ -81,9 +83,13 @@ export async function getDailyPacing(
   now: Date = new Date(),
 ): Promise<DailyPacing> {
   const since = startOfDayInTimeZone(now, timeZone);
-  const [settings, introduced] = await Promise.all([
+  const [settings, introducedToday] = await Promise.all([
     getReviewSettings(userId),
     countNewIntroducedSince(userId, since),
   ]);
-  return { settings, newLeft: newCardsLeftToday(settings.newCardsPerDay, introduced) };
+  return {
+    settings,
+    newLeft: newCardsLeftToday(settings.newCardsPerDay, introducedToday),
+    introducedToday,
+  };
 }

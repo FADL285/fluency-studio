@@ -10,3 +10,8 @@ Words that mean one exact thing in this app, and the module that decides it.
   Decided in `src/lib/speaking/weak-sounds.ts`.
 - **Due card**: a flashcard whose next review time has passed. One word can have up to
   three cards, each with its own schedule. See `src/lib/fsrs/siblings.ts`.
+- **Level**: the learner's one CEFR level, the average of their skills. It is a guess until
+  they pick one or take a test in the app. Decided in `src/lib/levels.ts`.
+- **New-card order**: which never-rated cards start today. Course words first, with equal
+  shares for each course, then other words by level. Decided in
+  `src/lib/fsrs/new-card-order.ts`.

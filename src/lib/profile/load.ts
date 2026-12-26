@@ -3,16 +3,10 @@ import { eq } from "drizzle-orm";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import { isInviteOnlyMode, isOwnerEmail } from "@/lib/auth/invitations";
 import { getDb, isDemoMode, schema } from "@/lib/db";
+import { DEFAULT_CEFR_BY_SKILL } from "@/lib/levels";
 import type { UserProfileDto } from "@/lib/types/domain";
 
 type ProfileRow = typeof schema.userProfile.$inferSelect;
-
-const DEFAULT_CEFR_BY_SKILL = {
-  reading: "B2",
-  listening: "B2",
-  writing: "B1",
-  speaking: "B1",
-} as const;
 
 /** The learner's profile, created with defaults on first read. */
 export async function getProfileForUser(user: AuthenticatedUser): Promise<UserProfileDto> {

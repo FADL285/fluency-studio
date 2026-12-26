@@ -3,7 +3,6 @@ import { and, cosineDistance, desc, eq, isNotNull, isNull, or, sql } from "drizz
 import { cosineSimilarity, generateEmbedding768 } from "@/lib/ai/embeddings";
 import { listCurriculumUnitsForUser } from "@/lib/curriculum/store";
 import {
-  computeOverallCefr,
   getDb,
   rowToFsrsCardDto,
   rowToGrammarDto,
@@ -24,6 +23,7 @@ import {
   getIeltsAttemptsForUser,
   getWeaknessInsightsForUser,
 } from "@/lib/ielts/store";
+import { DEFAULT_CEFR_BY_SKILL, computeOverallCefr } from "@/lib/levels";
 import { getSpeakingOverviewForUser } from "@/lib/speaking/store";
 import type {
   CefrLevel,
@@ -101,12 +101,7 @@ export async function buildRagContextAndRetrieve(
     getWeaknessInsightsForUser(userId),
   ]);
 
-  let profileCefrBySkill: Record<string, CefrLevel> = {
-    reading: "B2",
-    listening: "B2",
-    writing: "B1",
-    speaking: "B1",
-  };
+  let profileCefrBySkill: Record<string, CefrLevel> = DEFAULT_CEFR_BY_SKILL;
   let targetIeltsBand = 8.0;
   let ieltsTrack: IeltsTrack = "general";
   let allVocab: VocabItemDto[] = [];

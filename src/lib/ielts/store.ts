@@ -192,7 +192,11 @@ export async function saveBenchmarkForUser(
     createdAt: now,
   });
 
-  if (input.source === "placement" || input.source === "built_in_efset_full") {
+  const isInAppTest =
+    input.source === "placement" ||
+    input.source === "built_in_efset_quick" ||
+    input.source === "built_in_efset_full";
+  if (isInAppTest) {
     const [profile] = await db
       .select()
       .from(schema.userProfile)
@@ -200,6 +204,9 @@ export async function saveBenchmarkForUser(
       .limit(1);
     if (profile) {
       const nextSkills = { ...profile.cefrBySkill };
+      // No test asks the learner to speak, so speaking follows the overall result instead of
+      // staying on a guess that pulls the level up or down.
+      nextSkills.speaking = input.cefrLevel;
       for (const skill of ["reading", "listening", "writing", "speaking"] as const) {
         if (typeof input.skillScores[skill] === "number") {
           nextSkills[skill] = toStandardCefr(

@@ -180,6 +180,8 @@ export interface DailyPlanSummary {
   totalCardsCount?: number;
   /** False until an IELTS attempt or benchmark exists, so the UI can hide a guessed band. */
   hasBandEvidence?: boolean;
+  /** The learner took a test or picked a level; false while `overallCefr` is the starting guess. */
+  levelKnown?: boolean;
   /** The learner's own courses; null when course data could not be loaded. */
   courseHome?: {
     courseCount: number;
