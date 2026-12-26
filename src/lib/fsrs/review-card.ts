@@ -1,5 +1,6 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { Rating } from "ts-fsrs";
 import { getDb, rowToFsrsCardDto, schema } from "@/lib/db";
 import { reviewFsrsCard } from "@/lib/fsrs/scheduler";
 import { shouldEnsureSiblings } from "@/lib/fsrs/siblings";
@@ -17,7 +18,7 @@ interface CardReview {
    * was asked. A repeated request finds one more and is a duplicate, however late it arrives.
    */
   expectedReps?: number;
-  /** Leave a card that isn't due alone. */
+  /** Leave a card that isn't due alone, unless it was just forgotten and is being tried again. */
   onlyIfDue?: boolean;
 }
 
@@ -90,7 +91,11 @@ async function tryReview(
   if (review.expectedReps !== undefined && review.expectedReps !== cardRow.reps) {
     return { status: "duplicate", card: rowToFsrsCardDto(cardRow) };
   }
-  if (review.onlyIfDue && cardRow.due.getTime() > now.getTime()) {
+  if (
+    review.onlyIfDue &&
+    cardRow.due.getTime() > now.getTime() &&
+    !(await wasForgottenLast(userId, cardId))
+  ) {
     return { status: "not_due", card: rowToFsrsCardDto(cardRow) };
   }
 
@@ -168,6 +173,17 @@ async function tryReview(
   }
 
   return { status: "reviewed", card: nextCard, revlog };
+}
+
+/** Whether the card's latest answer was Again, so the learner should try it again in this session. */
+async function wasForgottenLast(userId: string, cardId: string): Promise<boolean> {
+  const [last] = await getDb()
+    .select({ rating: schema.reviewLogs.rating })
+    .from(schema.reviewLogs)
+    .where(and(eq(schema.reviewLogs.userId, userId), eq(schema.reviewLogs.cardId, cardId)))
+    .orderBy(desc(schema.reviewLogs.reviewedAt))
+    .limit(1);
+  return last?.rating === Rating.Again;
 }
 
 /**

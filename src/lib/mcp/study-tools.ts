@@ -75,7 +75,7 @@ const dueReviewsSchema = z.object({
 
 const recordReviewSchema = z.object({
   cardId: id.describe("cardId from get_due_reviews."),
-  reviewCount: z.number().int().nonnegative().describe("The card's reviewCount from get_due_reviews."),
+  reviewCount: z.number().int().nonnegative().describe("The card's reviewCount from get_due_reviews, or from record_review when asking it again."),
   rating: z
     .enum(["again", "hard", "good", "easy"])
     .describe("again: forgot or wrong. hard: right with real effort. good: right. easy: right at once."),
@@ -246,7 +246,7 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     {
       title: "Get Due Reviews",
       description:
-        "Get the cards the learner should review now, within their daily limit of new cards, to quiz them in chat. Each card includes its answer: ask first, and don't show the answer before the learner tries. After each answer, save the result with record_review.",
+        "Get the cards the learner should review now, within their daily limit of new cards, to quiz them in chat. Each card includes its answer: ask first, and don't show the answer before the learner tries. After each answer, save the result with record_review, and ask a forgotten card again a few cards later.",
       inputSchema: dueReviewsSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -271,7 +271,7 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     {
       title: "Record a Review Result",
       description:
-        "Save how well the learner answered one card from get_due_reviews, and schedule its next review. Call it once per card, only after the learner really answered. Repeating a call never rates the card twice.",
+        "Save how well the learner answered one card from get_due_reviews, and schedule its next review. Call it once per answer, only after the learner really answered. A card rated again comes back in the same session, as in the app: ask it once more after a few other cards, until the learner gets it right. Repeating a call never rates the card twice.",
       inputSchema: recordReviewSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -285,7 +285,16 @@ export function registerStudyTools(server: McpServer, userId: string): void {
             : "This card isn't due yet.";
         return ok({ status: "not_recorded", reason, nextReviewDue: result.card.due });
       }
-      return ok({ status: "recorded", rating, nextReviewDue: result.card.due });
+      const recorded = { status: "recorded", rating, nextReviewDue: result.card.due };
+      if (rating !== "again") return ok(recorded);
+      return ok({
+        ...recorded,
+        askAgain: {
+          cardId,
+          reviewCount: result.card.reps,
+          when: "After about 4 other cards, or at the end if fewer are left. Don't wait for nextReviewDue.",
+        },
+      });
     },
   );
 }

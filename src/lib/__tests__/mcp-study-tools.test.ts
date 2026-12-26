@@ -252,6 +252,30 @@ describe("MCP reviews", () => {
     expect(logs).toHaveLength(1);
   });
 
+  it("lets a forgotten card be asked again in the same session, until it is remembered", async () => {
+    const { lesson } = await call("add_lesson", {
+      courseTitle: "Forgotten Course",
+      createCourse: true,
+      lessonTitle: "Session 1",
+      words: [word("slip my mind")],
+    });
+    const { cardId } = (await call("get_due_reviews", { lessonId: lesson.id })).cards[0];
+    const rate = (reviewCount: number, rating: string) => call("record_review", { cardId, reviewCount, rating });
+
+    const forgotten = await rate(0, "again");
+    expect(forgotten).toMatchObject({ status: "recorded", askAgain: { cardId, reviewCount: 1 } });
+    // Its next review is a minute away, but the second try counts now, and only once.
+    expect(new Date(forgotten.nextReviewDue).getTime()).toBeGreaterThan(Date.now());
+    const remembered = await rate(1, "good");
+    expect(remembered).toMatchObject({ status: "recorded" });
+    expect(remembered).not.toHaveProperty("askAgain");
+    // A word just forgotten comes back in ten minutes, not the next day.
+    const waitMs = new Date(remembered.nextReviewDue).getTime() - Date.now();
+    expect(waitMs).toBeLessThan(11 * 60_000);
+    expect(await rate(1, "good")).toMatchObject({ status: "not_recorded" });
+    expect(await rate(2, "good")).toMatchObject({ status: "not_recorded", reason: "This card isn't due yet." });
+  });
+
   it("leaves listening cards out unless the chat can play them", async () => {
     const { lesson } = await call("add_lesson", {
       courseTitle: "Listening Course",
