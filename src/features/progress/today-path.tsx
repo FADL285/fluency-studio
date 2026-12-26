@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Layers, Mic, NotebookPen } from "lucide-react";
+import { ArrowRight, CheckCircle2, Layers, ListChecks, Mic, NotebookPen } from "lucide-react";
 import type { NextStep, TodayStep } from "@/lib/daily-plan/next-step";
 import type { DailyPlanSummary } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
@@ -7,9 +7,9 @@ import { cn } from "@/lib/utils";
 type Path = Extract<NextStep, { kind: "path" }>;
 type Lesson = NonNullable<NonNullable<DailyPlanSummary["courseHome"]>["continueLesson"]>;
 
-/** Today in order: the lesson, its cards, then talking with its words. One step stands out. */
+/** Today in order: the lesson, its cards, a finished lesson's quiz, then talking with its words. One step stands out. */
 export function TodayPath({ path, lesson }: { path: Path; lesson: Lesson | null }) {
-  const { review, speak, next } = path;
+  const { review, quiz, speak, next } = path;
   const lessonIsEmpty = lesson?.itemCount === 0;
   return (
     <div className="flex flex-col gap-4">
@@ -60,6 +60,17 @@ export function TodayPath({ path, lesson }: { path: Path; lesson: Lesson | null 
               : `About ${review.minutes} ${review.minutes === 1 ? "minute" : "minutes"}`
           }
         />
+        {quiz ? (
+          <PathStep
+            step="quiz"
+            next={next}
+            done={quiz.done}
+            href={quiz.done ? `/lessons/${quiz.lessonId}` : `/lessons/${quiz.lessonId}/quiz`}
+            icon={ListChecks}
+            title={`Quiz: ${quiz.lessonTitle}`}
+            detail={quiz.done ? "Done" : "You've met all its words. About 2 minutes"}
+          />
+        ) : null}
         <PathStep
           step="speak"
           next={next}

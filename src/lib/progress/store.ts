@@ -101,6 +101,7 @@ async function loadDays(
       reviews: sql<number>`count(*) filter (where kind = 'review')`,
       ms: sql<number>`sum(ms)`,
       speakingMs: sql<number>`coalesce(sum(ms) filter (where kind = 'speaking'), 0)`,
+      quizMs: sql<number>`coalesce(sum(ms) filter (where kind = 'quiz'), 0)`,
       listeningMs: sql<number>`coalesce(sum(ms) filter (where kind = 'listening'), 0)`,
     })
     .from(studyEvents(userId))
@@ -113,6 +114,7 @@ async function loadDays(
     ms: Number(r.ms),
     speakingMs: Number(r.speakingMs),
     listeningMs: Number(r.listeningMs),
+    quizMs: Number(r.quizMs),
   }));
 }
 

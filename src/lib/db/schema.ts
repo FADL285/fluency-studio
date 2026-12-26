@@ -888,6 +888,26 @@ export const lessonItems = pgTable(
   ],
 );
 
+/** Finished quizzes at the end of a lesson. */
+export const lessonQuizzes = pgTable(
+  "lesson_quizzes",
+  {
+    /** Made by the page, so sending the same result again never saves it twice. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Null once the lesson is removed: the study time still counts. */
+    lessonId: text("lesson_id").references(() => courseLessons.id, { onDelete: "set null" }),
+    /** Questions answered right at the first try. */
+    correct: integer("correct").notNull(),
+    total: integer("total").notNull(),
+    durationSec: integer("duration_sec").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("lesson_quizzes_user_idx").on(t.userId, t.createdAt)],
+);
+
 // ============================================================================
 // 29: Review pacing (daily new-card limit and session size)
 // ============================================================================

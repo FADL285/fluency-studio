@@ -1,12 +1,26 @@
-import type { CefrLevel, GrammarNoteDto, VocabItemDto } from "@/lib/types/domain";
+import type { CefrLevel, FsrsItemType, GrammarNoteDto, VocabItemDto } from "@/lib/types/domain";
 
 export interface CourseProgressCounts {
   wordCount: number;
   grammarCount: number;
   /** Cards from this course/lesson that are due now. */
   dueCount: number;
+  /** Items never answered in Review yet. */
+  newCount: number;
   /** Cards the learner already remembers for a week or more. */
   learnedCount: number;
+}
+
+/** A word or rule a quiz asked about. */
+export interface QuizItem {
+  itemType: Extract<FsrsItemType, "vocab" | "grammar">;
+  itemId: string;
+}
+
+export interface LessonQuizResult {
+  /** Questions answered right at the first try. */
+  correct: number;
+  total: number;
 }
 
 export interface CourseSummaryDto extends CourseProgressCounts {
@@ -24,6 +38,8 @@ export interface LessonSummaryDto extends CourseProgressCounts {
   title: string;
   position: number;
   updatedAt: string;
+  /** The last quiz taken on this lesson, or null. */
+  lastQuiz: LessonQuizResult | null;
 }
 
 export interface CourseDetailDto {
@@ -53,6 +69,13 @@ export interface ContinueLessonDto {
   lessonTitle: string;
   dueCount: number;
   itemCount: number;
+}
+
+/** The lesson quiz on Today: the one taken today, or the next lesson that is ready for one. */
+export interface TodayQuizDto {
+  lessonId: string;
+  lessonTitle: string;
+  done: boolean;
 }
 
 /** A word or phrase pulled out of class slides, before the learner saves it. */

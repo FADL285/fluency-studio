@@ -10,6 +10,7 @@ import { getReminderTimeZone } from "@/lib/reminders/store";
 /** What to do for each step of the path, in tools the assistant has. */
 const DO_NEXT = {
   review: "Quiz them on their cards: get_due_reviews, then record_review after each answer.",
+  quiz: "Quiz them on the lesson in quiz: get_lesson for its words and rules, about 8 questions, one at a time, then save_lesson_quiz.",
   speak: "Have a conversation that uses the lesson's words: get_speaking_plan, then save_speaking_session at the end.",
   done: "Today's path is finished. Tell them so, and offer more speaking only if they want it.",
   "add-lesson": "They have no cards yet. Offer to save their first lesson with add_lesson, or a word with save_vocabulary_item.",
@@ -22,7 +23,7 @@ export function registerTodayTool(server: McpServer, userId: string): void {
     {
       title: "Get Today's Plan",
       description:
-        "Get what the learner should do today, as their Today page shows it: the lesson whose turn it is, whether reviewing and speaking are done, the next step, and minutes toward the daily goal (reviews, speaking, and listening in the app's Media section). Listening cards are not counted, because they need the app. Call it when they ask what to study, how today is going, or want to start studying without saying what.",
+        "Get what the learner should do today, as their Today page shows it: the lesson whose turn it is, whether reviewing, the lesson quiz (on days that have one) and speaking are done, the next step, and minutes toward the daily goal (reviews, speaking, and listening in the app's Media section). Listening cards are not counted, because they need the app. Call it when they ask what to study, how today is going, or want to start studying without saying what.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -50,6 +51,7 @@ export function registerTodayTool(server: McpServer, userId: string): void {
         next,
         doNext: DO_NEXT[next],
         review: { cardsDue: step.review.due, aboutMinutes: step.review.minutes, done: step.review.done },
+        quiz: step.quiz,
         speak: step.speak,
         ...shared,
       });

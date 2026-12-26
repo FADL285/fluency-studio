@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST as mcpPost } from "@/app/api/mcp/route";
 import { DEMO_USER } from "@/lib/auth/session";
@@ -7,6 +7,8 @@ import { getDb, schema } from "@/lib/db";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
 import { needsTeaching } from "@/lib/fsrs/teach-first";
 import { DEFAULT_CEFR_BY_SKILL, sameLevelForAllSkills } from "@/lib/levels";
+import { getProgressForUser } from "@/lib/progress/store";
+import { addDemoUser } from "./fixtures/demo-user";
 
 /** The course and review tools, called through the MCP endpoint on the demo database. */
 vi.mock("next/server", async (importOriginal) => {
@@ -359,5 +361,65 @@ describe("MCP reviews", () => {
       add_lesson: false,
       record_review: false,
     });
+  });
+});
+
+describe("the lesson quiz", () => {
+  it("is ready once every word was met, counts as study time, and brings what was missed closer", async () => {
+    const terms = ["quiz one", "quiz two", "quiz three"];
+    const { lesson } = await call("add_lesson", {
+      courseTitle: "Quiz Course", createCourse: true, lessonTitle: "Session 1", words: terms.map(word),
+    });
+    const summary = async () =>
+      (await call("list_courses")).courses.flatMap((course: { lessons: { id: string }[] }) => course.lessons)
+        .find(({ id }: { id: string }) => id === lesson.id);
+    const quizOnToday = async () => (await call("get_today_plan")).quiz;
+    expect(await summary()).toMatchObject({ newCount: 3, lastQuiz: null });
+    expect(await quizOnToday()).toBeNull();
+
+    // Met and remembered: the next review is 10 days away.
+    const db = getDb();
+    const inTenDays = new Date(Date.now() + 10 * 86_400_000);
+    const items = await Promise.all(terms.map(async (term) => (await cardsFor(term)).item));
+    await db
+      .update(schema.fsrsCards)
+      .set({ state: 2, reps: 3, due: inTenDays, lastReview: new Date() })
+      .where(inArray(schema.fsrsCards.itemId, items.map(({ id }) => id)));
+    expect(await quizOnToday()).toEqual({ lessonId: lesson.id, lessonTitle: "Session 1", done: false });
+
+    const before = (await getProgressForUser(DEMO_USER)).today;
+    const quiz = {
+      lessonId: lesson.id, correct: 2, total: 3, durationMinutes: 2,
+      missed: [{ itemType: "vocab", itemId: items[0]!.id }, { itemType: "vocab", itemId: "someone-elses" }],
+    };
+    expect(await call("save_lesson_quiz", quiz)).toEqual({ status: "saved" });
+    const daysLeft = async (term: string) =>
+      ((await cardsFor(term)).cards[0]!.due.getTime() - Date.now()) / 86_400_000;
+    expect(await daysLeft("quiz one")).toBeCloseTo(4, 1);
+    expect(await daysLeft("quiz two")).toBeCloseTo(10, 1);
+
+    // Sent twice: saved once, and the card doesn't move again.
+    expect(await call("save_lesson_quiz", quiz)).toEqual({ status: "already_saved" });
+    expect(await daysLeft("quiz one")).toBeCloseTo(4, 1);
+
+    expect(await summary()).toMatchObject({ newCount: 0, lastQuiz: { correct: 2, total: 3 } });
+    expect(await quizOnToday()).toMatchObject({ lessonId: lesson.id, done: true });
+    const after = (await getProgressForUser(DEMO_USER)).today;
+    expect(after.minutes - before.minutes).toBeCloseTo(2, 1);
+    expect(after.quizMinutes).toBe(2);
+  });
+
+  it("refuses another learner's lesson and an impossible score", async () => {
+    await addDemoUser("quiz-owner");
+    const db = getDb();
+    await db.insert(schema.courses).values({ id: "quiz-c", userId: "quiz-owner", title: "Theirs" });
+    await db
+      .insert(schema.courseLessons)
+      .values({ id: "quiz-l", courseId: "quiz-c", userId: "quiz-owner", title: "Theirs", position: 1 });
+    const quiz = { lessonId: "quiz-l", correct: 1, total: 3, durationMinutes: 1 };
+    expect((await raw("save_lesson_quiz", quiz)).isError).toBe(true);
+    expect((await raw("save_lesson_quiz", { ...quiz, correct: 4 })).isError).toBe(true);
+    const saved = await db.select().from(schema.lessonQuizzes).where(eq(schema.lessonQuizzes.lessonId, "quiz-l"));
+    expect(saved).toEqual([]);
   });
 });

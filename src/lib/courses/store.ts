@@ -35,6 +35,7 @@ import type {
   CourseSummaryDto,
   LessonDetailDto,
   LessonSummaryDto,
+  TodayQuizDto,
 } from "@/lib/courses/types";
 
 // ============================================================================
@@ -96,6 +97,7 @@ export function computeProgress(
     wordCount: 0,
     grammarCount: 0,
     dueCount: 0,
+    newCount: 0,
     learnedCount: 0,
   };
   const seen = new Set<string>();
@@ -118,6 +120,7 @@ export function computeProgress(
       counts.dueCount += 1;
     }
     if (!card) continue;
+    if (card.state === State.New) counts.newCount += 1;
     if (card.state === 2 && card.scheduledDays >= LEARNED_INTERVAL_DAYS) {
       counts.learnedCount += 1;
     }
@@ -128,15 +131,16 @@ export function computeProgress(
 
 function toLessonSummary(
   lesson: LessonRecord,
-  items: LessonItemRecord[],
-  cardsByKey: Map<string, FsrsCardDto>,
+  { items, cardsByKey, quizzes }: Pick<CourseGraph, "items" | "cardsByKey" | "quizzes">,
 ): LessonSummaryDto {
+  const lastQuiz = quizzes.find((quiz) => quiz.lessonId === lesson.id);
   return {
     id: lesson.id,
     courseId: lesson.courseId,
     title: lesson.title,
     position: lesson.position,
     updatedAt: lesson.updatedAt.toISOString(),
+    lastQuiz: lastQuiz ? { correct: lastQuiz.correct, total: lastQuiz.total } : null,
     ...computeProgress(
       items.filter((item) => item.lessonId === lesson.id),
       cardsByKey,
@@ -179,11 +183,13 @@ interface CourseGraph {
   lessons: LessonRecord[];
   items: LessonItemRecord[];
   cardsByKey: Map<string, FsrsCardDto>;
+  /** The last one first. */
+  quizzes: Array<typeof schema.lessonQuizzes.$inferSelect>;
 }
 
 async function loadCourseGraph(userId: string): Promise<CourseGraph> {
   const db = getDb();
-  const [courseRows, lessonRows, itemRows, cardRows] = await Promise.all([
+  const [courseRows, lessonRows, itemRows, cardRows, quizzes] = await Promise.all([
     db
       .select()
       .from(schema.courses)
@@ -202,12 +208,18 @@ async function loadCourseGraph(userId: string): Promise<CourseGraph> {
       .select()
       .from(schema.fsrsCards)
       .where(eq(schema.fsrsCards.userId, userId)),
+    db
+      .select()
+      .from(schema.lessonQuizzes)
+      .where(eq(schema.lessonQuizzes.userId, userId))
+      .orderBy(desc(schema.lessonQuizzes.createdAt)),
   ]);
 
   return {
     courses: courseRows,
     lessons: lessonRows,
     items: itemRows,
+    quizzes,
     cardsByKey: new Map(
       cardRows.map((row) => [cardKey(row.itemType, row.itemId), rowToFsrsCardDto(row)]),
     ),
@@ -252,7 +264,7 @@ function toCourseDetail(course: CourseRecord, graph: CourseGraph): CourseDetailD
     lessons: graph.lessons
       .filter((lesson) => lesson.courseId === course.id)
       .sort((a, b) => a.position - b.position)
-      .map((lesson) => toLessonSummary(lesson, graph.items, graph.cardsByKey)),
+      .map((lesson) => toLessonSummary(lesson, graph)),
   };
 }
 
@@ -345,7 +357,7 @@ export async function createLessonForUser(
       .where(eq(schema.courses.id, courseId)),
   ]);
 
-  return toLessonSummary(record, [], new Map());
+  return toLessonSummary(record, { items: [], cardsByKey: new Map(), quizzes: [] });
 }
 
 /** Finds one of the user's lessons, or throws CourseNotFoundError. */
@@ -427,7 +439,7 @@ export async function getLessonDetailForUser(
     .filter((g): g is GrammarNoteDto => Boolean(g));
 
   return {
-    lesson: toLessonSummary(lesson, graph.items, graph.cardsByKey),
+    lesson: toLessonSummary(lesson, graph),
     course: { id: course.id, title: course.title },
     words,
     grammar,
@@ -765,12 +777,36 @@ export { cardKey as courseCardKey };
 /** Course info for the Today page: how many courses, and the lesson to continue. */
 export async function getCourseHomeForUser(
   userId: string,
-): Promise<{ courseCount: number; continueLesson: ContinueLessonDto | null }> {
-  const { graph, lesson } = await loadCurrentLesson(userId);
+): Promise<{ courseCount: number; continueLesson: ContinueLessonDto | null; quiz: TodayQuizDto | null }> {
+  const now = new Date();
+  const { graph, lesson } = await loadCurrentLesson(userId, now);
   return {
     courseCount: graph.courses.length,
     continueLesson: lesson && toContinueLesson(graph, lesson),
+    quiz: todayQuiz(graph, now),
   };
+}
+
+/** Rules may have no sentence to ask about, so a lesson needs this many words for a quiz. */
+const MIN_WORDS_FOR_QUIZ = 3;
+
+/**
+ * One quiz a day: the one already taken today, or else the first lesson that was fully met in
+ * Review and never quizzed. A learner with many finished lessons gets them one day at a time.
+ */
+function todayQuiz(graph: CourseGraph, now: Date): TodayQuizDto | null {
+  const dayStart = startOfDayInTimeZone(now, STUDY_TIME_ZONE);
+  const taken = graph.quizzes.find((quiz) => quiz.createdAt >= dayStart);
+  if (taken) {
+    const lesson = graph.lessons.find(({ id }) => id === taken.lessonId);
+    return lesson ? { lessonId: lesson.id, lessonTitle: lesson.title, done: true } : null;
+  }
+  const quizzed = new Set(graph.quizzes.map(({ lessonId }) => lessonId));
+  const ready = graph.lessons
+    .filter(({ id }) => !quizzed.has(id))
+    .map((lesson) => toLessonSummary(lesson, graph))
+    .find(({ wordCount, newCount }) => wordCount >= MIN_WORDS_FOR_QUIZ && newCount === 0);
+  return ready ? { lessonId: ready.id, lessonTitle: ready.title, done: false } : null;
 }
 
 /** The course whose turn it is today, or null when the learner has no lessons. */

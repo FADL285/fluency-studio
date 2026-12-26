@@ -27,6 +27,8 @@ export interface DayAggregate {
   /** The part of `ms` spent speaking, and the part spent listening in Media. */
   speakingMs?: number;
   listeningMs?: number;
+  /** The part spent on lesson quizzes. */
+  quizMs?: number;
 }
 
 export interface CardAggregate {
@@ -70,6 +72,7 @@ export function buildProgress(input: ProgressInputs): Omit<ProgressResponse, "re
       reviews: (prev?.reviews ?? 0) + row.reviews,
       ms: (prev?.ms ?? 0) + row.ms,
       speakingMs: (prev?.speakingMs ?? 0) + (row.speakingMs ?? 0),
+      quizMs: (prev?.quizMs ?? 0) + (row.quizMs ?? 0),
       listeningMs: (prev?.listeningMs ?? 0) + (row.listeningMs ?? 0),
     });
   }
@@ -117,6 +120,7 @@ export function buildProgress(input: ProgressInputs): Omit<ProgressResponse, "re
       reviews: today?.reviews ?? 0,
       speakingMinutes: toMinutes(today?.speakingMs ?? 0),
       listeningMinutes: toMinutes(today?.listeningMs ?? 0),
+      quizMinutes: toMinutes(today?.quizMs ?? 0),
       goalMinutes: input.goalMinutes,
     },
     streak: input.streak,

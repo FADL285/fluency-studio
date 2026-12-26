@@ -36,6 +36,7 @@ describe("computeProgress", () => {
       wordCount: 2,
       grammarCount: 1,
       dueCount: 2,
+      newCount: 1,
       learnedCount: 1,
     });
   });

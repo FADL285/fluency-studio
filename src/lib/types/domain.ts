@@ -194,5 +194,7 @@ export interface DailyPlanSummary {
       dueCount: number;
       itemCount: number;
     } | null;
+    /** The quiz taken today, or one that is ready: every item of its lesson was met in Review. */
+    quiz?: { lessonId: string; lessonTitle: string; done: boolean } | null;
   } | null;
 }

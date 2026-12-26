@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, Layers, Library, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, BookOpen, Layers, Library, ListChecks, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { ArText, EnText } from "@/components/layout/bidi-text";
@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { announceCourseChange, courseRequest, isNotFound, pluralize } from "@/features/courses/api";
 import { CourseProgressLine } from "@/features/courses/progress-line";
 import { containsArabic, MAX_WORDS_PER_PASTE, parseWordLines } from "@/lib/courses/parse";
+import { buildLessonQuiz } from "@/lib/courses/quiz";
 import type { AddWordsResult, LessonDetailDto } from "@/lib/courses/types";
 import { cn } from "@/lib/utils";
 
@@ -119,6 +120,7 @@ export function LessonView({ lessonId }: { lessonId: string }) {
 
   const { lesson, course, words, grammar } = detail;
   const hasItems = words.length + grammar.length > 0;
+  const canQuiz = buildLessonQuiz(detail).length > 0;
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
@@ -147,6 +149,7 @@ export function LessonView({ lessonId }: { lessonId: string }) {
         </h1>
         <CourseProgressLine counts={lesson} label="Lesson progress" />
         {hasItems ? (
+          <div className="flex flex-wrap items-center gap-2">
           <Link
             href={`/vault?lessonId=${lesson.id}`}
             className={cn(buttonVariants({ variant: "primary" }), "w-fit gap-2")}
@@ -156,6 +159,8 @@ export function LessonView({ lessonId }: { lessonId: string }) {
               ? `Review this lesson (${lesson.dueCount})`
               : "Practice this lesson"}
           </Link>
+          {canQuiz ? <QuizLink lesson={lesson} /> : null}
+          </div>
         ) : (
           <ArText as="p" className="text-sm text-ink-muted">
             ابدأ بالكلمات اللي أخدتها في الدرس، وبعدها ضيف قواعد الجرامر بأمثلتها.
@@ -268,6 +273,15 @@ export function LessonView({ lessonId }: { lessonId: string }) {
         )}
       </footer>
     </div>
+  );
+}
+
+function QuizLink({ lesson }: { lesson: LessonDetailDto["lesson"] }) {
+  return (
+    <Link href={`/lessons/${lesson.id}/quiz`} className={cn(buttonVariants({ variant: "outline" }), "w-fit gap-2")}>
+      <ListChecks className="size-4" aria-hidden="true" />
+      {lesson.lastQuiz ? `Quiz again (last: ${lesson.lastQuiz.correct}/${lesson.lastQuiz.total})` : "Take the quiz"}
+    </Link>
   );
 }
 
