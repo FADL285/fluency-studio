@@ -550,7 +550,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
                     {recallKind && current.vocab ? (
                       <RecallCardFront kind={recallKind} vocab={current.vocab} />
                     ) : current.grammar ? (
-                      <GrammarCardFront note={current.grammar} turn={current.card.reps} />
+                      <GrammarCardFront note={current.grammar} turn={state.timesAnswered} />
                     ) : (
                       <div className="my-auto flex flex-col items-center gap-4 text-center py-4">
                         <EnText
@@ -877,7 +877,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
 
                         {current.grammar.examples.length > 0 ? (
                           <div data-no-flip="true" className="space-y-2">
-                            {examplesFrom(current.grammar, current.card.reps).map((ex, idx) => (
+                            {examplesFrom(current.grammar, state.timesAnswered).map((ex, idx) => (
                               <div
                                 key={`${idx}-${ex.sentenceEn.slice(0, 14)}`}
                                 className="rounded-xl border border-border bg-surface-muted/40 p-3.5"

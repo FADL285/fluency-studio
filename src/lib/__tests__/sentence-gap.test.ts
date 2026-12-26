@@ -20,7 +20,8 @@ describe("a rule's example as a sentence to complete", () => {
   it.each([
     ["First conditional", "If it rains, we will stay."],
     ["Used to", "I used to smoke."],
-    ["Present simple and present continuous", "She works from home."],
+    ["Present simple and present continuous", "She is opening a present."],
+    ["Must and have to", "You must stop."],
     ["Have/has", "He has said that they have left."],
   ])("makes none when the title or the sentence doesn't settle the word: %s", (title, sentence) => {
     expect(gapForRule(title, sentence)).toBeNull();

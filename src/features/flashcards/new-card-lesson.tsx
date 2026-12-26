@@ -25,7 +25,10 @@ function wordExamples(vocab: VocabItemDto): Example[] {
   const all: Example[] = [...vocab.examples, ...met].filter(({ sentenceEn }) => sentenceEn.trim());
   const own = met[0] && all.find(({ sentenceEn }) => sentenceEn === met[0].sentenceEn);
   const ordered = own ? [own, ...all] : all;
-  return [...new Map(ordered.map((example) => [example.sentenceEn, example])).values()].slice(0, MAX_WORD_EXAMPLES);
+  // The first copy of a sentence stays: the written examples come first, and they have the translation.
+  return ordered
+    .filter(({ sentenceEn }, index) => ordered.findIndex((other) => other.sentenceEn === sentenceEn) === index)
+    .slice(0, MAX_WORD_EXAMPLES);
 }
 
 /** A new word or rule, taught before the first question about it. */
