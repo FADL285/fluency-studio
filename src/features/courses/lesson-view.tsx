@@ -173,8 +173,6 @@ export function LessonView({ lessonId }: { lessonId: string }) {
           <span className="text-sm font-normal text-ink-muted">({words.length})</span>
         </h2>
 
-        <AddWordsForm lessonId={lesson.id} onAdded={reload} />
-
         {words.length > 0 ? (
           <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
             {words.map((word) => (
@@ -199,6 +197,8 @@ export function LessonView({ lessonId }: { lessonId: string }) {
             ))}
           </ul>
         ) : null}
+
+        <AddWordsForm lessonId={lesson.id} onAdded={reload} />
       </section>
 
       <section className="flex flex-col gap-3" aria-labelledby="grammar-heading">

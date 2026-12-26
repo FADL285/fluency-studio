@@ -12,6 +12,7 @@ import {
 import { mcpToolSchemas } from "@/lib/capture/schemas";
 import { updateVocabForUser, VocabEditConflictError } from "@/lib/capture/update-vocab";
 import { registerSpeakingTools } from "@/lib/mcp/speaking-tools";
+import { registerTodayTool } from "@/lib/mcp/today-tool";
 import { registerStudyTools } from "@/lib/mcp/study-tools";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { authOrigin, getAuth } from "@/lib/auth/auth";
@@ -36,7 +37,7 @@ function createFluencyMcpServer(userId: string): McpServer {
     { name: "fluency-studio", version: "1.0.0" },
     {
       instructions:
-        "Fluency Studio is the learner's English study app. When they want to practice speaking, or ask what to talk about, call get_speaking_plan and hold the conversation yourself. When they finish or ask you to save, call save_speaking_session once.",
+        "Fluency Studio is the learner's English study app. When they ask what to study today, call get_today_plan and follow its next step. When they want to practice speaking, or ask what to talk about, call get_speaking_plan and hold the conversation yourself. When they finish or ask you to save, call save_speaking_session once.",
     },
   );
 
@@ -368,6 +369,7 @@ function createFluencyMcpServer(userId: string): McpServer {
   );
 
   registerStudyTools(server, userId);
+  registerTodayTool(server, userId);
   registerSpeakingTools(server, userId);
   return server;
 }

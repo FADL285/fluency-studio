@@ -111,7 +111,11 @@ export function QueryProvider({
   React.useEffect(() => {
     // Existing app events already announce every study-data write; map them to invalidations.
     const onStudyUpdate = () => void invalidateStudyData(client);
-    const onSpeakingUpdate = () => void client.invalidateQueries({ queryKey: queryKeys.me() });
+    const onSpeakingUpdate = () => {
+      for (const queryKey of [queryKeys.me(), queryKeys.progress(), queryKeys.speakingPlan()]) {
+        void client.invalidateQueries({ queryKey });
+      }
+    };
     const onAuthChange = () => {
       // Signed out in this browser: drop this tab's data at once, without waiting on the
       // network, then leave the app. resetQueries also clears what mounted screens show.

@@ -135,3 +135,60 @@ it("adds no pronunciation error for a typed conversation", async () => {
   expect((await spoken.json()).detectedWeakSounds).toHaveLength(1);
   expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
 });
+
+it("keeps the feedback, the sounds and the day of a conversation that is finished again", async () => {
+  const conversationId = crypto.randomUUID();
+  const saidAt = ["2026-12-26T21:40:00Z", "2026-12-26T21:45:00Z", "2026-12-26T22:11:00Z", "2026-12-26T22:13:00Z"];
+  const finish = async (turns: string[]) => {
+    const body = {
+      mode: "live",
+      conversationId,
+      durationSec: 1500,
+      turns: turns.map((textEn, i) => ({ role: "user", textEn, createdAt: saidAt[i] })),
+    };
+    const response = await finishSession(post(body));
+    expect(response.status).toBe(201);
+    return response.json();
+  };
+  const sessions = () => getDb().select().from(schema.speakingSessions).where(eq(schema.speakingSessions.userId, USER));
+  const mistake = {
+    userSentence: "I explained him the plan.",
+    correctedSentence: "I explained the plan to him.",
+    errorType: "grammar",
+    explanationAr: "بنقول explain to",
+    severity: "medium",
+  };
+  const talk = "I explained him the plan.";
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-26T21:50:00Z") });
+  try {
+    holder.generateForTask.mockResolvedValueOnce({
+      text: JSON.stringify({
+        summaryAr: "شغل حلو",
+        estimatedBand: 6.5,
+        cefrEstimate: "B2",
+        corrections: [mistake],
+        detectedWeakSounds: [{ ...heard("/p/ vs /b/"), label: "Aspirated P" }],
+      }),
+      model: "test-model",
+    });
+    await finish([talk]);
+
+    // Said more, but the AI is down now.
+    const longer = await finish([talk, "We will roll it out slowly."]);
+    expect(longer.session).toMatchObject({ feedbackAr: "شغل حلو", estimatedBand: 6.5 });
+    expect(longer.corrections).toContainEqual(expect.objectContaining(mistake));
+    expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
+
+    // Past midnight in Cairo. Sent again as it was, it stays on its day.
+    vi.setSystemTime(new Date("2026-12-26T22:10:00Z"));
+    await finish([talk, "We will roll it out slowly."]);
+    expect((await sessions()).map((row) => row.createdAt.toISOString())).toEqual(["2026-12-26T21:50:00.000Z"]);
+
+    // Carried on, it is practice on the new day too.
+    await finish([talk, "We will roll it out slowly.", "Then we check the numbers.", "And we ship it."]);
+    // Only the two minutes after midnight are new.
+    expect((await sessions()).map((row) => row.durationSec).sort((a, b) => a - b)).toEqual([120, 1500]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

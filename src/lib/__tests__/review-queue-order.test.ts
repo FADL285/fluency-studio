@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getDb, schema } from "@/lib/db";
+import { getCourseHomeForUser } from "@/lib/courses/store";
 import * as order from "@/lib/fsrs/new-card-order";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
 import { POST as submitBenchmark } from "@/app/api/benchmarks/route";
@@ -45,8 +46,12 @@ const terms = async () => {
   return queue?.dueCards.map(({ vocab }) => vocab?.term);
 };
 
+afterEach(() => vi.useRealTimers());
+
 beforeEach(async () => {
   vi.stubEnv("DATABASE_URL", "");
+  // Courses take turns by day. On this one the turn is the first course's, by id.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T12:00:00Z") });
   userId = await addDemoUser(`order-${crypto.randomUUID()}`);
   clock = Date.now() - HOUR;
   await getDb().insert(schema.userProfile).values({
@@ -216,4 +221,17 @@ it("keeps the order of the other cards when listening cards are left out", async
   expect(await terms()).toEqual(["a-heard", "b-read", "a-read"]);
   const spoken = await loadReviewQueue(userId, { timeZone: "Africa/Cairo", skipListening: true });
   expect(spoken?.dueCards.map(({ vocab }) => vocab?.term)).toEqual(["b-read", "a-read"]);
+});
+
+it("shows a lesson whose words the queue starts, when a word is in two courses", async () => {
+  const [a] = await addCourse("a-course", 1);
+  const [b] = await addCourse("b-course", 1);
+  await getDb().update(schema.courses).set({ createdAt: new Date(0) }).where(eq(schema.courses.id, `${userId}-b-course`));
+  // The word belongs to the older course, though the turn goes to the first one by id.
+  await addWord("shared", "B1", a);
+  await getDb().insert(schema.lessonItems).values({
+    id: `${userId}-again`, lessonId: b, userId, itemType: "vocab", itemId: `${userId}-shared`,
+  });
+  const home = await getCourseHomeForUser(userId);
+  expect(home.continueLesson?.lessonId).toBe(b);
 });

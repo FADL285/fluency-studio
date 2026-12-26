@@ -225,8 +225,9 @@ curl -X POST http://localhost:3000/api/capture \
 
 ### Official Remote MCP Server (`/api/mcp`)
 
-Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 12 tools:
+Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 13 tools:
 
+- `get_today_plan` (the Today page: lesson, next step and daily goal)
 - `save_vocabulary_item`
 - `update_vocabulary_item` (corrects the Arabic text or type of a saved word)
 - `log_grammar_mistake`
@@ -236,7 +237,7 @@ Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) aut
 - `get_lesson` (the words and grammar rules of one lesson)
 - `add_lesson` (a whole lesson into an existing or new course; safe to repeat)
 - `get_due_reviews` (the cards to quiz the learner on now, in the same order as Review)
-- `record_review` (rates a due card and schedules its next review)
+- `record_review` (rates a due card and schedules its next review; a forgotten card is asked again in the same session)
 - `get_speaking_plan` (what to practice speaking today: topic, words, rules and past mistakes)
 - `save_speaking_session` (saves a practice held in the assistant to the Speak page; its top 3 corrections become cards)
 

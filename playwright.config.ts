@@ -1,7 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.E2E_PORT ?? 3100);
-const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${port}`;
+const runningServer = process.env.E2E_BASE_URL;
+
+/**
+ * Each screen size gets its own server, and so its own demo database: on a shared one, the
+ * cards that the first size reviews are missing for the second.
+ */
+const projects = [
+  { name: "mobile", device: devices["Pixel 7"], port },
+  { name: "desktop", device: devices["Desktop Chrome"], port: port + 1 },
+].map((project) => ({ ...project, baseURL: runningServer ?? `http://localhost:${project.port}` }));
 
 /**
  * Browser tests run against a production build in Local Demo Mode: no DATABASE_URL and
@@ -12,33 +21,34 @@ const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${port}`;
  */
 export default defineConfig({
   testDir: "./e2e",
-  // One server holds one demo database, so tests run in order and see each other's writes.
-  workers: 1,
+  // The sizes run side by side, unless they share a running server. Within one, tests run in
+  // order (one worker per project) and see each other's writes.
+  workers: runningServer ? 1 : projects.length,
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
-    baseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     launchOptions: process.env.PLAYWRIGHT_CHROMIUM_PATH
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH }
       : {},
   },
-  projects: [
-    { name: "mobile", use: { ...devices["Pixel 7"] } },
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
-  ],
-  webServer: process.env.E2E_BASE_URL
+  projects: projects.map(({ name, device, baseURL }) => ({
+    name,
+    workers: 1,
+    use: { ...device, baseURL },
+  })),
+  webServer: runningServer
     ? undefined
-    : {
-        command: `pnpm start --port ${port}`,
-        url: baseURL,
+    : projects.map((project) => ({
+        command: `pnpm start --port ${project.port}`,
+        url: project.baseURL,
         // Always start our own Demo Mode server, so a run never writes into another process.
         reuseExistingServer: false,
         timeout: 60_000,
         // Demo Mode: never pass real credentials to the test server.
         env: { DATABASE_URL: "", GEMINI_API_KEY: "", NEXT_TELEMETRY_DISABLED: "1" },
-      },
+      })),
 });

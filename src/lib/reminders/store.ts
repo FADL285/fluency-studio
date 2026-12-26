@@ -208,6 +208,7 @@ export async function getReminderFacts(
     dueCards: due,
     reviewedToday: Number(today?.n ?? 0),
     streak: activity.streakCount,
+    studiedToday: activity.studiedToday,
   };
 }
 

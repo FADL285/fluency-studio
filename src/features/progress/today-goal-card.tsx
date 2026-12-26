@@ -44,7 +44,9 @@ export function TodayGoalCard({ fallbackGoal }: { fallbackGoal: number }) {
                 ? "Goal done for today"
                 : reviews > 0
                   ? `${reviews} ${reviews === 1 ? "review" : "reviews"} so far`
-                  : "Not started yet"}
+                  : minutes > 0
+                    ? "Speaking practice counted"
+                    : "Not started yet"}
             </span>
           )}
           <span className="flex items-center gap-1.5 text-xs text-ink-muted">

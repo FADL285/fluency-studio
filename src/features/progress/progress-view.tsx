@@ -47,7 +47,9 @@ function TodayHero({ data }: { data: ProgressResponse }) {
               ? "Today's goal is done"
               : today.reviews > 0
                 ? `${today.reviews} ${today.reviews === 1 ? "review" : "reviews"} today`
-                : "No reviews yet today"}
+                : today.minutes > 0
+                  ? "Speaking practice done today"
+                  : "No practice yet today"}
           </p>
           <p className="flex items-center gap-1.5 text-sm text-ink">
             <Flame
@@ -121,7 +123,7 @@ function ForecastCard({ data }: { data: ProgressResponse }) {
 
 /** Four steps of one hue: darker means closer to (or past) the daily goal. */
 function intensity(day: ProgressDay, goal: number): number {
-  if (day.reviews === 0) return 0;
+  if (day.minutes === 0) return 0;
   const ratio = day.minutes / Math.max(1, goal);
   if (ratio >= 1) return 4;
   if (ratio >= 0.5) return 3;
@@ -139,7 +141,7 @@ const LEVEL_CLASS = [
 
 function HistoryCard({ data }: { data: ProgressResponse }) {
   const goal = data.today.goalMinutes;
-  const activeDays = data.history.filter((d) => d.reviews > 0).length;
+  const activeDays = data.history.filter((d) => d.minutes > 0).length;
   return (
     <Card>
       <CardContent className="flex flex-col gap-4 p-5">
@@ -152,8 +154,8 @@ function HistoryCard({ data }: { data: ProgressResponse }) {
           {data.history.map((day) => {
             const level = intensity(day, goal);
             const text =
-              day.reviews === 0
-                ? `${dateLabel(day.day)}: no reviews`
+              day.minutes === 0
+                ? `${dateLabel(day.day)}: no practice`
                 : `${dateLabel(day.day)}: ${displayMinutes(day.minutes)} min, ${day.reviews} reviews`;
             return (
               <li

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DailyJournal } from "@/features/speaking/daily-journal";
 import { ErrorLog } from "@/features/speaking/error-log";
+import { PracticePlanCard } from "@/features/speaking/practice-plan-card";
 import {
   VoiceCoach,
   type FinalizedSessionPayload,
@@ -73,6 +74,8 @@ export default function SpeakPage() {
         </TabsList>
 
         <TabsContent value="coach" className="space-y-6 pt-2">
+          <PracticePlanCard />
+
           <VoiceCoach
             onAccentChange={setAccent}
             onSessionFinalized={(payload) => {

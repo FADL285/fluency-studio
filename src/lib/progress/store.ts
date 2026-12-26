@@ -2,10 +2,10 @@ import "server-only";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import {
-  DEFAULT_REVIEW_MS,
-  MAX_REVIEW_MS,
   STUDY_TIME_ZONE,
   getStudyActivity,
+  studyEvents,
+  utc,
   studyDayKey,
 } from "@/lib/daily-plan/activity";
 import { getDb, schema, type AppDatabase } from "@/lib/db";
@@ -44,7 +44,7 @@ async function loadCourses(userId: string): Promise<CourseProgress[]> {
 
 /** Everything the progress page and the Today goal ring need, from review_logs and fsrs_cards. */
 export async function getProgressForUser(
-  user: AuthenticatedUser,
+  user: Pick<AuthenticatedUser, "id">,
   now = new Date(),
   /** The learner's device time zone, for when today's new-card limit resets. */
   deviceTimeZone: string = STUDY_TIME_ZONE,
@@ -57,7 +57,7 @@ export async function getProgressForUser(
 }
 
 async function loadProgress(
-  user: AuthenticatedUser,
+  user: Pick<AuthenticatedUser, "id">,
   now: Date,
 ): Promise<Omit<ProgressResponse, "readyNow">> {
   const todayKey = studyDayKey(now);
@@ -95,16 +95,15 @@ async function loadDays(
   from: Date,
   to: Date,
 ): Promise<DayAggregate[]> {
-  const rl = schema.reviewLogs;
   const rows = await db
     .select({
-      day: localDay(rl.reviewedAt),
-      reviews: sql<number>`count(*)`,
-      ms: sql<number>`coalesce(sum(least(coalesce(${rl.durationMs}, ${DEFAULT_REVIEW_MS}), ${MAX_REVIEW_MS})), 0)`,
+      day: sql<string>`to_char(at at time zone 'UTC' at time zone ${sql.raw(`'${STUDY_TIME_ZONE}'`)}, 'YYYY-MM-DD')`,
+      reviews: sql<number>`sum(review)`,
+      ms: sql<number>`sum(ms)`,
     })
-    .from(rl)
+    .from(studyEvents(userId))
     // Offline sync keeps client timestamps; ignore any ahead of the server clock.
-    .where(and(eq(rl.userId, userId), gte(rl.reviewedAt, from), lte(rl.reviewedAt, to)))
+    .where(sql`at >= ${utc(from)} and at <= ${utc(to)}`)
     .groupBy(sql`1`);
   return rows.map((r) => ({ day: r.day, reviews: Number(r.reviews), ms: Number(r.ms) }));
 }
