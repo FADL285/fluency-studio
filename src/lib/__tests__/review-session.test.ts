@@ -30,9 +30,9 @@ vi.mock("idb", () => {
 import { createReviewSession, type ReviewSession } from "@/features/flashcards/review-session";
 
 const USER = "learner";
-const view = (id: string, term = id): FsrsDueCardView =>
+const view = (id: string, term = id, state = 2): FsrsDueCardView =>
   ({
-    card: { id, itemType: "vocab", reps: 0 },
+    card: { id, itemType: "vocab", reps: 0, state },
     vocab: { id: `word-${id}`, term },
     previewIntervals: { again: "1m", hard: "6m", good: "10m", easy: "8d" },
   }) as unknown as FsrsDueCardView;
@@ -132,6 +132,73 @@ describe("review session", () => {
     expect(session.getState()).toMatchObject({ completedCount: 1, chunkDone: 1, chunkTotal: 3, flipped: false });
     expect(queueOf(session)).toEqual(["b", "c"]);
     expect(server.saved).toEqual(["a"]);
+  });
+
+  describe("a new word", () => {
+    const fresh = (id: string) => view(id, id, 0);
+
+    it("is taught first, and asked after the cards that follow it", async () => {
+      server.due = [fresh("n1"), fresh("n2"), view("a")];
+      const session = await open();
+      expect(session.getState()).toMatchObject({ isLesson: true, chunkTotal: 3 });
+      // Nothing to answer yet.
+      session.flip(true);
+      await session.rate("good");
+      expect(session.getState()).toMatchObject({ flipped: false, completedCount: 0 });
+      expect(server.saved).toEqual([]);
+
+      session.finishLesson();
+      expect(queueOf(session)).toEqual(["n2", "a", "n1"]);
+      session.finishLesson();
+      expect(queueOf(session)).toEqual(["a", "n1", "n2"]);
+      expect(session.getState()).toMatchObject({ isLesson: false, chunkDone: 0 });
+      // The card on screen is a question, so there is no lesson to finish.
+      session.finishLesson();
+      expect(queueOf(session)).toEqual(["a", "n1", "n2"]);
+
+      await session.rate("good");
+      expect(session.getState()).toMatchObject({ isLesson: false, completedCount: 1 });
+      await session.rate("good");
+      await session.rate("good");
+      expect(session.getState()).toMatchObject({ current: null, completedCount: 3, chunkDone: 3 });
+    });
+
+    it("isn't taught again after it was forgotten or the cards were refreshed", async () => {
+      server.due = [fresh("n1")];
+      const session = await open();
+      session.finishLesson();
+      await session.refresh();
+      expect(session.getState()).toMatchObject({ isLesson: false, isRetry: false });
+      server.up = false;
+      await session.rate("again");
+      expect(session.getState()).toMatchObject({ isLesson: false, isRetry: true });
+    });
+
+    it("is asked before the break", async () => {
+      server.sessionSize = 2;
+      server.due = [fresh("n1"), view("a"), view("b")];
+      const session = await open();
+      session.finishLesson();
+      expect(queueOf(session)).toEqual(["a", "n1", "b"]);
+    });
+
+    it("adds the reading time to the first answer", async () => {
+      server.due = [fresh("n1")];
+      const session = await open();
+      vi.advanceTimersByTime(8_000);
+      session.finishLesson();
+      vi.advanceTimersByTime(3_000);
+      await session.rate("good");
+      const review = vi.mocked(fetch).mock.calls.find(([url]) => url === "/api/fsrs/review");
+      expect(JSON.parse(String(review?.[1]?.body)).durationMs).toBeGreaterThanOrEqual(11_000);
+    });
+
+    it("needs no lesson for a recall card, whose word was learned already", async () => {
+      const recall = fresh("n1");
+      recall.card.itemType = "vocab_reverse";
+      server.due = [recall];
+      expect((await open()).getState().isLesson).toBe(false);
+    });
   });
 
   it("brings a forgotten card back until the learner remembers it", async () => {

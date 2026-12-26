@@ -16,6 +16,7 @@ import {
 import { reviewCardForUser } from "@/lib/fsrs/review-card";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
 import { wasJustForgotten } from "@/lib/fsrs/scheduler";
+import { needsTeaching } from "@/lib/fsrs/teach-first";
 import { fail, ok } from "@/lib/mcp/answer";
 import { getKnownLevel } from "@/lib/profile/known-level";
 import { getReminderTimeZone } from "@/lib/reminders/store";
@@ -88,11 +89,17 @@ const ASK: Partial<Record<FsrsItemType, string>> = {
   vocab: "Show the English term and ask what it means.",
   vocab_reverse: "Give the Arabic meaning and ask for the English term.",
   vocab_listen: "Say the term aloud without showing it, and ask what it is and what it means.",
-  grammar: "Name the rule and ask the learner to explain it or use it in a sentence.",
+  grammar: "Give one of its examples with a word left out, or name the rule, and ask the learner to complete it or make a sentence of their own. Don't ask only for the rule's name.",
 };
 
 function toReviewCard({ card, vocab, grammar }: FsrsDueCardView) {
-  const shared = { cardId: card.id, ask: ASK[card.itemType], reviewCount: card.reps, lapses: card.lapses };
+  const shared = {
+    cardId: card.id,
+    teachFirst: needsTeaching(card),
+    ask: ASK[card.itemType],
+    reviewCount: card.reps,
+    lapses: card.lapses,
+  };
   if (vocab) {
     return {
       ...shared,
@@ -248,7 +255,7 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     {
       title: "Get Due Reviews",
       description:
-        "Get the cards the learner should review now, within their daily limit of new cards, to quiz them in chat. The cards come in the same order as in the app, so ask them in that order: started cards first, then new ones from all their courses in equal shares, then other words by their level. learnerLevel is null until they pick a level or take a test. Each card includes its answer: ask first, and don't show the answer before the learner tries. After each answer, save the result with record_review.",
+        "Get the cards the learner should review now, within their daily limit of new cards, to quiz them in chat. The cards come in the same order as in the app, so ask them in that order: started cards first, then new ones from all their courses in equal shares, then other words by their level. learnerLevel is null until they pick a level or take a test. A card with teachFirst true is new to the learner: teach it before you ask about it, as the app does. Show the term or rule with its meaning and one or two examples, go on with about 4 other cards, then ask. Teaching is not a review, so record only their answer. Every other card: ask first, and don't show the answer before the learner tries. After each answer, save the result with record_review.",
       inputSchema: dueReviewsSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

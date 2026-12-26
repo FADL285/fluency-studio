@@ -84,6 +84,12 @@ flowchart TD
 
 ## Reviewing a flashcard
 
+A word or rule that was never rated is taught before it is asked: the player shows
+its meaning, sound and examples, and brings it back as a question a few cards
+later. Nothing is recorded for the lesson itself. A grammar question shows one of
+the rule's sentences, with a blank when the rule's title names the words to choose
+between (`lib/grammar/sentence-gap.ts`).
+
 Reviews keep working without a network. The player queues them in IndexedDB and
 replays them when the browser is back online.
 

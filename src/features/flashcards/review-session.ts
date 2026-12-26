@@ -9,6 +9,7 @@ import {
   type PendingOfflineReview,
 } from "@/lib/fsrs/offline-db";
 import { DEFAULT_REVIEW_SETTINGS, rememberDeviceTimeZone } from "@/lib/fsrs/daily-limit";
+import { needsTeaching } from "@/lib/fsrs/teach-first";
 import type { FsrsDueCardView, FsrsRatingKey, VocabItemDto } from "@/lib/types/domain";
 
 export interface FsrsReviewScope {
@@ -24,7 +25,9 @@ interface ReviewSessionState {
   queue: FsrsDueCardView[];
   /** The card on screen was forgotten earlier in this session and is back for another try. */
   isRetry: boolean;
-  /** Goes up with each rating, so a card that comes straight back still counts as a new one. */
+  /** The card on screen is new: it is taught now and asked a few cards later. */
+  isLesson: boolean;
+  /** Goes up with each rating or lesson, so a card that comes straight back still counts as a new one. */
   turn: number;
   flipped: boolean;
   loading: boolean;
@@ -69,6 +72,8 @@ export interface ReviewSession {
   /** Brings in cards saved or changed elsewhere without losing the learner's place. */
   refresh: () => Promise<void>;
   flip: (flipped?: boolean) => void;
+  /** The learner has read the new card on screen: ask about it a few cards later. */
+  finishLesson: () => void;
   rate: (rating: FsrsRatingKey) => Promise<void>;
   /** The learner asked to send the waiting reviews now. */
   syncNow: () => Promise<void>;
@@ -79,8 +84,8 @@ export interface ReviewSession {
 }
 
 const SESSION_SIZE_STORAGE_KEY = "fs_review_session_size";
-/** Other cards shown before a forgotten one comes back, when that many are left. */
-const CARDS_BEFORE_RETRY = 4;
+/** Other cards shown before a taught or forgotten one is asked, when that many are left. */
+const CARDS_BETWEEN = 4;
 const FIRST_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 5 * 60_000;
 
@@ -194,6 +199,8 @@ async function reviewedView(
  *   card's next ones wait behind it.
  * - A forgotten card (Again) comes back a few cards later, until the learner remembers it once.
  *   Only then does it count as done.
+ * - A new word or rule is taught first and asked a few cards later. Its first rating is the
+ *   answer to that question; the lesson itself is not a review.
  * - Only `load` starts the session over. Anything that happens during a review goes through
  *   `refresh`, which keeps the card on screen, the progress and the practice mode.
  */
@@ -210,12 +217,15 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
   let knownPending: PendingOfflineReview[] = [];
   /** Forgotten in this session and not remembered since. */
   const retryIds = new Set<string>();
+  /** Taught in this session, with the time the learner spent reading each. */
+  const taught = new Map<string, number>();
 
   let state: ReviewSessionState = {
     current: null,
     onBreak: false,
     queue: [],
     isRetry: false,
+    isLesson: false,
     turn: 0,
     flipped: false,
     loading: true,
@@ -248,6 +258,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     next.onBreak = next.queue.length > 0 && next.chunkTotal > 0 && next.chunkDone >= next.chunkTotal;
     next.current = next.onBreak ? null : (next.queue[0] ?? null);
     next.isRetry = next.current !== null && retryIds.has(next.current.card.id);
+    next.isLesson = next.current !== null && needsTeaching(next.current.card) && !taught.has(next.current.card.id);
     if (next.current?.card.id !== state.current?.card.id || next.turn !== state.turn) {
       next.flipped = false;
       shownAt = Date.now();
@@ -361,6 +372,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     if (snapshot.status === "ok") saveSessionSize(details.sessionSize);
     ratedIds.clear();
     retryIds.clear();
+    taught.clear();
     shownAt = Date.now();
     update({
       ...details,
@@ -413,13 +425,28 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     });
   }
 
+  /** The queue with this card a few places down, but before the break: a session must not end on it. */
+  function queueWithLater(view: FsrsDueCardView): FsrsDueCardView[] {
+    const queue = state.queue.filter(({ card }) => card.id !== view.card.id);
+    const othersInChunk = Math.max(0, state.chunkTotal - state.chunkDone - 1);
+    queue.splice(Math.min(CARDS_BETWEEN, othersInChunk), 0, view);
+    return queue;
+  }
+
+  function finishLesson(): void {
+    const { current, isLesson } = state;
+    if (!current || !isLesson) return;
+    taught.set(current.card.id, Date.now() - shownAt);
+    update({ queue: queueWithLater(current), turn: state.turn + 1 });
+  }
+
   async function rate(rating: FsrsRatingKey): Promise<void> {
     const { current } = state;
-    if (!current || state.submitting) return;
+    if (!current || state.isLesson || state.submitting) return;
     update({ submitting: true });
 
     const cardId = current.card.id;
-    const durationMs = Math.max(500, Math.min(300_000, Date.now() - shownAt));
+    const durationMs = Math.max(500, Math.min(300_000, Date.now() - shownAt + (taught.get(cardId) ?? 0)));
     // One time for this rating, online or queued, so the server can tell a retry apart.
     const reviewedAt = new Date().toISOString();
 
@@ -468,15 +495,13 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
       const reviewed = comesBack ? await reviewedView(current, response) : current;
       // No waiting from here to the update: a refresh in between would be lost.
       ratedIds.set(cardId, ++ratingCount);
-      const queue = state.queue.filter(({ card }) => card.id !== cardId);
-      if (comesBack) {
-        retryIds.add(cardId);
-        // Before the break, so a session never ends on a word that was just forgotten.
-        const othersInChunk = Math.max(0, state.chunkTotal - state.chunkDone - 1);
-        queue.splice(Math.min(CARDS_BEFORE_RETRY, othersInChunk), 0, reviewed);
-      } else {
-        retryIds.delete(cardId);
-      }
+      // Reading time counts once, with the first answer.
+      if (taught.has(cardId)) taught.set(cardId, 0);
+      if (comesBack) retryIds.add(cardId);
+      else retryIds.delete(cardId);
+      const queue = comesBack
+        ? queueWithLater(reviewed)
+        : state.queue.filter(({ card }) => card.id !== cardId);
       const counted = isGone || comesBack ? 0 : 1;
       update({
         queue,
@@ -512,7 +537,10 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     },
     load,
     refresh,
-    flip: (flipped = !state.flipped) => update({ flipped }),
+    flip: (flipped = !state.flipped) => {
+      if (!state.isLesson) update({ flipped });
+    },
+    finishLesson,
     rate,
     async syncNow() {
       const { syncedCount, droppedCount, failedCount } = await send();

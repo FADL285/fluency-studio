@@ -29,6 +29,8 @@ import { Progress } from "@/components/ui/progress";
 import { containsArabic } from "@/lib/courses/parse";
 import { isVocabSiblingType } from "@/lib/fsrs/siblings";
 import { EditWordSheet } from "./edit-word-sheet";
+import { examplesFrom, GrammarCardFront } from "./grammar-card-front";
+import { NewCardLesson } from "./new-card-lesson";
 import {
   createReviewSession,
   type FsrsReviewScope,
@@ -126,7 +128,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
     createReviewSession({ userId, scope, onNotice: showNotice, onStudyDataChanged: announceStudyData }),
   );
   const state = React.useSyncExternalStore(session.subscribe, session.getState, session.getState);
-  const { current, onBreak, queue, flipped, submitting, chunkDone, chunkTotal, scopeLabel } = state;
+  const { current, onBreak, queue, flipped, isLesson, submitting, chunkDone, chunkTotal, scopeLabel } = state;
 
   React.useEffect(() => {
     const syncOnlineState = () => session.setOnline(navigator.onLine);
@@ -179,7 +181,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
       ? current.card.itemType
       : null;
 
-  // Keyboard shortcuts: Space to flip, 1-4 to rate when flipped
+  // Keyboard shortcuts: Space to flip or finish a lesson, 1-4 to rate when flipped
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -211,7 +213,10 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
       );
       if (event.key === " " && !flipped && !onControl) {
         event.preventDefault();
-        session.flip(true);
+        // A held key must not run through the new cards.
+        if (event.repeat) return;
+        if (isLesson) session.finishLesson();
+        else session.flip(true);
         return;
       }
 
@@ -225,7 +230,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [current, flipped, session, submitting]);
+  }, [current, flipped, isLesson, session, submitting]);
 
   // Correct the word in place: reloading the queue would flip the card and restart the session.
   const handleWordEdited = (item: VocabItemDto) => {
@@ -457,8 +462,11 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
         </Card>
       ) : (
         <div className="flex flex-col gap-4">
-          {/* 3D Spring Flip Card */}
+          {/* 3D Spring Flip Card, or the lesson of a new one */}
           <div ref={cardTop} style={{ perspective: 1200 }} className="w-full scroll-mt-24">
+            {isLesson ? (
+              <NewCardLesson key={current.card.id} ref={frontRef} view={current} />
+            ) : (
             <motion.div
               // A forgotten card can come straight back: it must start face down, not turn over.
               key={`${current.card.id}:${state.turn}`}
@@ -541,13 +549,15 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
 
                     {recallKind && current.vocab ? (
                       <RecallCardFront kind={recallKind} vocab={current.vocab} />
+                    ) : current.grammar ? (
+                      <GrammarCardFront note={current.grammar} turn={current.card.reps} />
                     ) : (
                       <div className="my-auto flex flex-col items-center gap-4 text-center py-4">
                         <EnText
                           as="div"
                           className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl text-center"
                         >
-                          {current.vocab?.term ?? current.grammar?.title ?? "Card"}
+                          {current.vocab?.term ?? "Card"}
                         </EnText>
 
                         {current.vocab?.ipa ? (
@@ -562,14 +572,14 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
                         >
                           <AudioButton
                             text={
-                              current.vocab?.term ?? current.grammar?.title ?? ""
+                              current.vocab?.term ?? ""
                             }
                             accent="US"
                             label="US"
                           />
                           <AudioButton
                             text={
-                              current.vocab?.term ?? current.grammar?.title ?? ""
+                              current.vocab?.term ?? ""
                             }
                             accent="UK"
                             label="UK"
@@ -867,7 +877,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
 
                         {current.grammar.examples.length > 0 ? (
                           <div data-no-flip="true" className="space-y-2">
-                            {current.grammar.examples.map((ex, idx) => (
+                            {examplesFrom(current.grammar, current.card.reps).map((ex, idx) => (
                               <div
                                 key={`${idx}-${ex.sentenceEn.slice(0, 14)}`}
                                 className="rounded-xl border border-border bg-surface-muted/40 p-3.5"
@@ -904,6 +914,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
                 </Card>
               )}
             </motion.div>
+            )}
           </div>
 
           {/* Always on screen, however long the card is: show the answer, then rate it */}
@@ -914,7 +925,18 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
               "bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4",
             )}
           >
-            {flipped ? (
+            {isLesson ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                onClick={session.finishLesson}
+                className="min-h-14 w-full gap-2"
+              >
+                Got it, ask me later
+                <span className="hidden font-mono text-xs opacity-70 md:inline">[Space]</span>
+              </Button>
+            ) : flipped ? (
               <div role="group" aria-label="How well did you remember it?" className="grid grid-cols-4 gap-2">
                 {RATING_BUTTONS.map((btn) => (
                   <button
@@ -949,7 +971,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
                 className="min-h-14 w-full gap-2"
               >
                 <RotateCw className="size-4" aria-hidden="true" />
-                {recallKind ? RECALL_FLIP_LABEL[recallKind] : "Show the meaning"}
+                {recallKind ? RECALL_FLIP_LABEL[recallKind] : current.grammar ? "Show the rule" : "Show the meaning"}
                 <span className="hidden font-mono text-xs opacity-70 md:inline">[Space]</span>
               </Button>
             )}
