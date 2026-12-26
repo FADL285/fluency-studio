@@ -5,12 +5,13 @@ import { z } from "zod";
 import { indexImportedItems } from "@/lib/capture/bulk-capture";
 import { cefrLevelSchema } from "@/lib/capture/schemas";
 import { fail, ok } from "@/lib/mcp/answer";
+import { getKnownLevel } from "@/lib/profile/known-level";
 import { MAX_CARDS_PER_SESSION, saveAssistantSession } from "@/lib/speaking/assistant-session";
 import { getPracticePlan } from "@/lib/speaking/practice-plan";
 
 const HOW_TO_PRACTICE = [
   "Tell the learner in one or two short sentences what you'll practice, then start with a question about the topic.",
-  "Speak natural English at their level, 2 to 4 sentences a turn, and end with a question so they do most of the talking.",
+  "Speak natural English at their level (learnerLevel, or judge it from their answers when it is null), 2 to 4 sentences a turn, and end with a question so they do most of the talking.",
   "Ask questions that make them use the words and grammar, one or two at a time. Don't read the list out.",
   "Give them chances to say the old mistakes correctly.",
   "Correct only what blocks understanding or repeats, briefly, and keep the rest for the end. Remember what they said word for word.",
@@ -89,10 +90,11 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ lessonId }) => {
-      const plan = await getPracticePlan(userId, lessonId);
+      const [plan, learnerLevel] = await Promise.all([getPracticePlan(userId, lessonId), getKnownLevel(userId)]);
       if (!plan) return fail("Lesson not found. Use list_courses to find it.");
       return ok({
         topic: plan.lesson?.title ?? "Open conversation about the learner's day, work and plans",
+        learnerLevel,
         ...plan,
         howToPractice: HOW_TO_PRACTICE,
       });
