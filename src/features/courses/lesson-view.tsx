@@ -150,16 +150,16 @@ export function LessonView({ lessonId }: { lessonId: string }) {
         <CourseProgressLine counts={lesson} label="Lesson progress" />
         {hasItems ? (
           <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={`/vault?lessonId=${lesson.id}`}
-            className={cn(buttonVariants({ variant: "primary" }), "w-fit gap-2")}
-          >
-            <Layers className="size-4" aria-hidden="true" />
-            {lesson.dueCount > 0
-              ? `Review this lesson (${lesson.dueCount})`
-              : "Practice this lesson"}
-          </Link>
-          {canQuiz ? <QuizLink lesson={lesson} /> : null}
+            <Link
+              href={`/vault?lessonId=${lesson.id}`}
+              className={cn(buttonVariants({ variant: "primary" }), "w-fit gap-2")}
+            >
+              <Layers className="size-4" aria-hidden="true" />
+              {lesson.dueCount > 0
+                ? `Review this lesson (${lesson.dueCount})`
+                : "Practice this lesson"}
+            </Link>
+            {canQuiz ? <QuizLink lesson={lesson} /> : null}
           </div>
         ) : (
           <ArText as="p" className="text-sm text-ink-muted">

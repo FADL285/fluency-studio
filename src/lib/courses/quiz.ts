@@ -45,7 +45,7 @@ export type QuizQuestion = ChooseQuestion | TypeQuestion | OrderQuestion;
 const MAX_QUESTIONS = 8;
 const MAX_RULES = 3;
 /** Fewer than this is not worth calling a quiz. */
-export const MIN_QUIZ_QUESTIONS = 3;
+const MIN_QUIZ_QUESTIONS = 3;
 const MAX_OPTIONS = 4;
 const ORDER_WORDS = { min: 4, max: 10 };
 
