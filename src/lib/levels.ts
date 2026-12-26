@@ -21,12 +21,16 @@ export function computeOverallCefr(cefrBySkill: LevelsBySkill): CefrLevel {
   return CEFR_LEVELS[Math.round(ranks.reduce((sum, rank) => sum + rank, 0) / ranks.length)];
 }
 
-/** The levels to save when the learner picks one level by hand. */
+/**
+ * The levels to save when the learner picks one level by hand. `overall` is what a pick or a test
+ * leaves behind to say the level is no longer a guess, even when it equals the starting one.
+ */
 export function sameLevelForAllSkills(level: CefrLevel): LevelsBySkill {
-  return { reading: level, listening: level, writing: level, speaking: level };
+  return { reading: level, listening: level, writing: level, speaking: level, overall: level };
 }
 
 /** False while the profile still has the starting guess. */
 export function isLevelSet(cefrBySkill: LevelsBySkill): boolean {
+  if (cefrBySkill.overall) return true;
   return Object.entries(DEFAULT_CEFR_BY_SKILL).some(([skill, level]) => cefrBySkill[skill] !== level);
 }

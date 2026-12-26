@@ -200,7 +200,10 @@ export async function saveBenchmarkForUser(
   if (isInAppTest) {
     // The newest test decides the level. No test asks the learner to speak, so speaking follows
     // the overall result; writing without a sample is the scorer's estimate from the other answers.
-    const measured: Record<string, CefrLevel> = { speaking: input.cefrLevel };
+    const measured: Record<string, CefrLevel> = {
+      speaking: input.cefrLevel,
+      overall: input.cefrLevel,
+    };
     for (const skill of ["reading", "listening", "writing", "speaking"] as const) {
       if (typeof input.skillScores[skill] === "number") {
         measured[skill] = toStandardCefr(mapEfSetScore(input.skillScores[skill]).cefrLevel);

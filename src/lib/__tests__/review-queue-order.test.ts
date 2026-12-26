@@ -4,7 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import * as order from "@/lib/fsrs/new-card-order";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
 import { saveBenchmarkForUser } from "@/lib/ielts/store";
-import { computeOverallCefr, sameLevelForAllSkills } from "@/lib/levels";
+import { computeOverallCefr, DEFAULT_CEFR_BY_SKILL, isLevelSet, sameLevelForAllSkills } from "@/lib/levels";
 import type { CefrLevel } from "@/lib/types/domain";
 import { addDemoUser } from "./fixtures/demo-user";
 
@@ -151,4 +151,15 @@ it("sets the level from the quick test, speaking included", async () => {
   const [row] = await getDb().select().from(schema.userProfile).where(eq(schema.userProfile.userId, userId));
   expect(computeOverallCefr(row.cefrBySkill)).toBe("C1");
   expect(row.cefrBySkill.speaking).toBe("C1");
+});
+
+it("counts the level as set when a test finds the same levels as the starting guess", async () => {
+  await getDb().delete(schema.userProfile).where(eq(schema.userProfile.userId, userId));
+  await saveBenchmarkForUser(userId, {
+    source: "placement", title: "Placement", overallScore100: 48, cefrLevel: "B1", ieltsEquiv: 5,
+    skillScores: { reading: 55, listening: 55, writing: 45 },
+  });
+  const [row] = await getDb().select().from(schema.userProfile).where(eq(schema.userProfile.userId, userId));
+  expect(row.cefrBySkill).toMatchObject(DEFAULT_CEFR_BY_SKILL);
+  expect(isLevelSet(row.cefrBySkill)).toBe(true);
 });
