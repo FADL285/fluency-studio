@@ -246,7 +246,7 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     {
       title: "Get Due Reviews",
       description:
-        "Get the cards the learner should review now, within their daily limit of new cards, to quiz them in chat. Each card includes its answer: ask first, and don't show the answer before the learner tries. After each answer, save the result with record_review, and ask a forgotten card again a few cards later.",
+        "Get the cards the learner should review now, within their daily limit of new cards, to quiz them in chat. Each card includes its answer: ask first, and don't show the answer before the learner tries. After each answer, save the result with record_review.",
       inputSchema: dueReviewsSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
