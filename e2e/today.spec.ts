@@ -13,15 +13,19 @@ test.describe("today's path", () => {
       ],
     });
 
+    // Courses take turns, and other tests add their own: ask whose turn it is.
+    const { lesson } = await callTool(page, "get_today_plan", {});
+    const { words } = await callTool(page, "get_lesson", { lessonId: lesson.id });
+
     await page.goto("/");
     const path = page.getByRole("region", { name: "Today's path" });
-    await expect(path.getByRole("link", { name: /Session 1: Talking about risk/ })).toBeVisible();
+    await expect(path.getByRole("link", { name: lesson.title })).toBeVisible();
     await expect(path.getByRole("link", { name: /^Review \d+ cards/ })).toHaveAttribute("aria-current", "step");
 
     await path.getByRole("link", { name: /^Speak with the lesson's words Talk to the coach/ }).click();
     await expect(page).toHaveURL(/\/speak/);
     await expect(page.getByText("Try to use these words")).toBeVisible();
-    await expect(page.getByText("mitigate risk")).toBeInViewport();
+    await expect(page.getByText(words[0].term, { exact: true })).toBeInViewport();
 
     await callTool(page, "save_speaking_session", {
       topic: "Risk at work",
