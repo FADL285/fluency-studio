@@ -30,6 +30,38 @@ test.describe("flashcard review", () => {
     await expect.poll(() => reviewedCount(page)).toBe(before + 1);
   });
 
+  test("a forgotten card comes back before the session ends", async ({ page }) => {
+    await openReview(page);
+    const before = await reviewedCount(page);
+
+    await flipAndRate(page, "Again");
+    expect(await reviewedCount(page)).toBe(before);
+    for (let turn = 0; turn < 4; turn += 1) {
+      await flipAndRate(page, "Good");
+      await expect.poll(() => reviewedCount(page)).toBe(before + turn + 1);
+    }
+    await expect(page.getByText("One more try")).toBeVisible();
+  });
+
+  test("the keyboard keeps its place from the card to its answer to the next card", async ({ page }) => {
+    await openReview(page);
+    const before = await reviewedCount(page);
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("group", { name: "Answer" })).toBeFocused();
+    await page.keyboard.press("3");
+    await expect.poll(() => reviewedCount(page)).toBe(before + 1);
+    await expect(page.getByRole("group", { name: "Card", exact: true })).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("group", { name: "Answer" })).toBeFocused();
+  });
+
+  test("the rating buttons are on screen without scrolling", async ({ page }) => {
+    await openReview(page);
+    await page.getByRole("button", { name: /^Flip/ }).first().click();
+    await expect(page.getByRole("button", { name: /^Again/ })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: /^Easy/ })).toBeInViewport({ ratio: 1 });
+  });
+
   test("a review made offline is queued, then synced when the connection returns", async ({
     page,
     context,

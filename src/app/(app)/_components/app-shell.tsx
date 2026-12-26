@@ -230,6 +230,8 @@ function StudioShell({
           "bg-primary text-primary-foreground shadow-lg transition-[transform,background-color,box-shadow] duration-150",
           "hover:bg-primary-hover hover:shadow-xl active:scale-95",
           "motion-reduce:transition-colors motion-reduce:active:scale-100",
+          // The review page keeps its own buttons in this corner.
+          "[body:has([data-review-actions])_&]:hidden",
           "right-4 bottom-[calc(5.1rem+env(safe-area-inset-bottom,0px))] md:right-7 md:bottom-7 md:hidden",
         )}
       >

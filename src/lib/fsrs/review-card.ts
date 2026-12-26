@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, rowToFsrsCardDto, schema } from "@/lib/db";
-import { reviewFsrsCard } from "@/lib/fsrs/scheduler";
+import { reviewFsrsCard, wasJustForgotten } from "@/lib/fsrs/scheduler";
 import { shouldEnsureSiblings } from "@/lib/fsrs/siblings";
 import { siblingInsertStatements } from "@/lib/fsrs/siblings-db";
 import type { FsrsCardDto, FsrsRatingKey } from "@/lib/types/domain";
@@ -17,7 +17,7 @@ interface CardReview {
    * was asked. A repeated request finds one more and is a duplicate, however late it arrives.
    */
   expectedReps?: number;
-  /** Leave a card that isn't due alone. */
+  /** Leave a card that isn't due alone, unless it was just forgotten and is being tried again. */
   onlyIfDue?: boolean;
 }
 
@@ -91,7 +91,8 @@ async function tryReview(
     return { status: "duplicate", card: rowToFsrsCardDto(cardRow) };
   }
   if (review.onlyIfDue && cardRow.due.getTime() > now.getTime()) {
-    return { status: "not_due", card: rowToFsrsCardDto(cardRow) };
+    const card = rowToFsrsCardDto(cardRow);
+    if (!wasJustForgotten(card)) return { status: "not_due", card };
   }
 
   const { nextCard, revlog } = await reviewFsrsCard(

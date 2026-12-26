@@ -156,6 +156,6 @@ export const RECALL_KIND_LABEL: Record<VocabSiblingType, string> = {
 };
 
 export const RECALL_FLIP_LABEL: Record<VocabSiblingType, string> = {
-  vocab_reverse: "Show the English word (Space)",
-  vocab_listen: "Show the word (Space)",
+  vocab_reverse: "Show the English word",
+  vocab_listen: "Show the word",
 };
