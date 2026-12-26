@@ -59,12 +59,38 @@ function toScheduleStatus(state: number): ScheduleStatus {
   return STATE_TO_STATUS[state] ?? "new";
 }
 
+/** The scheduler's learning steps ("1m", then "10m"), and its single relearning step ("10m"). */
+const FIRST_STEP_MS = 60_000;
+const SECOND_STEP_MS = 10 * 60_000;
+const RELEARNING_STEP_MS = 10 * 60_000;
+
+function waitOf(card: Pick<FsrsCardDto, "due" | "lastReview">): number {
+  return card.lastReview ? new Date(card.due).getTime() - new Date(card.lastReview).getTime() : 0;
+}
+
+/**
+ * Whether the answer behind the card's current schedule was Again, so the learner should try it
+ * again in this session. Read from the wait it was given: Hard and Good on a step wait longer.
+ */
+export function wasJustForgotten(card: Pick<FsrsCardDto, "state" | "due" | "lastReview">): boolean {
+  if (!card.lastReview) return false;
+  if (card.state === State.Learning) return waitOf(card) <= FIRST_STEP_MS;
+  return card.state === State.Relearning && waitOf(card) <= RELEARNING_STEP_MS;
+}
+
+/**
+ * Which learning step a card is on. The step isn't stored, but the wait it gave is: the first
+ * step (after Again or Hard) waits less than the second one. Relearning has a single step.
+ * Hard on the second step waits as little as on the first, so it counts as the first: that
+ * card gets one more ten-minute step than ts-fsrs would give it.
+ */
+function learningStepOf(card: Pick<FsrsCardDto, "due" | "lastReview">): number {
+  return waitOf(card) >= SECOND_STEP_MS ? 1 : 0;
+}
+
 function toFsrs6Card(card: FsrsCardDto): Fsrs6Card {
   const scheduleStatus = toScheduleStatus(card.state);
-  const learningStep =
-    card.state === State.Learning || card.state === State.Relearning
-      ? Math.min(1, Math.max(0, card.reps))
-      : 0;
+  const learningStep = card.state === State.Learning ? learningStepOf(card) : 0;
 
   return {
     cardId: card.id,
@@ -244,7 +270,8 @@ export async function reviewFsrsCard(
 
 /**
  * Pulls a far-future card closer when a learner repeatedly looks up or struggles with the term,
- * without mutating `reps`, `lapses`, or pushing overdue cards further out.
+ * without mutating `reps`, `lapses`, or pushing overdue cards further out. A card on a learning
+ * step is due within minutes anyway, and its wait says which step it is on, so it is left alone.
  */
 export async function applyStruggleBoost(
   card: FsrsCardDto,
@@ -253,7 +280,7 @@ export async function applyStruggleBoost(
   const currentDueMs = new Date(card.due).getTime();
   const nowMs = now.getTime();
 
-  if (Number.isNaN(currentDueMs) || currentDueMs <= nowMs) {
+  if (Number.isNaN(currentDueMs) || currentDueMs <= nowMs || card.state === State.Learning) {
     return { ...card };
   }
 

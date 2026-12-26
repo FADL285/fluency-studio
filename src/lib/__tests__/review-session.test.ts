@@ -6,10 +6,14 @@ const stores = vi.hoisted(() => ({
   dueCards: new Map<string, unknown>(),
   pendingReviews: new Map<string, unknown>(),
 }));
+const storage = vi.hoisted(() => ({ unreadable: false }));
 vi.mock("idb", () => {
   type Store = keyof typeof stores;
   const store = (name: Store) => ({
-    getAll: async () => [...stores[name].values()],
+    getAll: async () => {
+      if (name === "pendingReviews" && storage.unreadable) throw new Error("read failed");
+      return [...stores[name].values()];
+    },
     put: async (record: { id: string }) => void stores[name].set(record.id, record),
     delete: async (id: string) => void stores[name].delete(id),
   });
@@ -27,7 +31,11 @@ import { createReviewSession, type ReviewSession } from "@/features/flashcards/r
 
 const USER = "learner";
 const view = (id: string, term = id): FsrsDueCardView =>
-  ({ card: { id, itemType: "vocab" }, vocab: { id: `word-${id}`, term } }) as unknown as FsrsDueCardView;
+  ({
+    card: { id, itemType: "vocab", reps: 0 },
+    vocab: { id: `word-${id}`, term },
+    previewIntervals: { again: "1m", hard: "6m", good: "10m", easy: "8d" },
+  }) as unknown as FsrsDueCardView;
 
 interface QueuedReview {
   id: string;
@@ -101,6 +109,7 @@ beforeEach(() => {
     due: [view("a"), view("b"), view("c")],
     all: [view("a"), view("b"), view("c"), view("d")],
   });
+  storage.unreadable = false;
   stores.dueCards.clear();
   stores.pendingReviews.clear();
   notices.length = 0;
@@ -123,6 +132,143 @@ describe("review session", () => {
     expect(session.getState()).toMatchObject({ completedCount: 1, chunkDone: 1, chunkTotal: 3, flipped: false });
     expect(queueOf(session)).toEqual(["b", "c"]);
     expect(server.saved).toEqual(["a"]);
+  });
+
+  it("brings a forgotten card back until the learner remembers it", async () => {
+    const session = await open();
+    await session.rate("again");
+    expect(queueOf(session)).toEqual(["b", "c", "a"]);
+    expect(session.getState()).toMatchObject({ completedCount: 0, chunkDone: 0, chunkTotal: 3, isRetry: false });
+
+    await session.rate("good");
+    await session.rate("good");
+    expect(session.getState()).toMatchObject({ completedCount: 2, isRetry: true, flipped: false });
+    session.flip(true);
+    await session.rate("again");
+    // The only card left: it comes straight back, face down.
+    expect(queueOf(session)).toEqual(["a"]);
+    expect(session.getState().flipped).toBe(false);
+    await session.rate("hard");
+    expect(session.getState()).toMatchObject({ current: null, completedCount: 3, chunkDone: 3, isRetry: false });
+  });
+
+  it("shows a forgotten card again before the break", async () => {
+    server.sessionSize = 2;
+    const session = await open();
+    await session.rate("again");
+    expect(queueOf(session)).toEqual(["b", "a", "c"]);
+    await session.rate("good");
+    expect(session.getState().onBreak).toBe(false);
+    await session.rate("good");
+    expect(session.getState().onBreak).toBe(true);
+  });
+
+  it("keeps a forgotten card when the cards are refreshed", async () => {
+    const session = await open();
+    await session.rate("again");
+    await session.refresh();
+    expect(queueOf(session)).toEqual(["b", "c", "a"]);
+  });
+
+  it("brings a card forgotten offline back too, and queues each rating", async () => {
+    const session = await open();
+    device.onLine = false;
+    session.setOnline(false);
+    await session.rate("again");
+    await session.rate("good");
+    await session.rate("good");
+    vi.advanceTimersByTime(5);
+    await session.rate("good");
+    expect(waiting()).toEqual(["a", "b", "c", "a"]);
+    expect(session.getState().completedCount).toBe(3);
+  });
+
+  it("keeps a card's ratings in order when the first one could not be sent", async () => {
+    server.due = [view("a")];
+    const session = await open();
+    server.up = false;
+    await session.rate("again");
+    server.up = true;
+    server.requests.length = 0;
+    vi.advanceTimersByTime(5);
+    await session.rate("good");
+    // Sent alone, Good would reach the server before the Again it answers.
+    expect(server.requests).not.toContain("/api/fsrs/review");
+    expect(waiting()).toEqual(["a", "a"]);
+    await session.syncNow();
+    const sync = vi.mocked(fetch).mock.calls.findLast(([url]) => url === "/api/fsrs/sync");
+    const sent = JSON.parse(String(sync?.[1]?.body)).reviews as { rating: string }[];
+    expect(sent.map(({ rating }) => rating)).toEqual(["again", "good"]);
+    expect(session.getState().pendingCount).toBe(0);
+  });
+
+  it("still keeps the order when the waiting ratings can't be read", async () => {
+    server.due = [view("a")];
+    const session = await open();
+    server.up = false;
+    await session.rate("again");
+    server.up = true;
+    storage.unreadable = true;
+    server.requests.length = 0;
+    vi.advanceTimersByTime(5);
+    await session.rate("good");
+    expect(server.requests).not.toContain("/api/fsrs/review");
+    expect(waiting()).toEqual(["a", "a"]);
+  });
+
+  it("drops a forgotten card that was deleted elsewhere", async () => {
+    const session = await open();
+    server.up = false;
+    await session.rate("again");
+    server.up = true;
+    server.deleted.add("a");
+    await session.syncNow();
+    expect(queueOf(session)).toEqual(["b", "c"]);
+    expect(session.getState()).toMatchObject({ chunkDone: 0, chunkTotal: 2 });
+  });
+
+  it("shows a returning card its new times, and none while the server hasn't given them", async () => {
+    server.due = [view("a")];
+    const session = await open();
+    const times = { again: "1m", hard: "6m", good: "10m", easy: "7d" };
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      Response.json({ card: { ...view("a").card, reps: 1 }, previewIntervals: times }),
+    );
+    await session.rate("again");
+    expect(session.getState().current?.previewIntervals).toEqual(times);
+    // A card list from before the rating must not bring the old schedule back.
+    await session.refresh();
+    expect(session.getState().current).toMatchObject({ card: { reps: 1 }, previewIntervals: times });
+
+    server.up = false;
+    await session.rate("again");
+    expect(session.getState().current?.previewIntervals.good).toBe("");
+  });
+
+  it("keeps the old times away while a rating is unsent, even when the list has the card", async () => {
+    const session = await open();
+    // Practising every card lists this one too, with its times from before the unsent rating.
+    await session.load(true);
+    server.up = false;
+    await session.rate("again");
+    server.up = true;
+    await session.refresh();
+    const returning = session.getState().queue.find(({ card }) => card.id === "a");
+    expect(returning?.previewIntervals.good).toBe("");
+  });
+
+  it("keeps a card rated during a refresh out of the saved copy", async () => {
+    const session = await open();
+    const stale = await answer("/api/fsrs/cards");
+    let arrive = () => {};
+    vi.mocked(fetch).mockImplementationOnce(
+      () => new Promise<Response>((resolve) => { arrive = () => resolve(stale); }),
+    );
+    const refreshing = session.refresh();
+    await session.rate("good");
+    arrive();
+    await refreshing;
+    expect([...stores.dueCards.keys()].sort()).toEqual([`${USER}:b`, `${USER}:c`]);
   });
 
   it("sends reviews left from an earlier visit before it loads the cards", async () => {

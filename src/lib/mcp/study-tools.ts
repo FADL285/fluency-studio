@@ -15,6 +15,7 @@ import {
 } from "@/lib/courses/store";
 import { reviewCardForUser } from "@/lib/fsrs/review-card";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
+import { wasJustForgotten } from "@/lib/fsrs/scheduler";
 import { fail, ok } from "@/lib/mcp/answer";
 import { getReminderTimeZone } from "@/lib/reminders/store";
 import type { FsrsDueCardView, FsrsItemType } from "@/lib/types/domain";
@@ -75,7 +76,7 @@ const dueReviewsSchema = z.object({
 
 const recordReviewSchema = z.object({
   cardId: id.describe("cardId from get_due_reviews."),
-  reviewCount: z.number().int().nonnegative().describe("The card's reviewCount from get_due_reviews."),
+  reviewCount: z.number().int().nonnegative().describe("The card's reviewCount from get_due_reviews, or from record_review when asking it again."),
   rating: z
     .enum(["again", "hard", "good", "easy"])
     .describe("again: forgot or wrong. hard: right with real effort. good: right. easy: right at once."),
@@ -271,21 +272,39 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     {
       title: "Record a Review Result",
       description:
-        "Save how well the learner answered one card from get_due_reviews, and schedule its next review. Call it once per card, only after the learner really answered. Repeating a call never rates the card twice.",
+        "Save how well the learner answered one card from get_due_reviews, and schedule its next review. Call it once per answer, only after the learner really answered. A card rated again comes back in the same session, as in the app: ask it once more after a few other cards, until the learner gets it right. Repeating a call never rates the card twice.",
       inputSchema: recordReviewSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ cardId, reviewCount, rating }) => {
       const result = await reviewCardForUser(userId, { cardId, rating, expectedReps: reviewCount, onlyIfDue: true });
+      const askAgain = {
+        cardId,
+        reviewCount: reviewCount + 1,
+        when: "After about 4 other cards, or at the end if fewer are left. Don't wait for nextReviewDue.",
+      };
       if (result.status === "not_found") return fail("Card not found. Use cardId from get_due_reviews.");
       if (result.status !== "reviewed") {
         const reason =
           result.status === "duplicate"
             ? "This answer was already recorded, or the card was reviewed elsewhere since. Don't send it again."
             : "This card isn't due yet.";
-        return ok({ status: "not_recorded", reason, nextReviewDue: result.card.due });
+        // The first answer to this call may have been lost, and with it the ask to try again.
+        const stillForgotten =
+          rating === "again" && result.card.reps === reviewCount + 1 && wasJustForgotten(result.card);
+        return ok({
+          status: "not_recorded",
+          reason,
+          nextReviewDue: result.card.due,
+          ...(stillForgotten ? { askAgain } : {}),
+        });
       }
-      return ok({ status: "recorded", rating, nextReviewDue: result.card.due });
+      return ok({
+        status: "recorded",
+        rating,
+        nextReviewDue: result.card.due,
+        ...(rating === "again" ? { askAgain } : {}),
+      });
     },
   );
 }
