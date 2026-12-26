@@ -63,6 +63,14 @@ function conversationKey(userId: string, conversationId: string): string {
   return `talk-${createHash("sha256").update(JSON.stringify([userId, conversationId])).digest("hex")}-`;
 }
 
+/** How long a conversation went on after its last save, so an earlier day's minutes don't count again. */
+function secondsSpokenSince(savedAt: Date, turns: { createdAt?: string }[]): number {
+  const times = turns
+    .map((turn) => Date.parse(turn.createdAt ?? ""))
+    .filter((time) => time > savedAt.getTime());
+  return times.length > 1 ? Math.round((Math.max(...times) - Math.min(...times)) / 1000) : 0;
+}
+
 /** The fallback report never replaces what was found before; it only adds to it. */
 function keepSavedFeedback(
   report: SpeakingSessionReport,
@@ -204,6 +212,11 @@ export async function POST(request: Request) {
   // Otherwise one session per study day: a conversation carried on tomorrow is practice then too.
   const sessionId = key && (repeated?.id ?? `${key}${studyDayKey(new Date())}`);
 
+  const carriedOn = saved !== null && saved.id !== sessionId;
+  const durationSec =
+    repeated?.durationSec ??
+    (carriedOn ? secondsSpokenSince(saved.createdAt, data.turns ?? []) : data.durationSec);
+
   const report = aiReport ?? buildFallbackSessionReport({ userOnlyText, personaId: data.personaId, accent });
   if (!aiReport && saved && saved.id === sessionId) keepSavedFeedback(report, saved);
   // Without the AI the sounds are guessed from spelling, and nobody hears a typed conversation.
@@ -220,7 +233,7 @@ export async function POST(request: Request) {
     accent,
     topic: data.topic,
     transcript: fullTranscript,
-    durationSec: repeated?.durationSec ?? data.durationSec,
+    durationSec,
     summaryAr: report.summaryAr,
     estimatedBand: report.estimatedBand,
     cefrEstimate: report.cefrEstimate,
