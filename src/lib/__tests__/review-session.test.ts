@@ -6,10 +6,14 @@ const stores = vi.hoisted(() => ({
   dueCards: new Map<string, unknown>(),
   pendingReviews: new Map<string, unknown>(),
 }));
+const storage = vi.hoisted(() => ({ unreadable: false }));
 vi.mock("idb", () => {
   type Store = keyof typeof stores;
   const store = (name: Store) => ({
-    getAll: async () => [...stores[name].values()],
+    getAll: async () => {
+      if (name === "pendingReviews" && storage.unreadable) throw new Error("read failed");
+      return [...stores[name].values()];
+    },
     put: async (record: { id: string }) => void stores[name].set(record.id, record),
     delete: async (id: string) => void stores[name].delete(id),
   });
@@ -105,6 +109,7 @@ beforeEach(() => {
     due: [view("a"), view("b"), view("c")],
     all: [view("a"), view("b"), view("c"), view("d")],
   });
+  storage.unreadable = false;
   stores.dueCards.clear();
   stores.pendingReviews.clear();
   notices.length = 0;
@@ -197,6 +202,20 @@ describe("review session", () => {
     expect(session.getState().pendingCount).toBe(0);
   });
 
+  it("still keeps the order when the waiting ratings can't be read", async () => {
+    server.due = [view("a")];
+    const session = await open();
+    server.up = false;
+    await session.rate("again");
+    server.up = true;
+    storage.unreadable = true;
+    server.requests.length = 0;
+    vi.advanceTimersByTime(5);
+    await session.rate("good");
+    expect(server.requests).not.toContain("/api/fsrs/review");
+    expect(waiting()).toEqual(["a", "a"]);
+  });
+
   it("drops a forgotten card that was deleted elsewhere", async () => {
     const session = await open();
     server.up = false;
@@ -224,6 +243,18 @@ describe("review session", () => {
     server.up = false;
     await session.rate("again");
     expect(session.getState().current?.previewIntervals.good).toBe("");
+  });
+
+  it("keeps the old times away while a rating is unsent, even when the list has the card", async () => {
+    const session = await open();
+    // Practising every card lists this one too, with its times from before the unsent rating.
+    await session.load(true);
+    server.up = false;
+    await session.rate("again");
+    server.up = true;
+    await session.refresh();
+    const returning = session.getState().queue.find(({ card }) => card.id === "a");
+    expect(returning?.previewIntervals.good).toBe("");
   });
 
   it("keeps a card rated during a refresh out of the saved copy", async () => {

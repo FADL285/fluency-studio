@@ -13,8 +13,9 @@ import {
   listCourseDetailsForUser,
   listCoursesForUser,
 } from "@/lib/courses/store";
-import { reviewCardForUser, wasForgottenLast } from "@/lib/fsrs/review-card";
+import { reviewCardForUser } from "@/lib/fsrs/review-card";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
+import { wasJustForgotten } from "@/lib/fsrs/scheduler";
 import { fail, ok } from "@/lib/mcp/answer";
 import { getReminderTimeZone } from "@/lib/reminders/store";
 import type { FsrsDueCardView, FsrsItemType } from "@/lib/types/domain";
@@ -290,7 +291,7 @@ export function registerStudyTools(server: McpServer, userId: string): void {
             : "This card isn't due yet.";
         // The first answer to this call may have been lost, and with it the ask to try again.
         const stillForgotten =
-          rating === "again" && result.card.reps === reviewCount + 1 && (await wasForgottenLast(userId, cardId));
+          rating === "again" && result.card.reps === reviewCount + 1 && wasJustForgotten(result.card);
         return ok({
           status: "not_recorded",
           reason,

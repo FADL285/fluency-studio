@@ -6,6 +6,7 @@ import {
   getPendingOfflineReviews,
   removeCachedDueCard,
   syncPendingReviews,
+  type PendingOfflineReview,
 } from "@/lib/fsrs/offline-db";
 import { DEFAULT_REVIEW_SETTINGS, rememberDeviceTimeZone } from "@/lib/fsrs/daily-limit";
 import type { FsrsDueCardView, FsrsRatingKey, VocabItemDto } from "@/lib/types/domain";
@@ -206,6 +207,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
    */
   const ratedIds = new Map<string, number>();
   let ratingCount = 0;
+  let knownPending: PendingOfflineReview[] = [];
   /** Forgotten in this session and not remembered since. */
   const retryIds = new Set<string>();
 
@@ -254,9 +256,14 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     for (const listener of listeners) listener();
   }
 
+  /** The reviews waiting on this device, or the last ones known when they can't be read. */
+  async function readPending(): Promise<PendingOfflineReview[]> {
+    knownPending = await getPendingOfflineReviews(userId).catch(() => knownPending);
+    return knownPending;
+  }
+
   async function refreshPendingCount(): Promise<void> {
-    const pending = await getPendingOfflineReviews(userId).catch(() => []);
-    update({ pendingCount: pending.length });
+    update({ pendingCount: (await readPending()).length });
   }
 
   function scheduleRetry(): void {
@@ -327,8 +334,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
       return { status: "error", error: "Another account signed in on this browser. Reload the page to see its cards." };
     }
     if (practiceAll) return snapshot;
-    const pending = await getPendingOfflineReviews(userId).catch(() => []);
-    const waiting = new Set(pending.map((review) => review.cardId));
+    const waiting = new Set((await readPending()).map((review) => review.cardId));
     const cards = snapshot.cards.filter(({ card }) => !waiting.has(card.id));
     if (!isScoped && snapshot.userId === userId) {
       // A card rated while the list was on its way is done, whatever the list says.
@@ -374,6 +380,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     if (state.loading) return;
     const seq = ++loadSeq;
     const snapshot = await readCards(state.practiceAll);
+    const unsent = new Set((await readPending()).map((review) => review.cardId));
     if (seq !== loadSeq || snapshot.status !== "ok") return;
 
     const fresh = new Map(snapshot.cards.map((view) => [view.card.id, view]));
@@ -384,8 +391,8 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
       .map((view) => {
         const latest = fresh.get(view.card.id);
         if (!latest) return view;
-        // The list can be older than the card's last rating: then only its text is news.
-        return latest.card.reps < view.card.reps
+        // The list can be from before the card's last rating: then only its text is news.
+        return unsent.has(view.card.id) || latest.card.reps < view.card.reps
           ? { ...latest, card: view.card, previewIntervals: view.previewIntervals }
           : latest;
       });
@@ -419,9 +426,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     try {
       let response: Response | null = null;
       // Sent now, this rating would overtake one of the same card that still waits here.
-      const waitsBehind = (await getPendingOfflineReviews(userId).catch(() => [])).some(
-        (review) => review.cardId === cardId,
-      );
+      const waitsBehind = (await readPending()).some((review) => review.cardId === cardId);
       if (state.online && !waitsBehind) {
         response = await fetch("/api/fsrs/review", {
           method: "POST",
@@ -438,7 +443,8 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
         return;
       } else if (!response?.ok) {
         try {
-          await enqueueOfflineReview({ userId, cardId, rating, reviewedAt, durationMs });
+          const saved = await enqueueOfflineReview({ userId, cardId, rating, reviewedAt, durationMs });
+          knownPending = [...knownPending, saved];
         } catch {
           // Neither the server nor this device took the review: keep the card to rate again.
           onNotice({

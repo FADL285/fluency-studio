@@ -158,11 +158,14 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
   // so the keyboard keeps its place and a screen reader reads the answer or the next card.
   const frontRef = React.useRef<HTMLDivElement>(null);
   const backRef = React.useRef<HTMLDivElement>(null);
-  const shownSide = `${turn}:${flipped}`;
-  const focusedSide = React.useRef(shownSide);
+  const shownSide = current ? `${current.card.id}:${turn}:${flipped}` : null;
+  const focusedSide = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (focusedSide.current === shownSide) return;
+    if (!shownSide || focusedSide.current === shownSide) return;
+    const isFirstCard = focusedSide.current === null;
     focusedSide.current = shownSide;
+    // Opening the page leaves the focus where it is.
+    if (isFirstCard) return;
     (flipped ? backRef : frontRef).current?.focus({ preventScroll: true });
   }, [flipped, shownSide]);
 

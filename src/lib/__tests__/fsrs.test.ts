@@ -5,6 +5,7 @@ import {
   createInitialFsrsCard,
   previewReviewIntervals,
   reviewFsrsCard,
+  wasJustForgotten,
 } from "@/lib/fsrs/scheduler";
 import type { FsrsCardDto } from "@/lib/types/domain";
 
@@ -115,6 +116,20 @@ describe("FSRS scheduler (@/lib/fsrs/scheduler)", () => {
     expect(boostedDueMs).toBeLessThan(originalDueMs);
     expect(boostedDueMs).toBeLessThanOrEqual(fixedNow.getTime() + tenDaysMs / 2);
     expect(card.due).toBe(originalDue);
+  });
+
+  it("wasJustForgotten is true only after Again, on every kind of card", async () => {
+    const ratings = ["again", "hard", "good", "easy"] as const;
+    const fresh = await createInitialFsrsCard({ id: "c", userId: "u", itemType: "vocab", itemId: "v", now: fixedNow });
+    expect(wasJustForgotten(fresh)).toBe(false);
+    const walk = async (card: FsrsCardDto, depth: number): Promise<void> => {
+      for (const rating of ratings) {
+        const { nextCard } = await reviewFsrsCard(card, rating, new Date(Math.max(Date.parse(card.due), fixedNow.getTime())));
+        expect(wasJustForgotten(nextCard), `${rating} from state ${card.state}`).toBe(rating === "again");
+        if (depth > 1) await walk(nextCard, depth - 1);
+      }
+    };
+    await walk(fresh, 4);
   });
 
   it("applyStruggleBoost keeps a card on its learning step", async () => {

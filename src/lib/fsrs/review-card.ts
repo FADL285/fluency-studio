@@ -1,8 +1,7 @@
 import "server-only";
-import { and, desc, eq, sql } from "drizzle-orm";
-import { Rating } from "ts-fsrs";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb, rowToFsrsCardDto, schema } from "@/lib/db";
-import { reviewFsrsCard } from "@/lib/fsrs/scheduler";
+import { reviewFsrsCard, wasJustForgotten } from "@/lib/fsrs/scheduler";
 import { shouldEnsureSiblings } from "@/lib/fsrs/siblings";
 import { siblingInsertStatements } from "@/lib/fsrs/siblings-db";
 import type { FsrsCardDto, FsrsRatingKey } from "@/lib/types/domain";
@@ -91,12 +90,9 @@ async function tryReview(
   if (review.expectedReps !== undefined && review.expectedReps !== cardRow.reps) {
     return { status: "duplicate", card: rowToFsrsCardDto(cardRow) };
   }
-  if (
-    review.onlyIfDue &&
-    cardRow.due.getTime() > now.getTime() &&
-    !(await wasForgottenLast(userId, cardId))
-  ) {
-    return { status: "not_due", card: rowToFsrsCardDto(cardRow) };
+  if (review.onlyIfDue && cardRow.due.getTime() > now.getTime()) {
+    const card = rowToFsrsCardDto(cardRow);
+    if (!wasJustForgotten(card)) return { status: "not_due", card };
   }
 
   const { nextCard, revlog } = await reviewFsrsCard(
@@ -173,20 +169,6 @@ async function tryReview(
   }
 
   return { status: "reviewed", card: nextCard, revlog };
-}
-
-/**
- * Whether the card's latest answer was Again, so the learner should try it again in this session.
- * Latest by the server's clock: a device's rating time can be ahead.
- */
-export async function wasForgottenLast(userId: string, cardId: string): Promise<boolean> {
-  const [last] = await getDb()
-    .select({ rating: schema.reviewLogs.rating })
-    .from(schema.reviewLogs)
-    .where(and(eq(schema.reviewLogs.userId, userId), eq(schema.reviewLogs.cardId, cardId)))
-    .orderBy(desc(schema.reviewLogs.createdAt), desc(schema.reviewLogs.reviewedAt))
-    .limit(1);
-  return last?.rating === Rating.Again;
 }
 
 /**
