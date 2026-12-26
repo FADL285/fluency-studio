@@ -27,6 +27,8 @@ interface ReviewSessionState {
   isRetry: boolean;
   /** The card on screen is new: it is taught now and asked a few cards later. */
   isLesson: boolean;
+  /** Times the card on screen was answered, with answers the server hasn't counted yet. */
+  timesAnswered: number;
   /** Goes up with each rating or lesson, so a card that comes straight back still counts as a new one. */
   turn: number;
   flipped: boolean;
@@ -219,6 +221,8 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
   const retryIds = new Set<string>();
   /** Taught in this session, with the time the learner spent reading each. */
   const taught = new Map<string, number>();
+  /** For cards forgotten in this session: how often each was answered, sent or not. */
+  const answered = new Map<string, number>();
 
   let state: ReviewSessionState = {
     current: null,
@@ -226,6 +230,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     queue: [],
     isRetry: false,
     isLesson: false,
+    timesAnswered: 0,
     turn: 0,
     flipped: false,
     loading: true,
@@ -253,12 +258,17 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
   let retryDelay = FIRST_RETRY_MS;
   let sending: ReturnType<typeof syncPendingReviews> | null = null;
 
+  function timesAnswered({ card }: FsrsDueCardView): number {
+    return Math.max(card.reps, answered.get(card.id) ?? 0);
+  }
+
   function update(patch: Partial<ReviewSessionState>): void {
     const next = { ...state, ...patch };
     next.onBreak = next.queue.length > 0 && next.chunkTotal > 0 && next.chunkDone >= next.chunkTotal;
     next.current = next.onBreak ? null : (next.queue[0] ?? null);
     next.isRetry = next.current !== null && retryIds.has(next.current.card.id);
     next.isLesson = next.current !== null && needsTeaching(next.current.card) && !taught.has(next.current.card.id);
+    next.timesAnswered = next.current ? timesAnswered(next.current) : 0;
     if (next.current?.card.id !== state.current?.card.id || next.turn !== state.turn) {
       next.flipped = false;
       shownAt = Date.now();
@@ -373,6 +383,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     ratedIds.clear();
     retryIds.clear();
     taught.clear();
+    answered.clear();
     shownAt = Date.now();
     update({
       ...details,
@@ -398,8 +409,12 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     const fresh = new Map(snapshot.cards.map((view) => [view.card.id, view]));
     const shown = state.queue[0];
     const kept = state.queue
-      // A forgotten card may not be due for another minute, but it still belongs here.
-      .filter((view) => view === shown || fresh.has(view.card.id) || retryIds.has(view.card.id))
+      // A forgotten card may not be due for another minute, and a taught one may be over today's
+      // limit by now, but their question still belongs here.
+      .filter(
+        (view) =>
+          view === shown || fresh.has(view.card.id) || retryIds.has(view.card.id) || taught.has(view.card.id),
+      )
       .map((view) => {
         const latest = fresh.get(view.card.id);
         if (!latest) return view;
@@ -497,8 +512,10 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
       ratedIds.set(cardId, ++ratingCount);
       // Reading time counts once, with the first answer.
       if (taught.has(cardId)) taught.set(cardId, 0);
-      if (comesBack) retryIds.add(cardId);
-      else retryIds.delete(cardId);
+      if (comesBack) {
+        retryIds.add(cardId);
+        answered.set(cardId, timesAnswered(current) + 1);
+      } else retryIds.delete(cardId);
       const queue = comesBack
         ? queueWithLater(reviewed)
         : state.queue.filter(({ card }) => card.id !== cardId);

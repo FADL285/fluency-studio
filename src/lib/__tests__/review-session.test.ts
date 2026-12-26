@@ -174,6 +174,15 @@ describe("review session", () => {
       expect(session.getState()).toMatchObject({ isLesson: false, isRetry: true });
     });
 
+    it("is still asked when a refresh leaves it out, as over today's limit", async () => {
+      server.due = [view("new", "new", 0), view("b")];
+      const session = await open();
+      session.finishLesson();
+      server.due = [view("b")];
+      await session.refresh();
+      expect(queueOf(session)).toEqual(["b", "new"]);
+    });
+
     it("is asked before the break", async () => {
       server.sessionSize = 2;
       server.due = [fresh("n1"), view("a"), view("b")];
@@ -248,6 +257,16 @@ describe("review session", () => {
     await session.rate("good");
     expect(waiting()).toEqual(["a", "b", "c", "a"]);
     expect(session.getState().completedCount).toBe(3);
+  });
+
+  it("counts an answer the server hasn't seen, so the card comes back with its next example", async () => {
+    const session = await open();
+    expect(session.getState().timesAnswered).toBe(0);
+    server.up = false;
+    await session.rate("again");
+    await session.rate("good");
+    await session.rate("good");
+    expect(session.getState()).toMatchObject({ isRetry: true, timesAnswered: 1 });
   });
 
   it("keeps a card's ratings in order when the first one could not be sent", async () => {
