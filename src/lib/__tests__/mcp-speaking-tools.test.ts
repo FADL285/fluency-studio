@@ -2,10 +2,11 @@
 import { and, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as mcpPost } from "@/app/api/mcp/route";
-import { GET as speakingGet } from "@/app/api/speaking/session/route";
+import { GET as speakingGet, POST as speakingPost } from "@/app/api/speaking/session/route";
 import { DEMO_USER } from "@/lib/auth/session";
 import { correctionCard } from "@/lib/capture/capture-service";
 import { getDb, schema } from "@/lib/db";
+import { buildDailyPlan } from "@/lib/daily-plan/summary";
 import { coachPlanInstructions } from "@/lib/speaking/practice-plan";
 import { saveSpeakingSessionForUser } from "@/lib/speaking/store";
 import { findWeakSounds } from "@/lib/speaking/weak-sounds";
@@ -365,5 +366,98 @@ describe("MCP get_today_plan", () => {
 
     await reviewAll();
     expect(await call("get_today_plan")).toMatchObject({ next: "done", review: { cardsDue: 0, done: true } });
+  });
+
+  /** Moves a card's last review and its due time back, as if the learner came back later. */
+  const wait = (minutes: number) =>
+    getDb()
+      .update(schema.fsrsCards)
+      .set({
+        due: sql`${schema.fsrsCards.due} - ${minutes} * interval '1 minute'`,
+        lastReview: sql`${schema.fsrsCards.lastReview} - ${minutes} * interval '1 minute'`,
+      });
+  const rateAll = async (rating: string) => {
+    for (const { cardId, reviewCount } of (await call("get_due_reviews")).cards) {
+      await call("record_review", { cardId, reviewCount, rating });
+    }
+  };
+
+  it("keeps the lesson until the learner speaks, after its words are remembered twice", async () => {
+    await addLesson("Session 1", ["mitigate risk"]);
+    await addLesson("Session 2", ["roll out"]);
+    await rateAll("good");
+    await wait(10);
+    await rateAll("good");
+    expect(await call("get_today_plan")).toMatchObject({ next: "speak", lesson: { title: "Session 1" } });
+  });
+
+  it("goes back to review for a forgotten card, not for one remembered ten minutes ago", async () => {
+    await addLesson("Session 1", ["mitigate risk"]);
+    await rateAll("good");
+    await wait(10);
+    expect(await call("get_today_plan")).toMatchObject({ next: "speak", review: { cardsDue: 2, done: true } });
+    await rateAll("again");
+    await wait(2);
+    expect(await call("get_today_plan")).toMatchObject({ next: "review", review: { cardsDue: 2, done: false } });
+  });
+
+  it("doesn't send the assistant to listening cards it can't play", async () => {
+    await addLesson("Session 1", ["mitigate risk"]);
+    await rateAll("easy");
+    const [card] = await getDb().select().from(schema.fsrsCards).where(eq(schema.fsrsCards.itemType, "vocab"));
+    await getDb().delete(schema.fsrsCards).where(eq(schema.fsrsCards.itemType, "vocab_listen"));
+    await getDb().insert(schema.fsrsCards).values({
+      id: "listen-1", userId: DEMO_USER.id, itemType: "vocab_listen", itemId: card.itemId, due: new Date(0),
+    });
+    expect((await call("get_due_reviews")).cards).toEqual([]);
+    expect(await call("get_today_plan")).toMatchObject({ next: "speak", review: { cardsDue: 0, done: true } });
+    expect(await buildDailyPlan(DEMO_USER)).toMatchObject({ dueCardsCount: 1, secondLookCount: 0 });
+  });
+
+  it("counts speaking in the same day as the minutes, whatever zone the device is in", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-26T21:30:00Z") });
+    try {
+      await call("save_speaking_session", session());
+      expect(await buildDailyPlan(DEMO_USER, "UTC")).toMatchObject({ spokeToday: true });
+      // Past midnight in Cairo, still the same day in UTC.
+      vi.setSystemTime(new Date("2026-12-26T22:30:00Z"));
+      expect(await buildDailyPlan(DEMO_USER, "UTC")).toMatchObject({ spokeToday: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("finishing a conversation on the Speak page", () => {
+  const finish = async (conversationId: string, said: string[], durationSec: number) => {
+    const response = await speakingPost(
+      new Request("http://localhost:3000/api/speaking/session", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          conversationId,
+          mode: "text",
+          durationSec,
+          turns: said.map((textEn) => ({ role: "user", textEn })),
+        }),
+      }),
+    );
+    expect(response.status).toBe(201);
+    return response.json();
+  };
+  const rows = () => getDb().select().from(schema.speakingSessions);
+
+  it("saves it once, with what was said last, however often it is finished", async () => {
+    const id = crypto.randomUUID();
+    await finish(id, ["I am agree with you."], 300);
+    const last = await finish(id, ["I am agree with you.", "Let us roll it out."], 420);
+    const [saved, ...others] = await rows();
+    expect(others).toEqual([]);
+    expect(saved).toMatchObject({ durationSec: 420, transcript: expect.stringContaining("roll it out") });
+    const corrections = await getDb().select().from(schema.speakingCorrections);
+    expect(corrections.map((c) => c.id).sort()).toEqual(last.corrections.map((c: { id: string }) => c.id).sort());
+
+    await finish(crypto.randomUUID(), ["Another talk."], 60);
+    expect(await rows()).toHaveLength(2);
   });
 });

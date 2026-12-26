@@ -19,8 +19,8 @@ const SECONDS_PER_CARD = 8;
 
 /**
  * Today's path: review the cards, then speak with the lesson's words. An empty deck gets its
- * first words instead. Cards already seen today that come back after their ten-minute step
- * don't reopen the review step.
+ * first words instead. Cards remembered today that come back after their ten-minute step don't
+ * reopen the review step; a forgotten one does.
  */
 export function resolveNextStep(
   loading: boolean,

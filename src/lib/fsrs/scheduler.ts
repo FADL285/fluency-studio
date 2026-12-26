@@ -60,9 +60,9 @@ function toScheduleStatus(state: number): ScheduleStatus {
 }
 
 /** The scheduler's learning steps ("1m", then "10m"), and its single relearning step ("10m"). */
-const FIRST_STEP_MS = 60_000;
+export const FIRST_STEP_MS = 60_000;
 const SECOND_STEP_MS = 10 * 60_000;
-const RELEARNING_STEP_MS = 10 * 60_000;
+export const RELEARNING_STEP_MS = 10 * 60_000;
 
 function waitOf(card: Pick<FsrsCardDto, "due" | "lastReview">): number {
   return card.lastReview ? new Date(card.due).getTime() - new Date(card.lastReview).getTime() : 0;

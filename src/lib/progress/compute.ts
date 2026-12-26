@@ -46,7 +46,9 @@ export interface ProgressInputs {
 
 /** One decimal place is enough for minutes and keeps the goal ring moving after one card. */
 function toMinutes(ms: number): number {
-  return Math.round(Math.max(0, ms) / 6_000) / 10;
+  if (ms <= 0) return 0;
+  // Never rounded down to nothing: a day with one quick review is still a study day.
+  return Math.max(0.1, Math.round(ms / 6_000) / 10);
 }
 
 /** Turns per-day and per-state aggregates into the progress page payload. */

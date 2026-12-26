@@ -1,14 +1,16 @@
 import "server-only";
-import { and, count, eq, lte, sql } from "drizzle-orm";
+import { and, count, eq, lte, ne, sql } from "drizzle-orm";
 import { countDueWithLimit, NEW_CARD_STATE, startOfDayInTimeZone } from "@/lib/fsrs/daily-limit";
 import { getDailyPacing } from "@/lib/fsrs/review-settings";
+import { FIRST_STEP_MS, RELEARNING_STEP_MS } from "@/lib/fsrs/scheduler";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { getCourseHomeForUser } from "@/lib/courses/store";
-import { getStudyActivity, hasSpokenSince, utc } from "@/lib/daily-plan/activity";
+import { STUDY_TIME_ZONE, getStudyActivity, hasSpokenSince, utc } from "@/lib/daily-plan/activity";
 import { getBenchmarksForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
 import type { WeaknessInsightDto } from "@/lib/ielts/types";
 import type { DailyPlanSummary } from "@/lib/types/domain";
+import { State } from "ts-fsrs";
 
 export interface DailyPlanResponse extends DailyPlanSummary {
   weaknessInsights: WeaknessInsightDto[];
@@ -23,6 +25,8 @@ export interface DailyPlanResponse extends DailyPlanSummary {
 export async function buildDailyPlan(
   user: Pick<AuthenticatedUser, "id">,
   timeZone = "UTC",
+  /** Leaves listening cards out of the counts, for a chat that can't play them. */
+  { skipListening = false }: { skipListening?: boolean } = {},
 ): Promise<DailyPlanResponse> {
   const now = new Date();
   const [{ dueInfo }, weaknessData, courseHome, pacing] = await Promise.all([
@@ -35,15 +39,19 @@ export async function buildDailyPlan(
 
   const db = getDb();
   const dayStart = startOfDayInTimeZone(now, timeZone);
-  const seenToday = sql<boolean>`coalesce(${schema.fsrsCards.lastReview} >= ${utc(dayStart)}, false)`;
+  const { state, due, lastReview } = schema.fsrsCards;
+  // The same rule as wasJustForgotten: the wait tells whether the last answer was Again.
+  const forgotten = sql`(${due} - ${lastReview} <= case ${state} when ${State.Learning}::integer then ${FIRST_STEP_MS}::integer when ${State.Relearning}::integer then ${RELEARNING_STEP_MS}::integer end * interval '1 millisecond')`;
+  const secondLookOnly = sql<boolean>`coalesce(${lastReview} >= ${utc(dayStart)} and not coalesce(${forgotten}, false), false)`;
   const [dueRows, totalRows, profileRows, activity, spokeToday] = await Promise.all([
     db
-      .select({ state: schema.fsrsCards.state, seenToday, due: count() })
+      .select({ state, secondLookOnly, due: count() })
       .from(schema.fsrsCards)
       .where(
         and(
           eq(schema.fsrsCards.userId, user.id),
           lte(schema.fsrsCards.due, now),
+          skipListening ? ne(schema.fsrsCards.itemType, "vocab_listen") : undefined,
         ),
       )
       // By position: the day start is a bound parameter, so repeating it would not match the select.
@@ -60,9 +68,10 @@ export async function buildDailyPlan(
     // Streak and minutes are extras: if they fail, Today still loads with zeros.
     getStudyActivity(db, user.id, now).catch((error: unknown) => {
       console.error("[daily-plan] study activity unavailable", error);
-      return { streakCount: 0, weeklyMinutes: 0 };
+      return { streakCount: 0, studiedToday: false, weeklyMinutes: 0 };
     }),
-    hasSpokenSince(db, user.id, dayStart),
+    // The study day, like the minutes and the streak that the conversation counts toward.
+    hasSpokenSince(db, user.id, startOfDayInTimeZone(now, STUDY_TIME_ZONE)),
   ]);
 
   const profileRow = profileRows[0];
@@ -73,7 +82,7 @@ export async function buildDailyPlan(
   for (const row of dueRows) {
     if (row.state === NEW_CARD_STATE) dueNew += Number(row.due);
     else dueReviews += Number(row.due);
-    if (row.state !== NEW_CARD_STATE && row.seenToday) secondLook += Number(row.due);
+    if (row.state !== NEW_CARD_STATE && row.secondLookOnly) secondLook += Number(row.due);
   }
   const limited = countDueWithLimit({ dueReviews, dueNew, newLeft: pacing.newLeft });
 

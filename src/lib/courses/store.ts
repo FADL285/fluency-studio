@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { captureAndSchedule } from "@/lib/capture/capture-service";
 import { newCardRow, saveWords } from "@/lib/capture/save-words";
 import { mapWithConcurrency } from "@/lib/concurrency";
@@ -14,7 +14,7 @@ import {
 } from "@/lib/db";
 import { State } from "ts-fsrs";
 import { STUDY_TIME_ZONE, studyDayKey } from "@/lib/daily-plan/activity";
-import { startOfDayInTimeZone } from "@/lib/fsrs/daily-limit";
+import { NEW_CARD_STATE, startOfDayInTimeZone } from "@/lib/fsrs/daily-limit";
 import { createInitialFsrsCard } from "@/lib/fsrs/scheduler";
 import { VOCAB_SIBLING_TYPES } from "@/lib/fsrs/siblings";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
@@ -448,7 +448,7 @@ export async function getLessonItemIds(
   grammarIds: string[];
 } | null> {
   const { courses, courseLessons, lessonItems } = schema;
-  const id = lessonId ?? currentLessonOf(await loadCourseGraph(userId), new Date())?.id;
+  const id = lessonId ?? (await loadCurrentLesson(userId)).lesson?.id;
   if (!id) return null;
   const db = getDb();
   const [found] = await db
@@ -766,22 +766,49 @@ export { cardKey as courseCardKey };
 export async function getCourseHomeForUser(
   userId: string,
 ): Promise<{ courseCount: number; continueLesson: ContinueLessonDto | null }> {
-  const graph = await loadCourseGraph(userId);
+  const { graph, lesson } = await loadCurrentLesson(userId);
   return {
     courseCount: graph.courses.length,
-    continueLesson: continueLessonFromGraph(graph),
+    continueLesson: lesson && toContinueLesson(graph, lesson),
   };
 }
 
-/** The lesson whose turn it is today (see pickCurrentLesson), as it stands in the graph. */
-function currentLessonOf(graph: CourseGraph, now: Date): LessonRecord | null {
-  const dayStart = startOfDayInTimeZone(now, STUDY_TIME_ZONE).getTime();
+/** The course whose turn it is today, or null when the learner has no lessons. */
+export async function getCurrentCourseId(userId: string): Promise<string | null> {
+  return (await loadCurrentLesson(userId)).lesson?.courseId ?? null;
+}
+
+/** The lesson whose turn it is today (see pickCurrentLesson), with the graph it was picked from. */
+async function loadCurrentLesson(
+  userId: string,
+  now = new Date(),
+): Promise<{ graph: CourseGraph; lesson: LessonRecord | null }> {
+  const { reviewLogs } = schema;
+  const [graph, firstReviews] = await Promise.all([
+    loadCourseGraph(userId),
+    // From the log: the card itself forgets when it was first reviewed.
+    getDb()
+      .select({ cardId: reviewLogs.cardId })
+      .from(reviewLogs)
+      .where(
+        and(
+          eq(reviewLogs.userId, userId),
+          eq(reviewLogs.state, NEW_CARD_STATE),
+          gte(reviewLogs.reviewedAt, startOfDayInTimeZone(now, STUDY_TIME_ZONE)),
+        ),
+      ),
+  ]);
+  return { graph, lesson: currentLessonOf(graph, now, new Set(firstReviews.map(({ cardId }) => cardId))) };
+}
+
+function currentLessonOf(
+  graph: CourseGraph,
+  now: Date,
+  startedToday: ReadonlySet<string>,
+): LessonRecord | null {
   const isOpen = (item: LessonItemRecord) => {
     const card = graph.cardsByKey.get(cardKey(item.itemType, item.itemId));
-    if (!card) return false;
-    if (card.state === State.New) return true;
-    const startedToday = card.reps === 1 || card.state === State.Learning;
-    return startedToday && card.lastReview !== null && new Date(card.lastReview).getTime() >= dayStart;
+    return card !== undefined && (card.state === State.New || startedToday.has(card.id));
   };
   const standings = graph.lessons.map((lesson) => {
     const items = graph.items.filter((item) => item.lessonId === lesson.id);
@@ -791,9 +818,7 @@ function currentLessonOf(graph: CourseGraph, now: Date): LessonRecord | null {
   return pickCurrentLesson(standings, dayNumber);
 }
 
-function continueLessonFromGraph(graph: CourseGraph, now = new Date()): ContinueLessonDto | null {
-  const lesson = currentLessonOf(graph, now);
-  if (!lesson) return null;
+function toContinueLesson(graph: CourseGraph, lesson: LessonRecord): ContinueLessonDto | null {
   const course = graph.courses.find((c) => c.id === lesson.courseId);
   if (!course) return null;
 

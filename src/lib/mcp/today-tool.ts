@@ -22,14 +22,15 @@ export function registerTodayTool(server: McpServer, userId: string): void {
     {
       title: "Get Today's Plan",
       description:
-        "Get what the learner should do today, exactly as their Today page shows it: the lesson whose turn it is, whether reviewing and speaking are done, the next step, and minutes toward the daily goal. Call it when they ask what to study, how today is going, or want to start studying without saying what.",
+        "Get what the learner should do today, as their Today page shows it: the lesson whose turn it is, whether reviewing and speaking are done, the next step, and minutes toward the daily goal. Listening cards are not counted, because they need the app. Call it when they ask what to study, how today is going, or want to start studying without saying what.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
       const timeZone = await getReminderTimeZone(userId);
       const [summary, progress] = await Promise.all([
-        buildDailyPlan({ id: userId }, timeZone),
+        // Listening cards need the app's audio, and get_due_reviews leaves them out as well.
+        buildDailyPlan({ id: userId }, timeZone, { skipListening: true }),
         getProgressForUser({ id: userId }, new Date(), timeZone),
       ]);
       const step = resolveNextStep(false, summary);

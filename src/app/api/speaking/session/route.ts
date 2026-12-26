@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
 import { resolveRequestUser } from "@/lib/auth/session";
+import { studyDayKey } from "@/lib/daily-plan/activity";
 import { isDemoMode } from "@/lib/db";
 import {
   buildFallbackSessionReport,
@@ -30,6 +32,8 @@ const sessionFinalizeSchema = z
       .default("push_to_talk"),
     accent: z.enum(["US", "UK"]).optional(),
     topic: z.string().trim().max(200).optional(),
+    /** The conversation, so finishing it again updates its session. */
+    conversationId: z.string().uuid().optional(),
     durationSec: z.number().min(0).max(7200).optional().default(60),
     turns: z
       .array(
@@ -52,6 +56,15 @@ const sessionFinalizeSchema = z
       message: "Provide session 'turns' or 'transcript' to finalize.",
     },
   );
+
+/**
+ * One session per conversation and study day: a conversation carried on the next day is that
+ * day's practice too. The learner is part of the id, so nobody can reach another's session.
+ */
+function conversationSessionId(userId: string, conversationId: string): string {
+  const key = JSON.stringify([userId, conversationId, studyDayKey(new Date())]);
+  return `talk-${createHash("sha256").update(key).digest("hex")}`;
+}
 
 async function analyzeSessionWithAi(params: {
   userId: string;
@@ -179,6 +192,10 @@ export async function POST(request: Request) {
   const heard = data.mode !== "text" && (aiReport !== null || isDemoMode());
 
   const persisted = await saveSpeakingSessionForUser({
+    ...(data.conversationId && {
+      id: conversationSessionId(user.id, data.conversationId),
+      replace: true,
+    }),
     userId: user.id,
     personaId: data.personaId,
     mode: data.mode,

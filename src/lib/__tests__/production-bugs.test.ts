@@ -87,7 +87,7 @@ describe("getStudyActivity", () => {
 
     const activity = await getStudyActivity(db, "u1", now);
 
-    expect(activity).toEqual({ streakCount: 450, weeklyMinutes: 9 });
+    expect(activity).toEqual({ streakCount: 450, studiedToday: true, weeklyMinutes: 9 });
     expect(selectDistinct).toHaveBeenCalledTimes(2);
   });
 
@@ -98,6 +98,7 @@ describe("getStudyActivity", () => {
 
     await expect(getStudyActivity(db, "u1", now)).resolves.toEqual({
       streakCount: 2,
+      studiedToday: true,
       weeklyMinutes: 0,
     });
     expect(selectDistinct).toHaveBeenCalledTimes(1);

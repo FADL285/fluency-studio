@@ -5,6 +5,8 @@ export interface ReminderFacts {
   dueCards: number;
   reviewedToday: number;
   streak: number;
+  /** Whether today already counts toward the streak: a conversation does too, not only reviews. */
+  studiedToday: boolean;
 }
 
 export interface ReminderMessage {
@@ -19,8 +21,8 @@ export interface ReminderMessage {
  * nothing worth interrupting the learner for.
  */
 export function buildReminderMessage(facts: ReminderFacts): ReminderMessage | null {
-  const { dueCards, reviewedToday, streak } = facts;
-  const streakAtRisk = streak > 0 && reviewedToday === 0;
+  const { dueCards, reviewedToday, streak, studiedToday } = facts;
+  const streakAtRisk = streak > 0 && !studiedToday;
 
   if (dueCards <= 0) return null;
 

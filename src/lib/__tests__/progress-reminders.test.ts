@@ -45,6 +45,12 @@ describe("buildProgress", () => {
     expect(p.week).toEqual({ minutes: 2.5, reviews: 15, activeDays: 2 });
   });
 
+  it("counts a day with one very short review as a study day", () => {
+    const p = buildProgress({ ...base, days: [{ day: "2026-12-19", reviews: 1, ms: 2_000 }] });
+    expect(p.history.at(-1)).toEqual({ day: "2026-12-19", reviews: 1, minutes: 0.1 });
+    expect(p.week.activeDays).toBe(1);
+  });
+
   it("groups card states and computes the recall rate", () => {
     const p = buildProgress({
       ...base,
@@ -75,19 +81,24 @@ describe("shiftDayKey", () => {
 
 describe("buildReminderMessage", () => {
   it("stays quiet when nothing is due", () => {
-    expect(buildReminderMessage({ dueCards: 0, reviewedToday: 0, streak: 5 })).toBeNull();
+    expect(buildReminderMessage({ dueCards: 0, reviewedToday: 0, streak: 5, studiedToday: false })).toBeNull();
   });
 
   it("names the cards, the minutes and a streak at risk", () => {
-    expect(buildReminderMessage({ dueCards: 12, reviewedToday: 0, streak: 5 })).toEqual({
+    expect(buildReminderMessage({ dueCards: 12, reviewedToday: 0, streak: 5, studiedToday: false })).toEqual({
       title: "12 cards waiting for you",
       body: "About 2 min. Keep your 5-day streak going.",
       url: "/vault",
     });
   });
 
+  it("doesn't warn about a streak that a conversation already kept today", () => {
+    const message = buildReminderMessage({ dueCards: 12, reviewedToday: 0, streak: 5, studiedToday: true });
+    expect(message?.body).toBe("About 2 min. Review them before you forget.");
+  });
+
   it("says 'still due' after some reviews today", () => {
-    expect(buildReminderMessage({ dueCards: 1, reviewedToday: 8, streak: 5 })).toEqual({
+    expect(buildReminderMessage({ dueCards: 1, reviewedToday: 8, streak: 5, studiedToday: true })).toEqual({
       title: "1 card still due today",
       body: "About 1 min. Review them before you forget.",
       url: "/vault",

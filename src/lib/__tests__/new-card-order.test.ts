@@ -10,13 +10,20 @@ const inCourse = (id: string, course: string, lessonPosition = 1): TestCard => (
   cefrLevel: "C2",
 });
 const outside = (id: string, cefrLevel: NewCardFacts["cefrLevel"]): TestCard => ({ id, course: null, cefrLevel });
-const order = (cards: TestCard[], startedToday: Record<string, number> = {}) =>
+const order = (cards: TestCard[], startedToday: Record<string, number> = {}, firstCourseId?: string) =>
   orderNewCards(cards, (card) => card, {
     learnerLevel: "B1",
     startedToday: new Map(Object.entries(startedToday)),
+    firstCourseId,
   }).map(({ id }) => id);
 
 describe("orderNewCards", () => {
+  it("starts with the course of today's lesson, without giving it more places", () => {
+    const cards = [inCourse("a1", "a"), inCourse("a2", "a"), inCourse("b1", "b"), inCourse("b2", "b")];
+    expect(order(cards, {}, "b")).toEqual(["b1", "a1", "b2", "a2"]);
+    expect(order(cards, { b: 1 }, "b")).toEqual(["a1", "b1", "a2", "b2"]);
+  });
+
   it("gives every course the same share, whatever is waiting or was saved first", () => {
     const work = Array.from({ length: 26 }, (_, i) => inCourse(`work-${i}`, "business"));
     const level9 = Array.from({ length: 178 }, (_, i) => inCourse(`level9-${i}`, "level-9"));

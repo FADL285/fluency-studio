@@ -181,12 +181,22 @@ export default function TodayHomePage() {
                     <Plus className="size-4" aria-hidden="true" />
                     Add a word
                   </Button>
-                  <a
-                    href="#try-reader"
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
-                  >
-                    Or tap words in a sample text
-                  </a>
+                  {summary?.courseHome?.continueLesson ? (
+                    <Link
+                      href={`/lessons/${summary.courseHome.continueLesson.lessonId}`}
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+                    >
+                      Or fill {summary.courseHome.continueLesson.lessonTitle}
+                      <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <a
+                      href="#try-reader"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+                    >
+                      Or tap words in a sample text
+                    </a>
+                  )}
                 </div>
               </>
             ) : (

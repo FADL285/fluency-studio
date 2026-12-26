@@ -24,4 +24,4 @@ export const PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
 ]);
 
 /** Roots whose data changes when the learner saves, reviews or deletes study items. */
-export const STUDY_DATA_ROOTS = ["me", "vocab", "grammar", "progress"] as const;
+export const STUDY_DATA_ROOTS = ["me", "vocab", "grammar", "progress", "speaking-plan"] as const;

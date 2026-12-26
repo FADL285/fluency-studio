@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
 import { saveWords } from "@/lib/capture/save-words";
@@ -374,6 +374,8 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
 export async function saveSpeakingSessionForUser(params: {
   /** Set to make a repeated save fail instead of adding the session twice. */
   id?: string;
+  /** With `id`: a repeated save replaces the session and its corrections instead of failing. */
+  replace?: boolean;
   userId: string;
   personaId: SpeakingPersonaId;
   mode: "live" | "push_to_talk" | "ielts_mock" | "text";
@@ -432,7 +434,8 @@ export async function saveSpeakingSessionForUser(params: {
   );
 
   const db = getDb();
-  const sessionInsert = db.insert(schema.speakingSessions).values({
+  const { speakingCorrections, speakingSessions } = schema;
+  const sessionRow = {
     id: session.id,
     userId: params.userId,
     topic: session.topic,
@@ -445,7 +448,24 @@ export async function saveSpeakingSessionForUser(params: {
     cefrEstimate: session.cefrEstimate,
     feedbackAr: session.feedbackAr,
     createdAt: now,
-  });
+  };
+  const sessionInsert = params.replace
+    ? db
+        .insert(speakingSessions)
+        .values(sessionRow)
+        .onConflictDoUpdate({
+          target: speakingSessions.id,
+          set: sessionRow,
+          setWhere: eq(speakingSessions.userId, params.userId),
+        })
+    : db.insert(speakingSessions).values(sessionRow);
+  const oldCorrections = params.replace
+    ? [
+        db
+          .delete(speakingCorrections)
+          .where(and(eq(speakingCorrections.sessionId, session.id), eq(speakingCorrections.userId, params.userId))),
+      ]
+    : [];
 
   const correctionInserts =
     correctionDtos.length > 0
@@ -467,7 +487,7 @@ export async function saveSpeakingSessionForUser(params: {
       : [];
 
   // All or nothing, so a retry never finds a session without its corrections, sounds and cards.
-  const inserts = [...correctionInserts, ...weakSoundQueries(params.userId, params.detectedWeakSounds)];
+  const inserts = [...oldCorrections, ...correctionInserts, ...weakSoundQueries(params.userId, params.detectedWeakSounds)];
   let cardItemIds: string[] = [];
   if (params.cards && params.cards.length > 0) {
     const saved = await saveWords({

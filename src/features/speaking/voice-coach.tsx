@@ -1122,6 +1122,8 @@ export function VoiceCoach({
           accent,
           topic: activePersona.name,
           durationSec,
+          // The first reply names the conversation, so finishing it twice saves it once.
+          conversationId: messages.find((m) => m.role === "user")?.id,
           turns: messages.map((m) => ({
             role: m.role,
             textEn: m.textEn,

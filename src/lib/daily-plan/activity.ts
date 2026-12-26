@@ -100,6 +100,8 @@ export async function hasSpokenSince(db: AppDatabase, userId: string, since: Dat
 
 export interface StudyActivity {
   streakCount: number;
+  /** Whether today already counts toward the streak. */
+  studiedToday: boolean;
   weeklyMinutes: number;
 }
 
@@ -113,7 +115,7 @@ export async function getStudyActivity(
   now = new Date(),
 ): Promise<StudyActivity> {
   const weekStart = new Date(now.getTime() - 7 * 86_400_000);
-  const [streakCount, minuteRows] = await Promise.all([
+  const [{ streakCount, studiedToday }, minuteRows] = await Promise.all([
     getStreak(db, userId, now),
     db
       .select({ totalMs: sql<number>`coalesce(sum(ms), 0)` })
@@ -124,6 +126,7 @@ export async function getStudyActivity(
 
   return {
     streakCount,
+    studiedToday,
     weeklyMinutes: reviewMsToMinutes(Number(minuteRows[0]?.totalMs ?? 0)),
   };
 }
@@ -132,7 +135,11 @@ export async function getStudyActivity(
  * Reads study days one page at a time, going further back only while the streak
  * still reaches the oldest fully loaded day, so long streaks are never cut short.
  */
-async function getStreak(db: AppDatabase, userId: string, now: Date): Promise<number> {
+async function getStreak(
+  db: AppDatabase,
+  userId: string,
+  now: Date,
+): Promise<Pick<StudyActivity, "streakCount" | "studiedToday">> {
   const localDay = sql<string>`to_char(at at time zone 'UTC' at time zone ${STUDY_TIME_ZONE}, 'YYYY-MM-DD')`;
   const todayKey = studyDayKey(now);
   const days = new Set<string>();
@@ -154,7 +161,9 @@ async function getStreak(db: AppDatabase, userId: string, now: Date): Promise<nu
 
     const { streak, breakKey } = walkStreak(days, todayKey);
     // The window's first day is only partly loaded; stop once the gap is in a full day.
-    if (breakKey > studyDayKey(windowStart)) return streak;
+    if (breakKey > studyDayKey(windowStart)) {
+      return { streakCount: streak, studiedToday: days.has(todayKey) };
+    }
     windowEnd = windowStart;
   }
 }
