@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getDb, schema } from "@/lib/db";
 import * as order from "@/lib/fsrs/new-card-order";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
@@ -45,8 +45,12 @@ const terms = async () => {
   return queue?.dueCards.map(({ vocab }) => vocab?.term);
 };
 
+afterEach(() => vi.useRealTimers());
+
 beforeEach(async () => {
   vi.stubEnv("DATABASE_URL", "");
+  // Courses take turns by day. On this one the turn is the first course's, by id.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T12:00:00Z") });
   userId = await addDemoUser(`order-${crypto.randomUUID()}`);
   clock = Date.now() - HOUR;
   await getDb().insert(schema.userProfile).values({
