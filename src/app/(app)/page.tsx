@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { TodayGoalCard } from "@/features/progress/today-goal-card";
 import { resolveNextStep } from "@/lib/daily-plan/next-step";
+import { knownLevel } from "@/lib/levels";
 import { useDailyPlan } from "@/lib/query/study-queries";
 
 const INTERACTIVE_PASSAGE = `Before our afternoon architecture sync, the team was completely swamped with last-minute release tickets. Instead of rambling through twenty Jira items, Sara decided to cut to the chase and isolate the real bottleneck in our API hydration layer.
@@ -86,9 +87,10 @@ export default function TodayHomePage() {
   const dailyGoalMinutes = profile?.dailyGoalMinutes ?? 20;
   const targetBand = profile?.targetIeltsBand ?? 8.0;
 
-  const overallCefr = summary?.overallCefr ?? "B2";
   const estimatedBand = summary?.estimatedIeltsBand ?? 7.0;
   const hasBandEvidence = summary?.hasBandEvidence ?? false;
+  // An IELTS attempt gives a band, not a level: only the profile says if the level was set.
+  const level = knownLevel(profile?.cefrBySkill);
   const insights = summary?.weaknessInsights ?? [];
   const nextStep = resolveNextStep(loading, summary);
 
@@ -309,22 +311,28 @@ export default function TodayHomePage() {
             </span>
             {loading ? (
               <div className="h-7 w-24 rounded bg-surface-muted motion-safe:animate-pulse" />
-            ) : hasBandEvidence ? (
-              <span className="font-display text-2xl font-semibold text-ink">
-                {overallCefr}{" "}
-                <span className="text-sm font-normal text-ink-muted">
-                  · IELTS {estimatedBand.toFixed(1)} → {targetBand.toFixed(1)}
-                </span>
-              </span>
+            ) : level ? (
+              <Link
+                href="/settings#level"
+                aria-label={`Your level is ${level}. Change it`}
+                className="flex min-h-11 items-center font-display text-2xl font-semibold text-ink hover:text-primary"
+              >
+                {level}
+              </Link>
             ) : (
               <Link
-                href="/ielts?tab=placement"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                href="/settings#level"
+                className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary hover:underline"
               >
-                Find your level (15 min)
+                Set your level
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>
             )}
+            {!loading && hasBandEvidence ? (
+              <span className="text-sm text-ink-muted">
+                IELTS {estimatedBand.toFixed(1)} → {targetBand.toFixed(1)}
+              </span>
+            ) : null}
           </CardContent>
         </Card>
       </motion.section>

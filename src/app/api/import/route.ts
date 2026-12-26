@@ -1,8 +1,9 @@
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
+import { CEFR_LEVELS } from "@/lib/levels";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { BodyTooLargeError, readLimitedJson } from "@/lib/http/limited-body";
-import { CEFR_LEVELS, MAX_GRAMMAR_PER_SESSION, MAX_IMPORT_SAVE_BYTES, isPublicWebUrl } from "@/lib/courses/extract";
+import { MAX_GRAMMAR_PER_SESSION, MAX_IMPORT_SAVE_BYTES, isPublicWebUrl } from "@/lib/courses/extract";
 import { MAX_WORDS_PER_PASTE } from "@/lib/courses/parse";
 import { indexImportedItems } from "@/lib/capture/bulk-capture";
 import { courseErrorResponse } from "@/lib/courses/http";

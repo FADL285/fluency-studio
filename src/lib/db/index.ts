@@ -3,7 +3,6 @@ import { withoutPlaceholders } from "@/lib/ai/placeholder";
 import { neon, neonConfig } from "@neondatabase/serverless";
 import { drizzle, type NeonHttpDatabase } from "drizzle-orm/neon-http";
 import type {
-  CefrLevel,
   FsrsCardDto,
   GrammarNoteDto,
   VocabItemDto,
@@ -116,35 +115,6 @@ export function rowToFsrsCardDto(
     lapses: row.lapses,
     lastReview: row.lastReview ? row.lastReview.toISOString() : null,
   };
-}
-
-const CEFR_RANK: Record<CefrLevel, number> = {
-  A1: 1,
-  A2: 2,
-  B1: 3,
-  B2: 4,
-  C1: 5,
-  C2: 6,
-};
-
-const RANK_TO_CEFR: Record<number, CefrLevel> = {
-  1: "A1",
-  2: "A2",
-  3: "B1",
-  4: "B2",
-  5: "C1",
-  6: "C2",
-};
-
-export function computeOverallCefr(
-  cefrBySkill: Record<string, CefrLevel>,
-): CefrLevel {
-  const values = Object.values(cefrBySkill);
-  if (values.length === 0) return "B2";
-  const avg =
-    values.reduce((sum, lvl) => sum + (CEFR_RANK[lvl] ?? 4), 0) / values.length;
-  const rounded = Math.min(6, Math.max(1, Math.round(avg)));
-  return RANK_TO_CEFR[rounded] ?? "B2";
 }
 
 export { schema };

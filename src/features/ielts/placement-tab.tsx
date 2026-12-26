@@ -254,7 +254,7 @@ export function PlacementTab({
                 <Button
                   type="button"
                   onClick={() => void handleSubmitExam()}
-                  disabled={submittingExam}
+                  disabled={submittingExam || Object.keys(examAnswers).length === 0}
                   className="gap-2"
                 >
                   {submittingExam ? (

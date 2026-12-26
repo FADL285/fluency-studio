@@ -277,7 +277,7 @@ export function RagTutorDrawer({
           {snapshot ? (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               <Badge variant="mono" className="text-[11px]">
-                {snapshot.overallCefr} · Band{" "}
+                {snapshot.overallCefr ? `${snapshot.overallCefr} · ` : null}Band{" "}
                 {snapshot.estimatedIeltsBand.toFixed(1)} →{" "}
                 {snapshot.targetIeltsBand.toFixed(1)}
               </Badge>

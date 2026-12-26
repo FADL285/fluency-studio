@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST as mcpPost } from "@/app/api/mcp/route";
 import { DEMO_USER } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
+import { loadReviewQueue } from "@/lib/fsrs/review-queue";
+import { DEFAULT_CEFR_BY_SKILL, sameLevelForAllSkills } from "@/lib/levels";
 
 /** The course and review tools, called through the MCP endpoint on the demo database. */
 vi.mock("next/server", async (importOriginal) => {
@@ -224,6 +226,31 @@ describe("an item another call saved first", () => {
 });
 
 describe("MCP reviews", () => {
+  it("gives new cards in the app's order, from every course, with the learner's level", async () => {
+    const add = (courseTitle: string, terms: string[]) =>
+      call("add_lesson", { courseTitle, createCourse: true, lessonTitle: "Session 1", words: terms.map(word) });
+    await add("Big Course", Array.from({ length: 16 }, (_, i) => `big term ${i}`));
+    await add("Later Course", ["later term 0", "later term 1"]);
+    const setLevels = (cefrBySkill: typeof schema.userProfile.$inferInsert.cefrBySkill) =>
+      getDb()
+        .insert(schema.userProfile)
+        .values({ id: crypto.randomUUID(), userId: DEMO_USER.id, cefrBySkill })
+        .onConflictDoUpdate({ target: schema.userProfile.userId, set: { cefrBySkill } });
+
+    await setLevels({ ...DEFAULT_CEFR_BY_SKILL });
+    expect((await call("get_due_reviews")).learnerLevel).toBeNull();
+    await setLevels(sameLevelForAllSkills("B1"));
+    const due = await call("get_due_reviews", { limit: 50 });
+    expect(due.learnerLevel).toBe("B1");
+
+    const app = await loadReviewQueue(DEMO_USER.id, { timeZone: "Africa/Cairo", skipListening: true });
+    const ids = due.cards.map((card: { cardId: string }) => card.cardId);
+    expect(ids).toEqual(app?.dueCards.map(({ card }) => card.id).slice(0, 50));
+    const terms = due.cards.map((card: { term?: string }) => card.term);
+    expect(terms).toEqual(expect.arrayContaining(["big term 0", "later term 0"]));
+    expect(terms).not.toContain("big term 15");
+  });
+
   it("gives a lesson's due cards and records each answer once", async () => {
     const { lesson } = await call("add_lesson", {
       courseTitle: "Review Course",
