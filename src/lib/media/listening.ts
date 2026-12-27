@@ -23,6 +23,12 @@ export class ListeningLog {
 
   add(ms: number, now = Date.now()): void {
     if (ms <= 0) return;
+    if (ms > 1_000) {
+      // A background tab can report a minute at once: go second by second, so midnight splits it.
+      this.add(1_000, now - ms + 1_000);
+      this.add(ms - 1_000, now);
+      return;
+    }
     let row = this.rows.at(-1);
     if (
       !row ||
