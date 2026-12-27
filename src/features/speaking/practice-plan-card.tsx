@@ -52,7 +52,14 @@ export function PracticePlanCard() {
         <div aria-live="polite">
           {openWord ? (
             <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-muted px-3 py-1.5">
-              <AudioButton text={openWord.term} size="sm" variant="ghost" label="" ariaLabel={`Listen to ${openWord.term}`} />
+              <AudioButton
+                key={openWord.term}
+                text={openWord.term}
+                size="sm"
+                variant="ghost"
+                label=""
+                ariaLabel={`Listen to ${openWord.term}`}
+              />
               <ArText as="p" className="min-w-0 flex-1 text-sm text-ink">
                 {openWord.meaningAr || "لسه مفيش معنى محفوظ للكلمة دي."}
               </ArText>

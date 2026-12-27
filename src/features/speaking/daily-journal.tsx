@@ -259,18 +259,23 @@ export function DailyJournal() {
     });
   }, []);
 
-  React.useEffect(() => {
-    return () => {
+  React.useEffect(
+    () => () => {
       stopVoiceCapture();
-      if (playbackRef.current) {
-        playbackRef.current.pause();
-        playbackRef.current = null;
-      }
-      if (recordedAudio?.url) {
-        URL.revokeObjectURL(recordedAudio.url);
-      }
-    };
-  }, [recordedAudio?.url, stopVoiceCapture]);
+      playbackRef.current?.pause();
+      playbackRef.current = null;
+    },
+    [stopVoiceCapture],
+  );
+
+  // Apart from the effect above, so replacing a recording never stops the one that replaces it.
+  const recordedUrl = recordedAudio?.url;
+  React.useEffect(
+    () => () => {
+      if (recordedUrl) URL.revokeObjectURL(recordedUrl);
+    },
+    [recordedUrl],
+  );
 
   React.useEffect(() => {
     if (!isRecording) return;
@@ -295,10 +300,6 @@ export function DailyJournal() {
       );
       return;
     }
-
-    // Recording again replaces what the last recording said.
-    if (recordedAudio) setEntryText("");
-    clearRecordedAudio();
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -339,6 +340,9 @@ export function DailyJournal() {
 
       mediaRecorderRef.current = recorder;
       recorder.start();
+      // Recording again replaces the last answer, but only once the microphone really works.
+      if (recordedAudio) setEntryText("");
+      clearRecordedAudio();
       setIsRecording(true);
 
       setSecondsLeft(RECORDING_SECONDS);

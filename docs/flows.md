@@ -210,7 +210,8 @@ the learner records, types or starts a live call, then finishes it and gets the
 corrections in place of the conversation. The tabs are hidden while a conversation is
 under way, because leaving it would lose it. `/speak?persona=swe_interviewer` opens with
 that partner and `/speak?tab=sounds` opens on that tab. A conversation that was only
-typed is saved with the mode `text`, so it never counts a weak sound.
+typed is saved with the mode `text`, so it never counts a weak sound. In one that is
+partly typed, only the spoken turns can.
 
 With a lesson, Today asks for two conversations: the second one goes back to what
 the learner said in the first and gives them a chance to say its corrected

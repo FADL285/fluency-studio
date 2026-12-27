@@ -422,6 +422,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
   }, [messages.length, liveUserDraft, liveCoachDraft]);
 
   const startConversation = (nextPartner: SpeakingPartner) => {
+    cleanupPttResources();
     if (liveState !== "idle") disconnectLiveVoice();
     setPartner(nextPartner);
     setReport(null);
@@ -652,6 +653,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
         setRecordingSec((prev) => prev + 1);
       }, 1000);
     } catch {
+      if (pttEpochRef.current !== epoch) return;
       cleanupPttResources();
       setIsRecording(false);
       setMicWarning(
@@ -713,6 +715,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
 
   const startLiveVoiceSession = async () => {
     if (liveState === "connecting" || liveState === "connected") return;
+    cleanupPttResources();
     const epoch = ++liveEpochRef.current;
     setLiveState("connecting");
     setLiveNoticeAr(null);
@@ -975,6 +978,8 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
   const handleFinalizeSession = async () => {
     if (finalizingSession || userTurnsCount === 0) return;
 
+    // A microphone that is still waiting for permission must not open behind the report.
+    cleanupPttResources();
     const turns = [...messages, ...(liveState === "idle" ? [] : disconnectLiveVoice())];
     const said = turns.filter((turn) => turn.role === "user");
     const spokenMode = said.some((turn) => turn.via === "live")
@@ -1005,6 +1010,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
             role: m.role,
             textEn: m.textEn,
             createdAt: m.createdAt,
+            typed: m.via === "typing",
           })),
         }),
       });
