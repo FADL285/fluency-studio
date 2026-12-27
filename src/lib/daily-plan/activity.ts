@@ -2,9 +2,9 @@ import "server-only";
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/lib/db";
 import { schema } from "@/lib/db";
+import { STUDY_TIME_ZONE, studyDayKey } from "./study-day";
 
-/** Study days roll over at local midnight for the learner (Cairo). */
-export const STUDY_TIME_ZONE = "Africa/Cairo";
+export { STUDY_TIME_ZONE, studyDayKey };
 
 /** Reviews without a recorded duration count as this long. */
 const DEFAULT_REVIEW_MS = 20_000;
@@ -18,16 +18,6 @@ const JOURNAL_ENTRY_MS = 60_000;
 
 /** Days of review history read per query while walking back through a streak. */
 const STREAK_PAGE_DAYS = 400;
-
-/** Returns the YYYY-MM-DD calendar day of `date` in the study time zone. */
-export function studyDayKey(date: Date, timeZone = STUDY_TIME_ZONE): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
 
 function previousDayKey(dayKey: string): string {
   const date = new Date(`${dayKey}T12:00:00Z`);

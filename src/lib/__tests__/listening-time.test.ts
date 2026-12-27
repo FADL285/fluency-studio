@@ -26,7 +26,7 @@ describe("ListeningLog", () => {
     log.markSaved(row);
     expect(log.pending()).toEqual([]);
     log.add(10_000, START + 90_000);
-    expect(log.pending()).toEqual([{ id: row.id, durationSec: 17 }]);
+    expect(log.pending()).toMatchObject([{ id: row.id, durationSec: 17 }]);
   });
 
   it("starts a new row after 15 minutes and keeps an unsaved one", () => {
@@ -37,6 +37,16 @@ describe("ListeningLog", () => {
     expect(rows[0].id).not.toBe(rows[1].id);
     expect(rows[0].durationSec).toBeLessThanOrEqual(MAX_LISTENING_SEC);
     expect(rows[0].durationSec + rows[1].durationSec).toBe(20 * 60);
+  });
+
+  it("splits a lesson at Cairo midnight and remembers when each part began", () => {
+    const log = new ListeningLog();
+    const midnight = Date.parse("2026-12-26T22:00:00Z");
+    for (let second = -30; second < 30; second += 1) log.add(1_000, midnight + second * 1_000);
+    expect(log.pending(midnight + 60_000)).toMatchObject([
+      { durationSec: 30, startedAgoMs: 90_000 },
+      { durationSec: 30, startedAgoMs: 60_000 },
+    ]);
   });
 });
 
@@ -70,7 +80,7 @@ describe("POST /api/media/listening", () => {
     auth.user = { id };
     expect(await today(id)).toMatchObject({ minutes: 0, listeningMinutes: 0 });
 
-    const row = { id: crypto.randomUUID(), mediaId: "seed-podcast" };
+    const row = { id: crypto.randomUUID(), mediaId: "seed-podcast", startedAgoMs: 0 };
     expect((await post({ ...row, durationSec: 60 })).status).toBe(200);
     await post({ ...row, durationSec: 240 });
     // Late and repeated requests change nothing.
@@ -88,14 +98,28 @@ describe("POST /api/media/listening", () => {
     expect((await getProgressForUser({ id })).streak).toBe(1);
   });
 
+  it("keeps time that is sent late on the day it was heard", async () => {
+    const id = "listener-late";
+    await addDemoUser(id);
+    auth.user = { id };
+    const row = { id: crypto.randomUUID(), mediaId: "seed-podcast", durationSec: 60 };
+    await post({ ...row, startedAgoMs: 86_400_000 });
+    // The next total of the same row doesn't move it to today.
+    await post({ ...row, durationSec: 120, startedAgoMs: 0 });
+    const { today: now, history, streak } = await getProgressForUser({ id });
+    expect(now.minutes).toBe(0);
+    expect(history.at(-2)?.minutes).toBe(2);
+    expect(streak).toBe(1);
+  });
+
   it("never changes another learner's row", async () => {
     await addDemoUser("listener-2");
     await addDemoUser("listener-3");
-    const row = { id: crypto.randomUUID(), mediaId: "seed-podcast" };
+    const row = { id: crypto.randomUUID(), mediaId: "seed-podcast", startedAgoMs: 0 };
     auth.user = { id: "listener-2" };
     await post({ ...row, durationSec: 60 });
     auth.user = { id: "listener-3" };
-    await post({ ...row, durationSec: 600 });
+    expect((await post({ ...row, durationSec: 600 })).status).toBe(409);
     const saved = await getDb()
       .select()
       .from(schema.listeningSessions)
@@ -104,7 +128,7 @@ describe("POST /api/media/listening", () => {
   });
 
   it("refuses signed-out requests and impossible times", async () => {
-    const row = { id: crypto.randomUUID(), mediaId: "seed-podcast" };
+    const row = { id: crypto.randomUUID(), mediaId: "seed-podcast", startedAgoMs: 0 };
     auth.user = null;
     expect((await post({ ...row, durationSec: 60 })).status).toBe(401);
     auth.user = { id: "listener-1" };

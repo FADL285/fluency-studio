@@ -8,6 +8,8 @@ const listeningSchema = z.object({
   id: z.string().uuid(),
   mediaId: z.string().trim().min(1).max(200),
   durationSec: z.number().int().min(MIN_LISTENING_SEC).max(MAX_LISTENING_SEC),
+  /** A page left open offline can send its time days later. */
+  startedAgoMs: z.number().min(0).max(7 * 86_400_000),
 });
 
 /**
@@ -28,6 +30,10 @@ export async function POST(request: Request) {
     );
   }
 
-  await saveListening({ ...parsed.data, userId: user.id });
+  const { startedAgoMs, ...row } = parsed.data;
+  const createdAt = new Date(Date.now() - startedAgoMs);
+  if (!(await saveListening({ ...row, userId: user.id, createdAt }))) {
+    return NextResponse.json({ error: "This listening id is already in use." }, { status: 409 });
+  }
   return NextResponse.json({ saved: true }, { status: 200 });
 }
