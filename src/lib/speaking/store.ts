@@ -488,7 +488,11 @@ export async function saveSpeakingSessionForUser(params: {
         .values(sessionRow)
         .onConflictDoUpdate({
           target: speakingSessions.id,
-          set: sessionRow,
+          // Spoken stays spoken, also when an earlier typed save arrives late: its sounds were counted.
+          set: {
+            ...sessionRow,
+            mode: sql`case when ${sessionRow.mode}::text = 'text' then ${speakingSessions.mode} else ${sessionRow.mode}::text end`,
+          },
           setWhere: eq(speakingSessions.userId, params.userId),
         })
     : db.insert(speakingSessions).values(sessionRow);

@@ -206,6 +206,10 @@ it("counts the sounds once when a conversation is saved twice at the same moment
   await finishSession(post({ mode: "text", conversationId: typedFirst, turns: [typed] }));
   await finishTwice(typedFirst, [typed, spoken]);
   expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
+  // The typed save arrives late, then the learner finishes again.
+  await finishSession(post({ mode: "text", conversationId: typedFirst, turns: [typed] }));
+  await finishTwice(typedFirst, [typed, spoken]);
+  expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
   await finishTwice(crypto.randomUUID(), [spoken]);
   expect(await errors()).toEqual({ "/p/ vs /b/": 2 });
 });
