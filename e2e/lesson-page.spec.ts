@@ -22,3 +22,26 @@ test("a lesson shows its words first and keeps the forms folded", async ({ page 
   // Still open, for the next words.
   await expect(form).toBeVisible();
 });
+
+test("an empty lesson starts with its forms open and can be removed", async ({ page }) => {
+  const { course } = await (await page.request.post("/api/courses", { data: { title: "Empty course" } })).json();
+  const { lesson } = await (
+    await page.request.post(`/api/courses/${course.id}/lessons`, { data: { title: "Nothing yet" } })
+  ).json();
+  await page.goto(`/lessons/${lesson.id}`);
+  await expect(page.getByLabel("Paste the lesson's words, one per line")).toBeVisible();
+
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => (finish = resolve));
+  await page.route(`**/api/lessons/${lesson.id}`, async (route) => {
+    if (route.request().method() === "DELETE") await held;
+    await route.continue();
+  });
+  const remove = page.getByRole("button", { name: "Remove lesson" });
+  await remove.click();
+  await remove.click();
+  // A second click must not ask for it again.
+  await expect(remove).toBeDisabled();
+  finish();
+  await expect(page).toHaveURL(/\/courses\//);
+});

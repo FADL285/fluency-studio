@@ -71,15 +71,18 @@ export function LessonView({ lessonId }: { lessonId: string }) {
     };
   }, [lessonId, reloadKey]);
 
-  const deleteLesson = async () => {
-    if (!detail) return;
+  /** Whether it is gone, and the page with it. */
+  const deleteLesson = async (): Promise<boolean> => {
+    if (!detail) return false;
     try {
       await courseRequest(`/api/lessons/${lessonId}`, { method: "DELETE" });
       announceCourseChange();
       toast.success("Lesson removed. Its words stay in Review.");
       router.push(`/courses/${detail.course.id}`);
+      return true;
     } catch (error) {
       toast.error((error as Error).message);
+      return false;
     }
   };
 
@@ -286,8 +289,13 @@ function LessonActions({ lesson, canQuiz }: { lesson: LessonDetailDto["lesson"];
   );
 }
 
-function RemoveLesson({ onRemove }: { onRemove: () => Promise<void> }) {
+function RemoveLesson({ onRemove }: { onRemove: () => Promise<boolean> }) {
   const [confirming, setConfirming] = React.useState(false);
+  const [removing, setRemoving] = React.useState(false);
+  const remove = async () => {
+    setRemoving(true);
+    if (!(await onRemove())) setRemoving(false);
+  };
   if (!confirming) {
     return (
       <Button variant="ghost" className="w-fit gap-1.5 text-ink-muted" onClick={() => setConfirming(true)}>
@@ -299,10 +307,10 @@ function RemoveLesson({ onRemove }: { onRemove: () => Promise<void> }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <p className="text-sm text-ink-muted">Remove this lesson? Its words stay in Review.</p>
-      <Button variant="danger" onClick={() => void onRemove()}>
+      <Button variant="danger" disabled={removing} onClick={() => void remove()}>
         Remove lesson
       </Button>
-      <Button variant="ghost" onClick={() => setConfirming(false)}>
+      <Button variant="ghost" disabled={removing} onClick={() => setConfirming(false)}>
         Keep it
       </Button>
     </div>
