@@ -85,15 +85,6 @@ function orderTiles(sentence: string, random: Random): string[] | null {
   return tiles.join(" ") === words.join(" ") ? [...words.slice(1), words[0]] : tiles;
 }
 
-const MODAL = /^(?:can|could|may|might|must|shall|should|will|would|ca|wo|sha)(?:n't|not)?$/;
-const NEGATIVE = /(?:n't|not)$/;
-
-/** Whether a sentence stays correct with either word, as with "should" and "shouldn't". */
-function mayAllFit(choices: string[]): boolean {
-  const negatives = choices.filter((choice) => NEGATIVE.test(choice)).length;
-  return choices.filter((choice) => MODAL.test(choice)).length > 1 || (negatives > 0 && negatives < choices.length);
-}
-
 function ruleQuestion(note: GrammarNoteDto, random: Random): QuizQuestion | null {
   const item = { itemType: "grammar" as const, itemId: note.id };
   const examples = shuffled(note.examples, random).map(({ sentenceEn, meaningAr }) => ({
@@ -103,8 +94,8 @@ function ruleQuestion(note: GrammarNoteDto, random: Random): QuizQuestion | null
   for (const { sentence, meaningAr } of examples) {
     const gap = gapForRule(note.title, sentence);
     const answer = gap?.choices.find((choice) => isRightAnswer(choice, gap.answer));
-    // When several words fit, only what the sentence means says which one is right.
-    if (gap && answer && (meaningAr || !mayAllFit(gap.choices))) {
+    // Several words can fit ("a dog", "the dog"): only what the sentence means says which is right.
+    if (gap && answer && meaningAr) {
       return {
         kind: "choose", item, answer, prompt: gap.prompt, meaningAr, rule: note.title, options: gap.choices, sentence,
       };
