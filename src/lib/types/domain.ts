@@ -171,6 +171,8 @@ export interface DailyPlanSummary {
   secondLookCount?: number;
   /** Conversations and journal entries finished today. */
   talksToday?: number;
+  /** Of those, the conversations. */
+  conversationsToday?: number;
   /** Due new cards held back by the daily limit; they come in over the next days. */
   newCardsWaiting?: number;
   /** The learner's daily new-card limit. */

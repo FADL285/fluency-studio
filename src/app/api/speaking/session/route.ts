@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
@@ -13,6 +12,7 @@ import {
   type SpeakingSessionReport,
 } from "@/lib/speaking/analysis";
 import {
+  conversationKey,
   findLastSession,
   getPersonaById,
   getSpeakingOverviewForUser,
@@ -59,11 +59,6 @@ const sessionFinalizeSchema = z
       message: "Provide session 'turns' or 'transcript' to finalize.",
     },
   );
-
-/** Starts the id of every session of a conversation. The learner is part of it, so nobody can reach another's. */
-function conversationKey(userId: string, conversationId: string): string {
-  return `talk-${createHash("sha256").update(JSON.stringify([userId, conversationId])).digest("hex")}-`;
-}
 
 /** How long a conversation went on after its last save, so an earlier day's minutes don't count again. */
 function secondsSpokenSince(savedAt: Date, turns: { createdAt?: string }[]): number {
@@ -255,8 +250,7 @@ export async function POST(request: Request) {
   const persisted = await saveSpeakingSessionForUser({
     ...(sessionId && { id: sessionId, replace: true }),
     createdAt: repeated?.createdAt,
-    // A conversation that was only typed until now had no sounds to count yet.
-    countWeakSounds: !saved || saved.mode === "text",
+    conversation: key,
     userId: user.id,
     personaId: data.personaId,
     mode: data.mode,

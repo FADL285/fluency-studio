@@ -92,7 +92,7 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ lessonId }) => {
-      const [plan, learnerLevel] = await Promise.all([getPracticePlan(userId, lessonId), getKnownLevel(userId)]);
+      const [plan, learnerLevel] = await Promise.all([getPracticePlan(userId, { lessonId }), getKnownLevel(userId)]);
       if (!plan) return fail("Lesson not found. Use list_courses to find it.");
       return ok({
         topic: plan.lesson?.title ?? "Open conversation about the learner's day, work and plans",

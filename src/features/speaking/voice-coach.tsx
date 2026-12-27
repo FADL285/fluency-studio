@@ -85,6 +85,11 @@ function greetingFrom(partner: SpeakingPartner): CoachMessage {
   };
 }
 
+/** The learner's first reply names the conversation, so finishing it twice saves it once. */
+function conversationIdOf(messages: CoachMessage[]): string | undefined {
+  return messages.find((message) => message.role === "user")?.id;
+}
+
 function formatTimer(totalSec: number): string {
   const safe = Math.max(0, Math.floor(totalSec));
   const mins = Math.floor(safe / 60);
@@ -244,6 +249,8 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
   const sessionStartRef = React.useRef<number>(0);
   const [finalizingSession, setFinalizingSession] = React.useState(false);
   const [report, setReport] = React.useState<FinalizedSessionPayload | null>(null);
+  /** Set once this conversation has a report: talking on after it is still the same conversation. */
+  const [savedConversationId, setSavedConversationId] = React.useState<string>();
 
   // Refs for PTT recording
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
@@ -426,6 +433,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
     if (liveState !== "idle") disconnectLiveVoice();
     setPartner(nextPartner);
     setReport(null);
+    setSavedConversationId(undefined);
     setLiveNoticeAr(null);
     setMicWarning(null);
     setDraftText("");
@@ -458,6 +466,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
           body: JSON.stringify({
             personaId: partner.id,
             accent,
+            conversationId: conversationIdOf(messages),
             history: messages.map((m) => ({
               role: m.role,
               textEn: m.textEn,
@@ -725,7 +734,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
       const tokenRes = await fetch("/api/live/token", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ personaId: partner.id, accent }),
+        body: JSON.stringify({ personaId: partner.id, accent, conversationId: conversationIdOf(messages) }),
       });
 
       if (liveEpochRef.current !== epoch) return;
@@ -982,6 +991,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
     cleanupPttResources();
     const turns = [...messages, ...(liveState === "idle" ? [] : disconnectLiveVoice())];
     const said = turns.filter((turn) => turn.role === "user");
+    const conversationId = conversationIdOf(turns);
     const spokenMode = said.some((turn) => turn.via === "live")
       ? "live"
       : said.some((turn) => turn.via === "recording")
@@ -1004,8 +1014,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
           accent,
           topic: partner.topic,
           durationSec,
-          // The first reply names the conversation, so finishing it twice saves it once.
-          conversationId: said[0]?.id,
+          conversationId,
           turns: turns.map((m) => ({
             role: m.role,
             textEn: m.textEn,
@@ -1027,6 +1036,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
         return;
       }
 
+      setSavedConversationId(conversationId);
       setReport({
         session: body.session,
         corrections: body.corrections ?? [],
@@ -1072,7 +1082,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
 
   return (
     <section aria-label="Conversation" className="space-y-4">
-      <PracticePlanCard />
+      <PracticePlanCard conversationId={savedConversationId} />
 
       <button
         type="button"

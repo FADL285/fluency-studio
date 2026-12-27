@@ -10,7 +10,8 @@ export const queryKeys = {
   /** Goal minutes, streak, history and forecast from /api/progress. */
   progress: () => ["progress"] as const,
   /** Today's lesson and words for the speaking coach, from /api/speaking/plan. */
-  speakingPlan: () => ["speaking-plan"] as const,
+  speakingPlan: (conversationId?: string) =>
+    conversationId ? (["speaking-plan", conversationId] as const) : (["speaking-plan"] as const),
   /** Daily reminder settings from /api/reminders (not persisted: depends on this device). */
   reminders: () => ["reminders"] as const,
 };

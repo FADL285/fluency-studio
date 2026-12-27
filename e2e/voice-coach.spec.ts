@@ -33,10 +33,49 @@ test.describe("speaking", () => {
   test("a link can choose the partner, and the learner can change it", async ({ page }) => {
     await page.goto("/speak?persona=swe_interviewer");
     await expect(page.getByText("Thanks for joining today!")).toBeVisible();
-    await page.getByRole("button", { name: /Talking to: Job interview/ }).click();
+    await page.getByRole("button", { name: /Talking to: Job interview/ }).focus();
+    await page.keyboard.press("Enter");
+    // The keyboard goes on inside the sheet, not behind it.
+    await expect(page.getByRole("dialog").locator(":focus")).toHaveCount(1);
     await page.getByRole("dialog").getByRole("button", { name: /IELTS examiner/ }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByText("Let's start with Part 1")).toBeVisible();
+  });
+
+  test("the second time shows its sentences without any words, and keep talking stays in the first", async ({ page }) => {
+    // A lesson with only grammar, right after the first conversation of the day.
+    const plan = {
+      lesson: null, words: [], grammar: [], mistakes: [], weakSounds: [], lastSession: null,
+      secondRound: {
+        topic: "Work",
+        learnerSaid: "I am agree.",
+        corrections: [{ userSentence: "I am agree.", correctedSentence: "I agree.", explanationAr: "" }],
+      },
+    };
+    await page.route(/\/api\/speaking\/plan/, (route) => {
+      const carriedOn = new URL(route.request().url()).searchParams.has("conversationId");
+      return route.fulfill({ json: { plan: carriedOn ? { ...plan, secondRound: null } : plan } });
+    });
+    await page.goto("/speak");
+    const secondTime = page.getByRole("region", { name: "Second time" });
+    await expect(secondTime.getByText("I agree.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Words to use" })).toHaveCount(0);
+
+    const say = async (text: string) => {
+      const turn = page.waitForRequest((request) => request.url().endsWith("/api/speaking/turn"));
+      await page.getByLabel("Your answer in English").fill(text);
+      await page.getByRole("button", { name: "Send" }).click();
+      return (await turn).postDataJSON();
+    };
+    await page.getByRole("button", { name: "Type" }).click();
+    expect(await say("I like my work.")).not.toHaveProperty("conversationId");
+    const saved = page.waitForRequest((request) => request.url().endsWith("/api/speaking/session") && request.method() === "POST");
+    await page.getByRole("button", { name: "Finish and see my corrections" }).click();
+    const { conversationId } = (await saved).postDataJSON();
+    await page.getByRole("button", { name: "Keep talking" }).click();
+    await expect(page.getByText("I like my work.")).toBeVisible();
+    await expect(secondTime).toHaveCount(0);
+    expect(await say("I also like my team.")).toMatchObject({ conversationId });
   });
 
   test("a sound drill is saved with one tap on how it went", async ({ page }) => {

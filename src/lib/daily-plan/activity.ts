@@ -74,8 +74,12 @@ export function studyEvents(userId: string) {
   ) as study_events`;
 }
 
-/** How many conversations and journal entries the learner finished since `since`. */
-export async function countTalksSince(db: AppDatabase, userId: string, since: Date): Promise<number> {
+/** What the learner finished since `since`. Conversations and journal entries both count as talks. */
+export async function countTalksSince(
+  db: AppDatabase,
+  userId: string,
+  since: Date,
+): Promise<{ talks: number; conversations: number }> {
   const { speakingSessions, journalEntries } = schema;
   const [[sessions], [entries]] = await Promise.all([
     db
@@ -87,7 +91,8 @@ export async function countTalksSince(db: AppDatabase, userId: string, since: Da
       .from(journalEntries)
       .where(and(eq(journalEntries.userId, userId), gte(journalEntries.createdAt, since))),
   ]);
-  return Number(sessions.total) + Number(entries.total);
+  const conversations = Number(sessions.total);
+  return { talks: conversations + Number(entries.total), conversations };
 }
 
 export interface StudyActivity {

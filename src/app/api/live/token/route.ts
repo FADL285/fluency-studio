@@ -16,6 +16,8 @@ const tokenRequestSchema = z
       .enum(["casual_friend", "swe_interviewer", "everyday_life", "ielts_examiner"])
       .optional(),
     accent: z.enum(["US", "UK"]).optional(),
+    /** The conversation the call carries on, if it has begun. */
+    conversationId: z.string().uuid().optional(),
   })
   .optional();
 
@@ -55,7 +57,7 @@ export async function POST(request: Request) {
     persona.systemPromptHint,
     `Use natural ${accent === "UK" ? "British (UK)" : "American (US)"} English phrasing and pronunciation.`,
     "Keep each reply concise (2-4 sentences) and end with a natural follow-up question so the learner keeps speaking.",
-    await coachPlanInstructions(user.id),
+    await coachPlanInstructions(user.id, parsed.success ? parsed.data?.conversationId : undefined),
   ]
     .filter(Boolean)
     .join("\n");
