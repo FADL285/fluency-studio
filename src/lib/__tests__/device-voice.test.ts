@@ -65,6 +65,21 @@ describe("speak", () => {
     vi.useRealTimers();
   });
 
+  it("reports the start only when the voice is really heard", () => {
+    const onStart = vi.fn();
+    speak("First line", { accent: "US", onStart });
+    expect(onStart).not.toHaveBeenCalled();
+    spoken[0].onstart?.();
+    expect(onStart).toHaveBeenCalledTimes(1);
+
+    // Accepted, then given up on after eight silent seconds.
+    const never = vi.fn();
+    speak("Second line", { accent: "US", onStart: never });
+    vi.advanceTimersByTime(8_000);
+    spoken[1].onstart?.();
+    expect(never).not.toHaveBeenCalled();
+  });
+
   it("starts at once in the learner's accent and reports the end once", () => {
     const outcomes: SpeechOutcome[] = [];
     expect(speak("hello", { accent: "UK", rate: 0.75, onDone: (o) => outcomes.push(o) })).toBe(true);
