@@ -6,7 +6,7 @@ import { ListeningLog } from "@/lib/media/listening";
 import { queryKeys } from "@/lib/query/keys";
 
 const TICK_MS = 1_000;
-/** A background tab's timer can wait a minute; a longer gap means the device was asleep. */
+/** A background tab's timer can wait a minute; a longer gap means the device was asleep, so none of it counts. */
 const MAX_TICK_MS = 65_000;
 /** Playing time between saves, so a crash loses little. */
 const SAVE_EVERY_MS = 15_000;
@@ -60,8 +60,9 @@ export function useListeningTime(mediaId: string, listening: boolean): void {
     let last = performance.now();
     const tick = () => {
       const now = performance.now();
-      const heard = Math.min(now - last, MAX_TICK_MS);
+      const heard = now - last;
       last = now;
+      if (heard > MAX_TICK_MS) return;
       log.add(heard);
       heardSinceSaveRef.current += heard;
       if (heardSinceSaveRef.current >= SAVE_EVERY_MS) void save();

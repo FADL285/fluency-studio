@@ -11,6 +11,8 @@ export type SpeechOutcome = "ended" | "stopped" | "failed";
 export interface SpeakOptions {
   accent: AccentPreference;
   rate?: number;
+  /** Runs once the voice is really heard: a browser can accept speech and never start it. */
+  onStart?: () => void;
   onDone?: (outcome: SpeechOutcome) => void;
 }
 
@@ -69,7 +71,7 @@ export function stopSpeaking(): void {
  * iOS blocks speech that starts later. Returns false when the browser has no speech support;
  * `onDone` is then never called. Otherwise `onDone` runs exactly once.
  */
-export function speak(text: string, { accent, rate = 1, onDone }: SpeakOptions): boolean {
+export function speak(text: string, { accent, rate = 1, onStart, onDone }: SpeakOptions): boolean {
   const synth = getSynth();
   if (!synth) return false;
   stopSpeaking();
@@ -91,7 +93,10 @@ export function speak(text: string, { accent, rate = 1, onDone }: SpeakOptions):
     synth.cancel();
   }, START_TIMEOUT_MS);
 
-  utterance.onstart = () => clearTimeout(startTimer);
+  utterance.onstart = () => {
+    clearTimeout(startTimer);
+    if (current?.utterance === utterance) onStart?.();
+  };
   utterance.onend = () => finish("ended");
   utterance.onerror = () => finish("failed");
 

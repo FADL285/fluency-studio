@@ -540,8 +540,8 @@ export const transcriptSegments = pgTable(
 );
 
 /**
- * Time the learner spent hearing a lesson in Media. The player adds to a row for up to 15 minutes,
- * then starts another, so the time stays on the day it was heard.
+ * Time the learner spent hearing a lesson in Media. Each row covers up to 15 minutes
+ * of one study day, and created_at is when that listening began.
  */
 export const listeningSessions = pgTable(
   "listening_sessions",
