@@ -219,10 +219,12 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
   // For the daily goal. isPlaying alone would count audio that failed to load, and miss a video
   // started with its own play button or a single dictation line.
   const [voiceOn, setVoiceOn] = React.useState(false);
+  /** The device voice was heard since Play was pressed. */
+  const [lessonHeard, setLessonHeard] = React.useState(false);
   const [audioOn, setAudioOn] = React.useState(false);
   const [videoOn, setVideoOn] = React.useState(false);
   // A lesson read by the device voice has short gaps between lines; they are part of the lesson.
-  const readingLesson = isPlaying && !item.audioUrl && !item.youtubeVideoId;
+  const readingLesson = isPlaying && lessonHeard && !item.audioUrl && !item.youtubeVideoId;
   useListeningTime(item.id, readingLesson || voiceOn || audioOn || videoOn);
 
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
@@ -301,6 +303,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     }
     stopSpeaking();
     lastSpokenSegIdxRef.current = null;
+    setLessonHeard(false);
     setIsPlaying(false);
   }, []);
 
@@ -325,13 +328,16 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
       const started = speak(cleanText, {
         accent: preferredAccent,
         rate: speed,
+        onStart: () => {
+          setVoiceOn(true);
+          setLessonHeard(true);
+        },
         onDone: (outcome) => {
           setVoiceOn(false);
           if (outcome === "failed") handleFailure();
         },
       });
-      if (started) setVoiceOn(true);
-      else handleFailure();
+      if (!started) handleFailure();
     },
     [item.audioUrl, preferredAccent, stopAllPlayback],
   );
