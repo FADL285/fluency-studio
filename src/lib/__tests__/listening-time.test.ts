@@ -47,6 +47,13 @@ describe("ListeningLog", () => {
       { durationSec: 30, startedAgoMs: 90_000 },
       { durationSec: 30, startedAgoMs: 60_000 },
     ]);
+
+    // The same minute reported at once by a tab in the background.
+    const background = new ListeningLog();
+    background.add(60_000, midnight + 30_000);
+    const parts = background.pending(midnight + 60_000).map((row) => row.durationSec);
+    expect(parts).toHaveLength(2);
+    expect(Math.abs(parts[0] - parts[1])).toBeLessThanOrEqual(2);
   });
 });
 
