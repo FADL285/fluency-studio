@@ -191,7 +191,8 @@ the learner records, types or starts a live call, then finishes it and gets the
 corrections in place of the conversation. The tabs are hidden while a conversation is
 under way, because leaving it would lose it. `/speak?persona=swe_interviewer` opens with
 that partner and `/speak?tab=sounds` opens on that tab. A conversation that was only
-typed is saved with the mode `text`, so it never counts a weak sound.
+typed is saved with the mode `text`, so it never counts a weak sound. In one that is
+partly typed, only the spoken turns can.
 
 An assistant reads the plan with `get_speaking_plan`, holds the conversation
 itself, and sends the result with `save_speaking_session`
