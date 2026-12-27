@@ -9,6 +9,13 @@ import { applyStruggleBoost } from "@/lib/fsrs/scheduler";
 /** One quiz never counts for more than this, however long the page stayed open. */
 export const MAX_QUIZ_SEC = 15 * 60;
 
+export class QuizConflictError extends Error {
+  constructor() {
+    super("This quiz id already has another result.");
+    this.name = "QuizConflictError";
+  }
+}
+
 interface LessonQuizInput extends LessonQuizResult {
   /** Made by the caller, so sending the same result again never saves it twice. */
   id: string;
@@ -21,14 +28,24 @@ interface LessonQuizInput extends LessonQuizResult {
 /**
  * Saves a finished quiz and brings the next review of what was missed closer. Cards still being
  * learned come back within minutes anyway. Items that aren't
- * in the lesson are ignored. Returns false when this result was saved before.
+ * in the lesson are ignored. Returns false when this result was saved before, and throws
+ * QuizConflictError when its id belongs to another one.
  */
 export async function saveLessonQuiz(userId: string, input: LessonQuizInput): Promise<boolean> {
   const { fsrsCards, lessonItems, lessonQuizzes } = schema;
   const db = getDb();
   const lesson = await findLesson(userId, input.lessonId);
-  const isSaved = async () =>
-    (await db.select({ id: lessonQuizzes.id }).from(lessonQuizzes).where(eq(lessonQuizzes.id, input.id))).length > 0;
+  const isSaved = async () => {
+    const [saved] = await db.select().from(lessonQuizzes).where(eq(lessonQuizzes.id, input.id));
+    if (!saved) return false;
+    const isSame =
+      saved.userId === userId &&
+      saved.lessonId === lesson.id &&
+      saved.correct === input.correct &&
+      saved.total === input.total;
+    if (!isSame) throw new QuizConflictError();
+    return true;
+  };
   if (await isSaved()) return false;
 
   const now = new Date();

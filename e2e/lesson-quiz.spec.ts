@@ -23,9 +23,20 @@ test("a lesson ends with a quiz that brings back what was missed", async ({ page
   await page.getByRole("link", { name: "Take the quiz" }).click();
   await expect(page.getByText("0 / 5 done")).toBeVisible();
 
-  const saved = page.waitForResponse((response) => response.url().endsWith(`/api/lessons/${lesson.id}/quiz`));
+  const saveUrl = `**/api/lessons/${lesson.id}/quiz`;
+  await page.route(saveUrl, (route) => route.abort(), { times: 1 });
+  const failed = page.waitForRequest(saveUrl);
   await takeQuiz(page, { words, sentence, missFirst: true });
+  const result = (await failed).postDataJSON();
+  const alert = page.getByRole("alert").filter({ hasText: "wasn't saved" });
+  await expect(alert).toBeVisible();
+  // The time spent before trying again is not part of the quiz.
+  await page.waitForTimeout(1_500);
+  const saved = page.waitForResponse(saveUrl);
+  await alert.getByRole("button", { name: "Try again" }).click();
   expect((await saved).status()).toBe(201);
+  expect((await saved).request().postDataJSON()).toEqual(result);
+  await expect(alert).toBeHidden();
   await expect(page.getByRole("heading", { name: "4 of 5 right the first time" })).toBeVisible();
   await expect(page.getByRole("list", { name: "To practice again" }).getByRole("listitem")).toHaveCount(1);
 

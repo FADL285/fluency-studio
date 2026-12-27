@@ -3,7 +3,7 @@
 import * as React from "react";
 import { announceCourseChange, courseRequest } from "@/features/courses/api";
 import { buildLessonQuiz, type QuizQuestion } from "@/lib/courses/quiz";
-import type { LessonDetailDto, QuizItem } from "@/lib/courses/types";
+import type { LessonDetailDto, LessonQuizResult, QuizItem } from "@/lib/courses/types";
 
 interface QuizState {
   id: string;
@@ -42,31 +42,30 @@ function reduce(state: QuizState, action: Action): QuizState {
   return { ...state, queue: state.verdict === "right" ? rest : [...rest, current], verdict: null, turn: state.turn + 1 };
 }
 
+/** A finished quiz as it is sent. Trying again sends the same one, so the wait doesn't count as study. */
+interface FinishedQuiz extends LessonQuizResult {
+  id: string;
+  missed: QuizItem[];
+  durationSec: number;
+}
+
 /** One quiz on a lesson, saved by itself when the last question is right. */
 export function useLessonQuiz(lesson: LessonDetailDto) {
   const [state, dispatch] = React.useReducer(reduce, lesson, newQuiz);
-  const [saveError, setSaveError] = React.useState<string | null>(null);
+  /** Results that couldn't be saved. They stay when another quiz starts. */
+  const [unsaved, setUnsaved] = React.useState<Array<{ result: FinishedQuiz; error: string }>>([]);
   const { id, total, missed, startedAt } = state;
   const lessonId = lesson.lesson.id;
 
-  const save = React.useCallback(async () => {
-    setSaveError(null);
+  const save = async (result: FinishedQuiz) => {
+    setUnsaved((current) => current.filter((other) => other.result.id !== result.id));
     try {
-      await courseRequest(`/api/lessons/${lessonId}/quiz`, {
-        method: "POST",
-        body: {
-          id,
-          correct: total - missed.length,
-          total,
-          missed: missed.map(({ item }): QuizItem => item),
-          durationSec: Math.round((Date.now() - startedAt) / 1000),
-        },
-      });
+      await courseRequest(`/api/lessons/${lessonId}/quiz`, { method: "POST", body: result });
       announceCourseChange();
     } catch (error) {
-      setSaveError((error as Error).message);
+      setUnsaved((current) => [...current, { result, error: (error as Error).message }]);
     }
-  }, [id, lessonId, missed, startedAt, total]);
+  };
 
   return {
     question: state.queue[0] ?? null,
@@ -77,17 +76,21 @@ export function useLessonQuiz(lesson: LessonDetailDto) {
     doneCount: total - state.queue.length,
     missed,
     turn: state.turn,
-    saveError,
-    save,
+    saveError: unsaved.at(-1)?.error ?? null,
+    retrySave: () => unsaved.forEach(({ result }) => void save(result)),
     answer: (isRight: boolean) => dispatch({ type: "answer", isRight }),
     next: () => {
       const isLast = state.queue.length === 1 && state.verdict === "right";
       dispatch({ type: "next" });
-      if (isLast) void save();
+      if (!isLast) return;
+      void save({
+        id,
+        correct: total - missed.length,
+        total,
+        missed: missed.map(({ item }) => item),
+        durationSec: Math.round((Date.now() - startedAt) / 1000),
+      });
     },
-    restart: () => {
-      setSaveError(null);
-      dispatch({ type: "restart", quiz: newQuiz(lesson) });
-    },
+    restart: () => dispatch({ type: "restart", quiz: newQuiz(lesson) }),
   };
 }

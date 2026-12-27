@@ -389,7 +389,7 @@ function QuizResult({ quiz, lessonId }: { quiz: ReturnType<typeof useLessonQuiz>
                 <EnText as="p" className="font-semibold text-ink">
                   {question.answer}
                 </EnText>
-                {question.kind !== "order" && question.meaningAr ? (
+                {question.item.itemType === "vocab" && question.kind !== "order" && question.meaningAr ? (
                   <ArText as="p" className="text-left text-sm text-ink-muted">
                     {question.meaningAr}
                   </ArText>
@@ -406,8 +406,8 @@ function QuizResult({ quiz, lessonId }: { quiz: ReturnType<typeof useLessonQuiz>
       ) : null}
       {saveError ? (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/30 bg-danger-soft/60 p-3 text-sm text-danger">
-          <span>Your result wasn&apos;t saved. {saveError}</span>
-          <Button variant="outline" size="sm" onClick={() => void quiz.save()}>
+          <span>A quiz result wasn&apos;t saved. {saveError}</span>
+          <Button variant="outline" size="sm" onClick={quiz.retrySave}>
             Try again
           </Button>
         </div>
