@@ -24,7 +24,8 @@ test.describe("speaking", () => {
     await page.getByRole("button", { name: "Add to review" }).first().click();
     await expect(page.getByRole("button", { name: "In your review" }).first()).toBeVisible();
 
-    await page.getByRole("button", { name: "New conversation" }).click();
+    // After the first talk of a day with a lesson, the same button asks for the second one.
+    await page.getByRole("button", { name: /^(New conversation|Say it again, better)$/ }).click();
     await expect(page.getByText("I am agree with my team and")).toBeHidden();
     await expect(page.getByRole("tab", { name: "Sounds" })).toBeVisible();
   });
