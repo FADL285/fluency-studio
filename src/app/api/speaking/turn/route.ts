@@ -27,6 +27,8 @@ const turnRequestSchema = z
       )
       .max(40)
       .default([]),
+    /** The conversation this turn carries on. The first turn has none yet. */
+    conversationId: z.string().uuid().optional(),
     userText: z.string().trim().max(3000).optional(),
     audioBase64: z.string().max(15_000_000).optional(),
     mimeType: z.string().trim().max(120).optional(),
@@ -145,6 +147,7 @@ async function askCoach(params: {
   personaId: SpeakingPersonaId;
   accent: AccentPreference;
   history: SpeakingTurnMessage[];
+  conversationId?: string;
   userText?: string;
   audio?: AiAttachment | null;
 }): Promise<AiAnswer<z.infer<typeof geminiTurnOutputSchema>>> {
@@ -152,7 +155,7 @@ async function askCoach(params: {
   const extraInstructions = [
     `Current roleplay persona: ${persona.name} (${persona.systemPromptHint})`,
     `Target accent: ${params.accent === "UK" ? "British English (UK)" : "American English (US)"}`,
-    await coachPlanInstructions(params.userId),
+    await coachPlanInstructions(params.userId, params.conversationId),
   ]
     .filter(Boolean)
     .join("\n");
@@ -215,7 +218,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { personaId, history, userText, audioBase64, mimeType } = parsed.data;
+  const { personaId, history, conversationId, userText, audioBase64, mimeType } = parsed.data;
   const persona = getPersonaById(personaId);
   const accent: AccentPreference = parsed.data.accent ?? persona.defaultAccent;
   const normalizedAudio = readBase64Upload(audioBase64, mimeType, "audio/webm");
@@ -231,6 +234,7 @@ export async function POST(request: Request) {
     personaId,
     accent,
     history: normalizedHistory,
+    conversationId,
     userText: typedText,
     audio: normalizedAudio,
   });

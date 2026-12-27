@@ -11,7 +11,13 @@ export type NextStep =
       /** The lesson quiz, on days that have one. */
       quiz: { lessonId: string; lessonTitle: string; done: boolean } | null;
       /** Talking twice about a lesson, the second time with the corrections; once without a lesson. */
-      speak: { talks: number; goal: 1 | 2; done: boolean };
+      speak: {
+        talks: number;
+        goal: 1 | 2;
+        done: boolean;
+        /** The next talk returns to today's first conversation. A journal entry has none to return to. */
+        sayAgain: boolean;
+      };
       /** The step to do now, or null when today's path is finished. */
       next: TodayStep | null;
     }
@@ -30,7 +36,7 @@ export function resolveNextStep(
   loading: boolean,
   summary: Pick<
     DailyPlanSummary,
-    "dueCardsCount" | "secondLookCount" | "totalCardsCount" | "talksToday" | "courseHome"
+    "dueCardsCount" | "secondLookCount" | "totalCardsCount" | "talksToday" | "conversationsToday" | "courseHome"
   > | null,
 ): NextStep {
   if (!summary) return loading ? { kind: "loading" } : { kind: "unknown" };
@@ -49,7 +55,7 @@ export function resolveNextStep(
       done: reviewDone,
     },
     quiz,
-    speak: { talks, goal, done: speakDone },
+    speak: { talks, goal, done: speakDone, sayAgain: !speakDone && summary.conversationsToday === 1 },
     next: !reviewDone ? "review" : quiz && !quiz.done ? "quiz" : !speakDone ? "speak" : null,
   };
 }

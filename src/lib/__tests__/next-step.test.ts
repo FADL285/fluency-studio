@@ -19,7 +19,7 @@ describe("resolveNextStep", () => {
       kind: "path",
       review: { due: 30, minutes: 4, done: false },
       quiz: null,
-      speak: { talks: 0, goal: 1, done: false },
+      speak: { talks: 0, goal: 1, done: false, sayAgain: false },
       next: "review",
     });
     expect(path({ dueCardsCount: 1 })).toMatchObject({ review: { minutes: 1 } });
@@ -37,6 +37,14 @@ describe("resolveNextStep", () => {
     expect(withLesson(5, 1)).toMatchObject({ next: "speak", speak: { talks: 1, goal: 2, done: false } });
     expect(withLesson(5, 2)).toMatchObject({ next: null, speak: { done: true } });
     expect(withLesson(0, 1)).toMatchObject({ next: null, speak: { goal: 1, done: true } });
+  });
+
+  it("asks to say it again only after a conversation, not after a journal entry", () => {
+    const afterOne = (conversationsToday: number, itemCount = 5) =>
+      path({ talksToday: 1, conversationsToday, courseHome: { courseCount: 1, quiz: null, continueLesson: { itemCount } } });
+    expect(afterOne(1)).toMatchObject({ next: "speak", speak: { sayAgain: true } });
+    expect(afterOne(0)).toMatchObject({ next: "speak", speak: { sayAgain: false } });
+    expect(afterOne(1, 0)).toMatchObject({ next: null, speak: { sayAgain: false } });
   });
 
   it("puts a lesson's quiz between reviewing and speaking", () => {

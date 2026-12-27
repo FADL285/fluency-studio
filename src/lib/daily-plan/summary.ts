@@ -43,7 +43,7 @@ export async function buildDailyPlan(
   // The same rule as wasJustForgotten: the wait tells whether the last answer was Again.
   const forgotten = sql`(${due} - ${lastReview} <= case ${state} when ${State.Learning}::integer then ${FIRST_STEP_MS}::integer when ${State.Relearning}::integer then ${RELEARNING_STEP_MS}::integer end * interval '1 millisecond')`;
   const secondLookOnly = sql<boolean>`coalesce(${lastReview} >= ${utc(dayStart)} and not coalesce(${forgotten}, false), false)`;
-  const [dueRows, totalRows, profileRows, activity, talksToday] = await Promise.all([
+  const [dueRows, totalRows, profileRows, activity, spokenToday] = await Promise.all([
     db
       .select({ state, secondLookOnly, due: count() })
       .from(schema.fsrsCards)
@@ -89,7 +89,8 @@ export async function buildDailyPlan(
   const summary: DailyPlanSummary = {
     dueCardsCount: limited.due,
     secondLookCount: secondLook,
-    talksToday,
+    talksToday: spokenToday.talks,
+    conversationsToday: spokenToday.conversations,
     newCardsWaiting: limited.newHeldBack,
     newCardsPerDay: pacing.settings.newCardsPerDay,
     totalCardsCount: Number(totalRows[0]?.total ?? 0),

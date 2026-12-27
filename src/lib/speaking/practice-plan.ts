@@ -7,6 +7,7 @@ import { startOfDayInTimeZone } from "@/lib/fsrs/daily-limit";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import { findStrugglingWords } from "@/lib/fsrs/struggling-words";
 import { extractUserSpeechFromTranscript } from "@/lib/speaking/analysis";
+import { conversationKey } from "@/lib/speaking/store";
 
 /**
  * What the learner should practice in their next conversation. The coach on the Speak page
@@ -47,8 +48,18 @@ const COACH_PLAN_TIMEOUT_MS = 2000;
 /** Lower case words with single spaces around each, so " risk " never matches "asterisk". */
 const spaced = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, " ").trim()} `;
 
-/** Builds the plan from the given lesson, or from the one whose turn it is today. Null when that lesson doesn't exist. */
-export async function getPracticePlan(userId: string, lessonId?: string): Promise<PracticePlan | null> {
+interface PracticePlanOptions {
+  /** Builds the plan from this lesson, not from the one whose turn it is today. */
+  lessonId?: string;
+  /** The conversation going on now. Carrying on after its report is not a second conversation. */
+  conversationId?: string;
+}
+
+/** What to practice now. Null when the lesson asked for doesn't exist. */
+export async function getPracticePlan(
+  userId: string,
+  { lessonId, conversationId }: PracticePlanOptions = {},
+): Promise<PracticePlan | null> {
   const db = getDb();
   const { vocabItems, fsrsCards, grammarNotes, speakingCorrections, speakingSessions, pronunciationWeaknesses } = schema;
   const [lesson, vocab, cards, corrections, sounds, sessions] = await Promise.all([
@@ -139,15 +150,17 @@ export async function getPracticePlan(userId: string, lessonId?: string): Promis
     );
   }
 
-  const [last, beforeLast] = sessions;
+  const last = sessions.at(0);
+  const current = conversationId && conversationKey(userId, conversationId);
+  const [first, beforeFirst] = current ? sessions.filter((session) => !session.id.startsWith(current)) : sessions;
   const dayStart = startOfDayInTimeZone(new Date(), STUDY_TIME_ZONE);
   const isSecondRound =
     !lessonId &&
     lesson !== null &&
     lesson.vocabIds.length + lesson.grammarIds.length > 0 &&
-    last !== undefined &&
-    last.createdAt >= dayStart &&
-    (beforeLast === undefined || beforeLast.createdAt < dayStart);
+    first !== undefined &&
+    first.createdAt >= dayStart &&
+    (beforeFirst === undefined || beforeFirst.createdAt < dayStart);
 
   const seen = new Set<string>();
   const distinct = corrections.filter((row) => {
@@ -161,7 +174,7 @@ export async function getPracticePlan(userId: string, lessonId?: string): Promis
     [...rows.filter(serious), ...rows.filter((row) => !serious(row))]
       .slice(0, MAX_MISTAKES)
       .map(({ userSentence, correctedSentence, explanationAr }) => ({ userSentence, correctedSentence, explanationAr }));
-  const isFromFirstRound = (row: { sessionId: string | null }) => isSecondRound && row.sessionId === last.id;
+  const isFromFirstRound = (row: { sessionId: string | null }) => isSecondRound && row.sessionId === first.id;
 
   return {
     lesson: lesson && { id: lesson.lesson.id, title: lesson.lesson.title, courseTitle: lesson.course.title },
@@ -178,8 +191,8 @@ export async function getPracticePlan(userId: string, lessonId?: string): Promis
       .map((row) => ({ sound: row.phonemeOrPattern, exampleWord: row.exampleWord, tipAr: row.tipAr })),
     secondRound: isSecondRound
       ? {
-          topic: last.topic,
-          learnerSaid: extractUserSpeechFromTranscript(last.transcript).slice(0, MAX_SAID_CHARS),
+          topic: first.topic,
+          learnerSaid: extractUserSpeechFromTranscript(first.transcript).slice(0, MAX_SAID_CHARS),
           corrections: toMistakes(distinct.filter(isFromFirstRound)),
         }
       : null,
@@ -193,12 +206,12 @@ export async function getPracticePlan(userId: string, lessonId?: string): Promis
  * The plan as instructions for the coach on the Speak page, or an empty string when there is
  * nothing to add. A plan that can't be read, or not in time, never holds up the conversation.
  */
-export async function coachPlanInstructions(userId: string): Promise<string> {
+export async function coachPlanInstructions(userId: string, conversationId?: string): Promise<string> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLate = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), COACH_PLAN_TIMEOUT_MS);
   });
-  const loading = getPracticePlan(userId).catch((error: unknown) => {
+  const loading = getPracticePlan(userId, { conversationId }).catch((error: unknown) => {
     console.error("[speaking] loading the practice plan failed", error);
     return null;
   });

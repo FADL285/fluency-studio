@@ -188,7 +188,7 @@ describe("the second conversation of the day", () => {
     const instructions = await coachPlanInstructions(DEMO_USER.id);
     expect(instructions).toContain("second conversation today");
     expect(instructions).toContain("I wrong number 3 at work");
-    expect(await call("get_today_plan")).toMatchObject({ speak: { talks: 1, goal: 2, done: false } });
+    expect(await call("get_today_plan")).toMatchObject({ speak: { talks: 1, goal: 2, done: false, sayAgain: true } });
     // A lesson picked by hand is a new conversation.
     expect(await call("get_speaking_plan", { lessonId: lesson.id })).toMatchObject({ secondRound: null });
 
@@ -196,6 +196,26 @@ describe("the second conversation of the day", () => {
     expect(await call("get_speaking_plan")).toMatchObject({ secondRound: null });
     expect(await coachPlanInstructions(DEMO_USER.id)).not.toContain("second conversation today");
     expect(await call("get_today_plan")).toMatchObject({ speak: { talks: 2, done: true } });
+  });
+
+  it("doesn't begin while the learner carries on the first one after its report", async () => {
+    await addLesson("Session 7: Risk", ["mitigate risk"]);
+    const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    const finish = async (conversationId: string, textEn: string) => {
+      const turns = [{ role: "user", textEn }];
+      const body = JSON.stringify({ mode: "text", conversationId, turns });
+      const response = await speakingPost(new Request("http://localhost:3000/api/speaking/session", { method: "POST", body }));
+      expect(response.status).toBe(201);
+    };
+    await finish(first, "I am agree with my team.");
+    expect(await coachPlanInstructions(DEMO_USER.id, first)).not.toContain("second conversation today");
+    expect(await coachPlanInstructions(DEMO_USER.id)).toContain("second conversation today");
+
+    // Carried on after its own report, the second one still returns to the first.
+    await finish(second, "I agree with my team now.");
+    const instructions = await coachPlanInstructions(DEMO_USER.id, second);
+    expect(instructions).toContain("What they said in their first conversation today: I am agree with my team.");
+    expect(await coachPlanInstructions(DEMO_USER.id)).not.toContain("second conversation today");
   });
 
   it("is over when the study day ends", async () => {

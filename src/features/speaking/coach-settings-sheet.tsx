@@ -44,7 +44,7 @@ export function CoachSettingsSheet({
   onStartOver,
 }: CoachSettingsSheetProps) {
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
+    <Drawer open={open} onOpenChange={onOpenChange} autoFocus>
       <DrawerContent>
         <DrawerHeader>
           <DrawerTitle>Who do you want to talk to?</DrawerTitle>

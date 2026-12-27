@@ -80,15 +80,17 @@ export function TodayPath({ path, lesson }: { path: Path; lesson: Lesson | null 
           title={
             speak.goal === 1
               ? "Speak for a few minutes"
-              : speak.talks === 1
+              : speak.sayAgain
                 ? "Say it again, better"
                 : "Speak with the lesson's words"
           }
           detail={
             speak.done
               ? "Done"
-              : speak.talks === 1
+              : speak.sayAgain
                 ? "1 of 2 done. Now the same topic with your corrections"
+                : speak.talks === 1
+                  ? "1 of 2 done. Now a conversation about the lesson"
                 : speak.goal === 2
                   ? "Talk twice: the second time with your corrections"
                   : "Talk to the coach and get corrected"
