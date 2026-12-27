@@ -88,9 +88,16 @@ function keepSavedFeedback(
   report.cefrEstimate = saved.cefrEstimate ?? report.cefrEstimate;
 }
 
+/** Whether the text has this word or phrase, whatever its case and punctuation. */
+function mentions(text: string, phrase: string): boolean {
+  const plain = (value: string) => ` ${(value.toLowerCase().match(/[a-z']+/g) ?? []).join(" ")} `;
+  return plain(phrase).trim() !== "" && plain(text).includes(plain(phrase));
+}
+
 async function analyzeSessionWithAi(params: {
   userId: string;
   userOnlyText: string;
+  spokenText: string;
   typedText: string;
   fullTranscript: string;
   personaId: SpeakingPersonaId;
@@ -141,6 +148,10 @@ async function analyzeSessionWithAi(params: {
   return {
     ...report,
     corrections: mergedCorrections,
+    // The prompt rules out typed lines, but the AI can still take a word from one.
+    detectedWeakSounds: report.detectedWeakSounds.filter(
+      ({ exampleWord }) => !mentions(params.typedText, exampleWord) || mentions(params.spokenText, exampleWord),
+    ),
   };
 }
 
@@ -204,12 +215,14 @@ export async function POST(request: Request) {
   const learnerTurns = (data.turns ?? []).filter((turn) => turn.role === "user");
   const textOf = (turns: typeof learnerTurns) => turns.map((turn) => turn.textEn).join("\n");
   const typedText = textOf(learnerTurns.filter((turn) => turn.typed));
+  const spokenText = typedText ? textOf(learnerTurns.filter((turn) => !turn.typed)) : userOnlyText;
 
   const aiReport =
     userOnlyText.trim()
       ? await analyzeSessionWithAi({
           userId: user.id,
           userOnlyText,
+          spokenText,
           typedText,
           fullTranscript,
           personaId: data.personaId,
@@ -230,7 +243,7 @@ export async function POST(request: Request) {
 
   const report = aiReport ?? buildFallbackSessionReport({
     userOnlyText,
-    spokenText: typedText ? textOf(learnerTurns.filter((turn) => !turn.typed)) : userOnlyText,
+    spokenText,
     personaId: data.personaId,
     accent,
   });

@@ -162,6 +162,30 @@ it("counts the sounds of a conversation that was typed first and spoken later, o
   expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
 });
 
+it("drops a sound the AI took from a typed line, and keeps one from a spoken line", async () => {
+  const sound = (phonemeOrPattern: string, exampleWord: string) => ({
+    ...heard(phonemeOrPattern),
+    exampleWord,
+    label: phonemeOrPattern,
+  });
+  holder.generateForTask.mockResolvedValue({
+    text: JSON.stringify({
+      summaryAr: "شغل حلو",
+      estimatedBand: 6.5,
+      cefrEstimate: "B2",
+      corrections: [],
+      detectedWeakSounds: [sound("/θ/ vs /s/", "Sink"), sound("/p/ vs /b/", "bark")],
+    }),
+    model: "test-model",
+  });
+  const turns = [
+    { role: "user", textEn: "I sink so.", typed: true },
+    { role: "user", textEn: "I bark my car here." },
+  ];
+  await finishSession(post({ mode: "push_to_talk", turns }));
+  expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
+});
+
 it("keeps the feedback, the sounds and the day of a conversation that is finished again", async () => {
   const conversationId = crypto.randomUUID();
   const saidAt = ["2026-12-26T21:40:00Z", "2026-12-26T21:45:00Z", "2026-12-26T22:11:00Z", "2026-12-26T22:13:00Z"];
