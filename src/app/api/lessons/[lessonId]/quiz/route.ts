@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveRequestUser } from "@/lib/auth/session";
 import { courseErrorResponse } from "@/lib/courses/http";
-import { saveLessonQuiz } from "@/lib/courses/quiz-store";
+import { QuizConflictError, saveLessonQuiz } from "@/lib/courses/quiz-store";
 
 const quizResultSchema = z
   .object({
@@ -29,6 +29,7 @@ export async function POST(request: Request, context: { params: Promise<{ lesson
     await saveLessonQuiz(user.id, { ...parsed.data, lessonId });
     return NextResponse.json({ saved: true }, { status: 201 });
   } catch (error) {
+    if (error instanceof QuizConflictError) return NextResponse.json({ error: error.message }, { status: 409 });
     return courseErrorResponse(error);
   }
 }

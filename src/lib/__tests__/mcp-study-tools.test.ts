@@ -402,6 +402,14 @@ describe("the lesson quiz", () => {
     expect(await call("save_lesson_quiz", quiz)).toEqual({ status: "already_saved" });
     expect(await daysLeft("quiz one")).toBeCloseTo(4, 1);
 
+    const withId = { ...quiz, quizId: "attempt-1" };
+    expect(await call("save_lesson_quiz", withId)).toEqual({ status: "saved" });
+    expect(await call("save_lesson_quiz", withId)).toEqual({ status: "already_saved" });
+    expect((await raw("save_lesson_quiz", { ...withId, correct: 1 })).content[0].text).toContain("new one for each quiz");
+    expect(JSON.stringify(await raw("save_lesson_quiz", { ...quiz, correct: 4 }))).toContain("correct can't be more than total");
+    await db.delete(schema.lessonQuizzes).where(inArray(schema.lessonQuizzes.lessonId, [lesson.id]));
+    await call("save_lesson_quiz", quiz);
+
     expect(await summary()).toMatchObject({ newCount: 0, lastQuiz: { correct: 2, total: 3 } });
     expect(await quizOnToday()).toMatchObject({ lessonId: lesson.id, done: true });
     const after = (await getProgressForUser(DEMO_USER)).today;
@@ -409,7 +417,25 @@ describe("the lesson quiz", () => {
     expect(after.quizMinutes).toBe(2);
   });
 
-  it("refuses another learner's lesson and an impossible score", async () => {
+  it("is not offered for a lesson with too few words to ask about", async () => {
+    const { lesson } = await call("add_lesson", {
+      courseTitle: "Thin Course", createCourse: true, lessonTitle: "Thin", words: ["thin one", "thin two", "thin three"].map(word),
+    });
+    const db = getDb();
+    await db.delete(schema.lessonQuizzes).where(eq(schema.lessonQuizzes.userId, DEMO_USER.id));
+    const { item } = await cardsFor("thin three");
+    await db.update(schema.vocabItems).set({ type: "correction" }).where(eq(schema.vocabItems.id, item.id));
+    const items = await db.select().from(schema.lessonItems).where(eq(schema.lessonItems.lessonId, lesson.id));
+    await db.update(schema.fsrsCards).set({ state: 2, reps: 1 }).where(inArray(schema.fsrsCards.itemId, items.map(({ itemId }) => itemId)));
+    expect((await call("get_today_plan")).quiz?.lessonId).not.toBe(lesson.id);
+    await db.update(schema.vocabItems).set({ type: "word" }).where(eq(schema.vocabItems.id, item.id));
+    // The other quizzed lesson comes first, so take it out of the way.
+    const quiz = (await call("get_today_plan")).quiz;
+    if (quiz.lessonId !== lesson.id) await db.delete(schema.courseLessons).where(eq(schema.courseLessons.id, quiz.lessonId));
+    expect((await call("get_today_plan")).quiz).toMatchObject({ lessonId: lesson.id, done: false });
+  });
+
+  it("refuses another learner's lesson", async () => {
     await addDemoUser("quiz-owner");
     const db = getDb();
     await db.insert(schema.courses).values({ id: "quiz-c", userId: "quiz-owner", title: "Theirs" });
@@ -418,7 +444,6 @@ describe("the lesson quiz", () => {
       .values({ id: "quiz-l", courseId: "quiz-c", userId: "quiz-owner", title: "Theirs", position: 1 });
     const quiz = { lessonId: "quiz-l", correct: 1, total: 3, durationMinutes: 1 };
     expect((await raw("save_lesson_quiz", quiz)).isError).toBe(true);
-    expect((await raw("save_lesson_quiz", { ...quiz, correct: 4 })).isError).toBe(true);
     const saved = await db.select().from(schema.lessonQuizzes).where(eq(schema.lessonQuizzes.lessonId, "quiz-l"));
     expect(saved).toEqual([]);
   });

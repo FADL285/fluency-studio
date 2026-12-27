@@ -194,7 +194,9 @@ Today asks for one quiz a day, for a lesson whose cards were all met in Review.
 An assistant can hold the quiz itself and send the result with `save_lesson_quiz`.
 Saving it (`lib/courses/quiz-store.ts`) counts its minutes toward the daily goal and
 pulls the cards of missed items closer. It is not a review: right answers don't move
-any card. The result's id is made before it is sent, so a repeated save changes nothing.
+any card. The result's id is made before it is sent, so a repeated save changes nothing,
+and an id that already has another result is refused.
+An assistant that sends no `quizId` is recognized by the same result on the same day.
 
 ## Practicing speaking
 

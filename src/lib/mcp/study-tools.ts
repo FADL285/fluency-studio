@@ -14,7 +14,7 @@ import {
   listCourseDetailsForUser,
   listCoursesForUser,
 } from "@/lib/courses/store";
-import { MAX_QUIZ_SEC, saveLessonQuiz } from "@/lib/courses/quiz-store";
+import { MAX_QUIZ_SEC, QuizConflictError, saveLessonQuiz } from "@/lib/courses/quiz-store";
 import { studyDayKey } from "@/lib/daily-plan/activity";
 import { reviewCardForUser } from "@/lib/fsrs/review-card";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
@@ -90,6 +90,9 @@ const recordReviewSchema = z.object({
 const lessonQuizSchema = z
   .object({
     lessonId: id.describe("The lesson's id from get_today_plan or list_courses."),
+    quizId: id
+      .optional()
+      .describe("A random id you make up for this quiz. If you have to send the result again, send the same one, so it is saved once."),
     correct: z.number().int().nonnegative().describe("Questions answered right at the first try."),
     total: z.number().int().positive().max(50).describe("Questions asked."),
     missed: z
@@ -225,9 +228,11 @@ export function registerStudyTools(server: McpServer, userId: string): void {
       inputSchema: lessonQuizSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ durationMinutes, ...quiz }) => {
-      // An assistant has no id of its own to send, so a repeated call is known by its content.
-      const key = JSON.stringify([userId, studyDayKey(new Date()), quiz.lessonId, quiz.correct, quiz.total, quiz.missed]);
+    async ({ durationMinutes, quizId, ...quiz }) => {
+      // Without an id from the assistant, a call repeated on the same day is known by its content.
+      const key = JSON.stringify(
+        quizId ? [userId, quizId] : [userId, studyDayKey(new Date()), quiz.lessonId, quiz.correct, quiz.total, quiz.missed],
+      );
       try {
         const saved = await saveLessonQuiz(userId, {
           ...quiz,
@@ -236,6 +241,7 @@ export function registerStudyTools(server: McpServer, userId: string): void {
         });
         return ok({ status: saved ? "saved" : "already_saved" });
       } catch (error) {
+        if (error instanceof QuizConflictError) return fail("Another result was saved with this quizId. Make up a new one for each quiz.");
         if (error instanceof CourseNotFoundError) return fail(`${error.message} Use list_courses to find it.`);
         throw error;
       }
