@@ -24,6 +24,7 @@ import type {
   GrammarNoteDto,
   VocabItemDto,
 } from "@/lib/types/domain";
+import { isAskable, MIN_QUIZ_QUESTIONS } from "@/lib/courses/quiz";
 import { pickCurrentLesson } from "@/lib/courses/current-lesson";
 import { isSameGrammarTopic, titleKey } from "@/lib/courses/dedup";
 import type { ParsedWordLine } from "@/lib/courses/parse";
@@ -783,18 +784,15 @@ export async function getCourseHomeForUser(
   return {
     courseCount: graph.courses.length,
     continueLesson: lesson && toContinueLesson(graph, lesson),
-    quiz: todayQuiz(graph, now),
+    quiz: await todayQuiz(graph, now),
   };
 }
-
-/** Rules may have no sentence to ask about, so a lesson needs this many words for a quiz. */
-const MIN_WORDS_FOR_QUIZ = 3;
 
 /**
  * One quiz a day: the one already taken today, or else the first lesson that was fully met in
  * Review and never quizzed. A learner with many finished lessons gets them one day at a time.
  */
-function todayQuiz(graph: CourseGraph, now: Date): TodayQuizDto | null {
+async function todayQuiz(graph: CourseGraph, now: Date): Promise<TodayQuizDto | null> {
   const dayStart = startOfDayInTimeZone(now, STUDY_TIME_ZONE);
   const taken = graph.quizzes.find((quiz) => quiz.createdAt >= dayStart);
   if (taken) {
@@ -802,10 +800,22 @@ function todayQuiz(graph: CourseGraph, now: Date): TodayQuizDto | null {
     return lesson ? { lessonId: lesson.id, lessonTitle: lesson.title, done: true } : null;
   }
   const quizzed = new Set(graph.quizzes.map(({ lessonId }) => lessonId));
-  const ready = graph.lessons
+  const met = graph.lessons
     .filter(({ id }) => !quizzed.has(id))
     .map((lesson) => toLessonSummary(lesson, graph))
-    .find(({ wordCount, newCount }) => wordCount >= MIN_WORDS_FOR_QUIZ && newCount === 0);
+    .filter(({ wordCount, newCount }) => wordCount >= MIN_QUIZ_QUESTIONS && newCount === 0);
+  if (met.length === 0) return null;
+
+  const { lessonItems, vocabItems } = schema;
+  const words = await getDb()
+    .select({ lessonId: lessonItems.lessonId, type: vocabItems.type, primaryMeaningAr: vocabItems.primaryMeaningAr })
+    .from(lessonItems)
+    .innerJoin(vocabItems, and(eq(lessonItems.itemType, "vocab"), eq(vocabItems.id, lessonItems.itemId)))
+    .where(inArray(lessonItems.lessonId, met.map(({ id }) => id)));
+  // Rules may have no sentence to ask about, so the words alone must be enough for a quiz.
+  const ready = met.find(
+    ({ id }) => words.filter((word) => word.lessonId === id && isAskable(word)).length >= MIN_QUIZ_QUESTIONS,
+  );
   return ready ? { lessonId: ready.id, lessonTitle: ready.title, done: false } : null;
 }
 

@@ -17,6 +17,12 @@ export function useListeningTime(mediaId: string, listening: boolean): void {
   const [log] = React.useState(() => new ListeningLog());
   const heardSinceSaveRef = React.useRef(0);
   const savedAnyRef = React.useRef(false);
+  const leftPageRef = React.useRef(false);
+
+  const refreshTotals = React.useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.me() });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.progress() });
+  }, [queryClient]);
 
   const save = React.useCallback(async () => {
     heardSinceSaveRef.current = 0;
@@ -32,28 +38,27 @@ export function useListeningTime(mediaId: string, listening: boolean): void {
         if (!response?.ok) return;
         log.markSaved(row);
         savedAnyRef.current = true;
+        // Today may be on screen already, also when an earlier save is the one that finished late.
+        if (leftPageRef.current) refreshTotals();
       }),
     );
-  }, [log, mediaId]);
+  }, [log, mediaId, refreshTotals]);
 
   // Declared before the clock below, so on leaving, the clock adds its last moment first:
   // React runs cleanups in order, and this one saves a microtask later.
   React.useEffect(() => {
+    leftPageRef.current = false;
     const onHide = () => {
       if (document.visibilityState === "hidden") void save();
     };
     document.addEventListener("visibilitychange", onHide);
     return () => {
       document.removeEventListener("visibilitychange", onHide);
-      void Promise.resolve()
-        .then(save)
-        .then(() => {
-          if (!savedAnyRef.current) return;
-          void queryClient.invalidateQueries({ queryKey: queryKeys.me() });
-          void queryClient.invalidateQueries({ queryKey: queryKeys.progress() });
-        });
+      leftPageRef.current = true;
+      if (savedAnyRef.current) refreshTotals();
+      void Promise.resolve().then(save);
     };
-  }, [queryClient, save]);
+  }, [refreshTotals, save]);
 
   React.useEffect(() => {
     if (!listening) return;
