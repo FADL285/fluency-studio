@@ -389,7 +389,7 @@ describe("the lesson quiz", () => {
 
     const before = (await getProgressForUser(DEMO_USER)).today;
     const quiz = {
-      lessonId: lesson.id, correct: 2, total: 3, durationMinutes: 2,
+      quizId: "attempt-1", lessonId: lesson.id, correct: 2, total: 3, durationMinutes: 2,
       missed: [{ itemType: "vocab", itemId: items[0]!.id }, { itemType: "vocab", itemId: "someone-elses" }],
     };
     expect(await call("save_lesson_quiz", quiz)).toEqual({ status: "saved" });
@@ -402,13 +402,8 @@ describe("the lesson quiz", () => {
     expect(await call("save_lesson_quiz", quiz)).toEqual({ status: "already_saved" });
     expect(await daysLeft("quiz one")).toBeCloseTo(4, 1);
 
-    const withId = { ...quiz, quizId: "attempt-1" };
-    expect(await call("save_lesson_quiz", withId)).toEqual({ status: "saved" });
-    expect(await call("save_lesson_quiz", withId)).toEqual({ status: "already_saved" });
-    expect((await raw("save_lesson_quiz", { ...withId, correct: 1 })).content[0].text).toContain("new one for each quiz");
+    expect((await raw("save_lesson_quiz", { ...quiz, correct: 1 })).content[0].text).toContain("new one for each quiz");
     expect(JSON.stringify(await raw("save_lesson_quiz", { ...quiz, correct: 4 }))).toContain("correct can't be more than total");
-    await db.delete(schema.lessonQuizzes).where(inArray(schema.lessonQuizzes.lessonId, [lesson.id]));
-    await call("save_lesson_quiz", quiz);
 
     expect(await summary()).toMatchObject({ newCount: 0, lastQuiz: { correct: 2, total: 3 } });
     expect(await quizOnToday()).toMatchObject({ lessonId: lesson.id, done: true });
@@ -442,7 +437,7 @@ describe("the lesson quiz", () => {
     await db
       .insert(schema.courseLessons)
       .values({ id: "quiz-l", courseId: "quiz-c", userId: "quiz-owner", title: "Theirs", position: 1 });
-    const quiz = { lessonId: "quiz-l", correct: 1, total: 3, durationMinutes: 1 };
+    const quiz = { quizId: "attempt-1", lessonId: "quiz-l", correct: 1, total: 3, durationMinutes: 1 };
     expect((await raw("save_lesson_quiz", quiz)).isError).toBe(true);
     const saved = await db.select().from(schema.lessonQuizzes).where(eq(schema.lessonQuizzes.lessonId, "quiz-l"));
     expect(saved).toEqual([]);

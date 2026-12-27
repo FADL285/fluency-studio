@@ -15,7 +15,6 @@ import {
   listCoursesForUser,
 } from "@/lib/courses/store";
 import { MAX_QUIZ_SEC, QuizConflictError, saveLessonQuiz } from "@/lib/courses/quiz-store";
-import { studyDayKey } from "@/lib/daily-plan/activity";
 import { reviewCardForUser } from "@/lib/fsrs/review-card";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
 import { wasJustForgotten } from "@/lib/fsrs/scheduler";
@@ -90,9 +89,7 @@ const recordReviewSchema = z.object({
 const lessonQuizSchema = z
   .object({
     lessonId: id.describe("The lesson's id from get_today_plan or list_courses."),
-    quizId: id
-      .optional()
-      .describe("A random id you make up for this quiz. If you have to send the result again, send the same one, so it is saved once."),
+    quizId: id.describe("A random id you make up for this quiz. If you have to send the result again, send the same one, so it is saved once."),
     correct: z.number().int().nonnegative().describe("Questions answered right at the first try."),
     total: z.number().int().positive().max(50).describe("Questions asked."),
     missed: z
@@ -229,10 +226,8 @@ export function registerStudyTools(server: McpServer, userId: string): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ durationMinutes, quizId, ...quiz }) => {
-      // Without an id from the assistant, a call repeated on the same day is known by its content.
-      const key = JSON.stringify(
-        quizId ? [userId, quizId] : [userId, studyDayKey(new Date()), quiz.lessonId, quiz.correct, quiz.total, quiz.missed],
-      );
+      // With the learner in it, so two learners' assistants can make up the same id.
+      const key = JSON.stringify([userId, quizId]);
       try {
         const saved = await saveLessonQuiz(userId, {
           ...quiz,
