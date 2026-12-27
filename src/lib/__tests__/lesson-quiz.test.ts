@@ -60,16 +60,14 @@ describe("buildLessonQuiz", () => {
     }
   });
 
-  it("leaves a word out of a rule's sentence only when one choice can be right", () => {
+  it("leaves a word out of a rule's sentence only when its meaning says which one is right", () => {
     const words = terms.slice(0, 3).map((term) => word(term));
     const untranslated = (title: string, sentenceEn: string) =>
       ({ id: title, title, examples: [{ sentenceEn, meaningAr: "" }] }) as unknown as GrammarNoteDto;
     const ask = (note: GrammarNoteDto) =>
       buildLessonQuiz({ words, grammar: [note] }).find(({ item }) => item.itemType === "grammar");
     expect(ask(untranslated("Should and shouldn't", "You should rest at home."))).toMatchObject({ kind: "order" });
-    expect(ask(untranslated("Do and don't", "I do like it."))).toMatchObject({ kind: "order" });
-    expect(ask(untranslated("Since and for", "I lived here for years."))).toMatchObject({ kind: "choose", answer: "for" });
-    // The meaning says which of the two is right.
+    expect(ask(untranslated("A and the", "I saw a dog."))).toMatchObject({ kind: "order" });
     expect(ask(rule("Should and shouldn't", "You should rest at home."))).toMatchObject({ kind: "choose", meaningAr: "معنى 24" });
   });
 
