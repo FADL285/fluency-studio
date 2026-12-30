@@ -23,7 +23,7 @@ export function registerTodayTool(server: McpServer, userId: string): void {
     {
       title: "Get Today's Plan",
       description:
-        "Get what the learner should do today, as their Today page shows it: the lesson whose turn it is, whether reviewing, the lesson quiz (on days that have one) and speaking are done, the next step, and minutes toward the daily goal (reviews, speaking, and listening in the app's Media section). Listening cards are not counted, because they need the app. Call it when they ask what to study, how today is going, or want to start studying without saying what.",
+        "Get what the learner should do today, as their Today page shows it: the lesson whose turn it is, whether reviewing, the lesson quiz (on days that have one) and speaking are done, the next step, and minutes toward the daily goal (reviews, speaking, lesson quizzes, and listening in the app's Media section). Listening cards are not counted, because they need the app. Call it when they ask what to study, how today is going, or want to start studying without saying what.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -41,6 +41,7 @@ export function registerTodayTool(server: McpServer, userId: string): void {
         minutesToday: progress.today.minutes,
         speakingMinutesToday: progress.today.speakingMinutes,
         listeningMinutesToday: progress.today.listeningMinutes,
+        quizMinutesToday: progress.today.quizMinutes,
         goalMinutes: progress.today.goalMinutes,
         streakDays: progress.streak,
       };

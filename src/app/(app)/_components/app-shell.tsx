@@ -7,6 +7,7 @@ import { Plus } from "lucide-react";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { QuickCaptureSheet } from "@/components/layout/quick-capture-sheet";
 import { TopBar } from "@/components/layout/top-bar";
+import { useResendListening } from "@/features/media/use-listening-time";
 import { RagTutorDrawer } from "@/features/assistant/rag-tutor-drawer";
 import {
   ACTIVE_USER_KEY,
@@ -150,6 +151,8 @@ function StudioShell({
       // Storage blocked: the shell's profile check still catches an account change.
     }
   }, [confirmedUserId]);
+
+  useResendListening(confirmedUserId ?? undefined);
 
   const askWhoIsSignedIn = React.useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.me() });

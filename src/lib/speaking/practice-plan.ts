@@ -162,19 +162,23 @@ export async function getPracticePlan(
     first.createdAt >= dayStart &&
     (beforeFirst === undefined || beforeFirst.createdAt < dayStart);
 
-  const seen = new Set<string>();
-  const distinct = corrections.filter((row) => {
-    const key = normalizeLemma(row.correctedSentence);
-    if (seen.has(key) || normalizeLemma(row.userSentence) === key) return false;
-    seen.add(key);
-    return true;
-  });
+  const distinct = (rows: typeof corrections) => {
+    const seen = new Set<string>();
+    return rows.filter((row) => {
+      const key = normalizeLemma(row.correctedSentence);
+      if (seen.has(key) || normalizeLemma(row.userSentence) === key) return false;
+      seen.add(key);
+      return true;
+    });
+  };
   const serious = (row: { severity: string }) => row.severity === "high";
   const toMistakes = (rows: typeof corrections): PracticePlan["mistakes"] =>
     [...rows.filter(serious), ...rows.filter((row) => !serious(row))]
       .slice(0, MAX_MISTAKES)
       .map(({ userSentence, correctedSentence, explanationAr }) => ({ userSentence, correctedSentence, explanationAr }));
-  const isFromFirstRound = (row: { sessionId: string | null }) => isSecondRound && row.sessionId === first.id;
+  // Picked by themselves: the same mistake made again since must not take one out of the list.
+  const fromFirstRound = isSecondRound ? distinct(corrections.filter((row) => row.sessionId === first.id)) : [];
+  const inFirstRound = new Set(fromFirstRound.map((row) => normalizeLemma(row.correctedSentence)));
 
   return {
     lesson: lesson && { id: lesson.lesson.id, title: lesson.lesson.title, courseTitle: lesson.course.title },
@@ -184,7 +188,7 @@ export async function getPracticePlan(
       explanationAr: rule.explanationAr,
       example: rule.examples[0]?.sentenceEn ?? null,
     })),
-    mistakes: toMistakes(distinct.filter((row) => !isFromFirstRound(row))),
+    mistakes: toMistakes(distinct(corrections).filter((row) => !inFirstRound.has(normalizeLemma(row.correctedSentence)))),
     // Sounds without errors are starter drills, not weaknesses.
     weakSounds: sounds
       .filter((row) => row.errorCount > 0)
@@ -193,7 +197,7 @@ export async function getPracticePlan(
       ? {
           topic: first.topic,
           learnerSaid: extractUserSpeechFromTranscript(first.transcript).slice(0, MAX_SAID_CHARS),
-          corrections: toMistakes(distinct.filter(isFromFirstRound)),
+          corrections: toMistakes(fromFirstRound),
         }
       : null,
     lastSession: last

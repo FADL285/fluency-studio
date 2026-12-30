@@ -18,10 +18,13 @@ import {
   getSpeakingOverviewForUser,
   saveSpeakingSessionForUser,
 } from "@/lib/speaking/store";
-import type { SpeakingPersonaId } from "@/lib/speaking/types";
+import { MAX_CONVERSATION_SEC, type SpeakingPersonaId } from "@/lib/speaking/types";
 import type { AccentPreference } from "@/lib/types/domain";
 
 export const runtime = "nodejs";
+
+/** About three hours of talk. Only a bound on what one request can hold, not on a conversation. */
+const MAX_TRANSCRIPT_CHARS = 200_000;
 
 const sessionFinalizeSchema = z
   .object({
@@ -35,7 +38,7 @@ const sessionFinalizeSchema = z
     topic: z.string().trim().max(200).optional(),
     /** The conversation, so finishing it again updates its session. */
     conversationId: z.string().uuid().optional(),
-    durationSec: z.number().min(0).max(7200).optional().default(60),
+    durationSec: z.number().min(0).max(MAX_CONVERSATION_SEC).optional().default(60),
     turns: z
       .array(
         z.object({
@@ -46,7 +49,10 @@ const sessionFinalizeSchema = z
           typed: z.boolean().optional(),
         }),
       )
-      .max(100)
+      .max(2000)
+      .refine((turns) => turns.reduce((sum, turn) => sum + turn.textEn.length, 0) <= MAX_TRANSCRIPT_CHARS, {
+        message: "This conversation is too long to save.",
+      })
       .optional(),
     transcript: z.string().trim().max(25_000).optional(),
   })

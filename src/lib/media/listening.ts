@@ -4,14 +4,16 @@ import { studyDayKey } from "@/lib/daily-plan/study-day";
 
 /** One row holds at most this much. */
 export const MAX_LISTENING_SEC = 15 * 60;
+/** A row can be sent this long after it began, from a device that was offline. */
+export const MAX_LISTENING_AGE_MS = 7 * 86_400_000;
 /** Less than this is a stray tap, not practice. */
 export const MIN_LISTENING_SEC = 5;
 
 export interface ListeningRow {
   id: string;
   durationSec: number;
-  /** How long ago the row began. Not a date, so a device with a wrong clock can't shift the day. */
-  startedAgoMs: number;
+  /** When it began, by this device's clock. */
+  startedAt: number;
 }
 
 /**
@@ -42,15 +44,11 @@ export class ListeningLog {
   }
 
   /** Rows with time that isn't saved yet. */
-  pending(now = Date.now()): ListeningRow[] {
+  pending(): ListeningRow[] {
     return this.rows
       .map((row) => ({ ...row, durationSec: Math.floor(row.ms / 1000) }))
       .filter((row) => row.durationSec >= MIN_LISTENING_SEC && row.durationSec > row.savedSec)
-      .map(({ id, durationSec, startedAt }) => ({
-        id,
-        durationSec,
-        startedAgoMs: Math.max(0, now - startedAt),
-      }));
+      .map(({ id, durationSec, startedAt }) => ({ id, durationSec, startedAt }));
   }
 
   markSaved({ id, durationSec }: Pick<ListeningRow, "id" | "durationSec">): void {

@@ -27,11 +27,13 @@ import { PastCorrections } from "@/features/speaking/past-corrections";
 import { findPartner, type SpeakingPartner } from "@/features/speaking/personas";
 import { PracticePlanCard } from "@/features/speaking/practice-plan-card";
 import { SessionReport } from "@/features/speaking/session-report";
-import type { SpeakingSessionDto } from "@/lib/speaking/types";
-import type {
-  SpeakingCorrectionDto,
-  SpeakingTurnMessage,
-  WeakSoundRecordDto,
+import {
+  MAX_CONVERSATION_SEC,
+  MAX_HISTORY_TURNS,
+  type SpeakingCorrectionDto,
+  type SpeakingSessionDto,
+  type SpeakingTurnMessage,
+  type WeakSoundRecordDto,
 } from "@/lib/speaking/types";
 import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
@@ -246,7 +248,8 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
   const [liveCoachDraft, setLiveCoachDraft] = React.useState("");
 
   // Session finalize & report state
-  const sessionStartRef = React.useRef<number>(0);
+  /** When the learner began to answer, or null before that: an open page is not practice. */
+  const sessionStartRef = React.useRef<number | null>(null);
   const [finalizingSession, setFinalizingSession] = React.useState(false);
   const [report, setReport] = React.useState<FinalizedSessionPayload | null>(null);
   /** Set once this conversation has a report: talking on after it is still the same conversation. */
@@ -419,10 +422,6 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
   }, [cleanupPttResources, disconnectLiveVoice]);
 
   React.useEffect(() => {
-    sessionStartRef.current = Date.now();
-  }, []);
-
-  React.useEffect(() => {
     // Only the greeting so far: leave the page at the top, where today's words are.
     if (messages.length <= 1 && !liveUserDraft && !liveCoachDraft) return;
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -437,7 +436,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
     setLiveNoticeAr(null);
     setMicWarning(null);
     setDraftText("");
-    sessionStartRef.current = Date.now();
+    sessionStartRef.current = null;
     setMessages([greetingFrom(nextPartner)]);
     setSettingsOpen(false);
   };
@@ -456,7 +455,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
       userText?: string;
       audioBase64?: string;
       mimeType?: string;
-    }) => {
+    }): Promise<boolean> => {
       setSubmittingTurn(true);
       setMicWarning(null);
       try {
@@ -467,11 +466,12 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
             personaId: partner.id,
             accent,
             conversationId: conversationIdOf(messages),
-            history: messages.map((m) => ({
+            history: messages.slice(-MAX_HISTORY_TURNS).map((m) => ({
               role: m.role,
               textEn: m.textEn,
               createdAt: m.createdAt,
             })),
+            answersBefore: messages.filter((m) => m.role === "user").length,
             userText: payload.userText,
             audioBase64: payload.audioBase64,
             mimeType: payload.mimeType,
@@ -491,7 +491,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
           !data?.coachReplyEn
         ) {
           toast.error(data?.error || "Could not process speaking turn.");
-          return;
+          return false;
         }
 
         const nowIso = new Date().toISOString();
@@ -512,8 +512,10 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
             createdAt: nowIso,
           },
         ]);
+        return true;
       } catch {
         toast.error("Network error while sending speaking turn.");
+        return false;
       } finally {
         setSubmittingTurn(false);
       }
@@ -525,8 +527,10 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
     event.preventDefault();
     const clean = draftText.trim();
     if (!clean || submittingTurn) return;
+    sessionStartRef.current ??= Date.now();
     setDraftText("");
-    await submitSpeakingTurn({ userText: clean });
+    // Not sent: give the learner their words back, unless they wrote something new meanwhile.
+    if (!(await submitSpeakingTurn({ userText: clean }))) setDraftText((current) => current || clean);
   };
 
   const startPttRecording = async () => {
@@ -656,6 +660,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
       }
 
       recorder.start(250);
+      sessionStartRef.current ??= Date.now();
       setIsRecording(true);
       setRecordingSec(0);
       pttTimerRef.current = setInterval(() => {
@@ -918,6 +923,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
       }
 
       liveSessionRef.current = session;
+      sessionStartRef.current ??= Date.now();
 
       liveLastActivityRef.current = Date.now();
       liveIdleTimerRef.current = setInterval(() => {
@@ -1000,10 +1006,10 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
 
     setFinalizingSession(true);
     try {
-      const startedAt = sessionStartRef.current || Date.now();
-      const durationSec = Math.max(
-        15,
-        Math.round((Date.now() - startedAt) / 1000),
+      const startedAt = sessionStartRef.current ?? Date.now();
+      const durationSec = Math.min(
+        MAX_CONVERSATION_SEC,
+        Math.max(15, Math.round((Date.now() - startedAt) / 1000)),
       );
       const response = await fetch("/api/speaking/session", {
         method: "POST",

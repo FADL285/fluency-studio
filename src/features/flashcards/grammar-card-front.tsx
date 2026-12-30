@@ -31,11 +31,12 @@ export function GrammarCardFront({ note, turn }: { note: GrammarNoteDto; turn: n
             {gap ? "Complete the sentence" : "Example"}
           </p>
           <EnText as="div" className="text-lg leading-relaxed text-ink text-center">
-            <InteractiveText
-              text={gap?.prompt ?? sentence}
-              sourceType="fsrs_grammar"
-              className="text-lg leading-relaxed"
-            />
+            {/* A word looked up here is saved with its sentence, so a blank must not be in it. */}
+            {gap ? (
+              gap.prompt
+            ) : (
+              <InteractiveText text={sentence} sourceType="fsrs_grammar" className="text-lg leading-relaxed" />
+            )}
           </EnText>
           {gap ? (
             <EnText as="p" className="mt-3 text-sm font-semibold text-primary text-center">

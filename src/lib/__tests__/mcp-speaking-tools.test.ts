@@ -218,6 +218,22 @@ describe("the second conversation of the day", () => {
     expect(await coachPlanInstructions(DEMO_USER.id)).not.toContain("second conversation today");
   });
 
+  it("keeps a correction of the first one when the learner makes the same mistake again", async () => {
+    await addLesson("Session 7: Risk", ["mitigate risk"]);
+    const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const conversationId of [first, second]) {
+      const body = JSON.stringify({ mode: "text", conversationId, turns: [{ role: "user", textEn: "I am agree with my team." }] });
+      const response = await speakingPost(new Request("http://localhost:3000/api/speaking/session", { method: "POST", body }));
+      expect(response.status).toBe(201);
+    }
+    const repeated = await getDb().select().from(schema.speakingCorrections);
+    expect(new Set(repeated.map((row) => row.sessionId)).size).toBe(2);
+    const instructions = await coachPlanInstructions(DEMO_USER.id, second);
+    const [, corrections] = instructions.split("Corrections they got after it:");
+    expect(corrections).toContain("I am agree");
+    expect(instructions.split("Corrections they got after it:")[0]).not.toContain("Mistakes they made before");
+  });
+
   it("is over when the study day ends", async () => {
     await addLesson("Session 7: Risk", ["mitigate risk"]);
     await call("save_speaking_session", session());
@@ -515,7 +531,20 @@ describe("finishing a conversation on the Speak page", () => {
     const corrections = await getDb().select().from(schema.speakingCorrections);
     expect(corrections.map((c) => c.id).sort()).toEqual(last.corrections.map((c: { id: string }) => c.id).sort());
 
+    // An earlier save that arrives late takes nothing away from the longer one.
+    const late = await finish(id, ["I am agree with you."], 300);
+    expect(late.session).toMatchObject({ durationSec: 420, transcript: saved.transcript });
+    expect(late.corrections.map((c: { id: string }) => c.id)).toEqual(last.corrections.map((c: { id: string }) => c.id));
+    expect(await rows()).toMatchObject([{ durationSec: 420, transcript: saved.transcript }]);
+    const kept = await getDb().select().from(schema.speakingCorrections);
+    expect(kept.map((c) => c.id).sort()).toEqual(corrections.map((c) => c.id).sort());
+
     await finish(crypto.randomUUID(), ["Another talk."], 60);
     expect(await rows()).toHaveLength(2);
+  });
+
+  it("saves a call of hundreds of turns", async () => {
+    await finish(crypto.randomUUID(), Array.from({ length: 300 }, (_, n) => `This is sentence number ${n}.`), 5400);
+    expect((await rows())[0].transcript).toContain("sentence number 299");
   });
 });

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Button } from "@/components/ui/button";
-import { CorrectionCard } from "@/features/speaking/correction-card";
+import { CorrectionCard, useSavedSentences } from "@/features/speaking/correction-card";
 import type { SpeakingCorrectionDto, SpeakingSessionDto } from "@/lib/speaking/types";
 
 const FIRST_SHOWN = 5;
@@ -13,6 +13,8 @@ export function PastCorrections() {
   const [corrections, setCorrections] = React.useState<SpeakingCorrectionDto[]>([]);
   const [sessions, setSessions] = React.useState<SpeakingSessionDto[]>([]);
   const [showAll, setShowAll] = React.useState(false);
+
+  const { isSaved, markSaved } = useSavedSentences(corrections);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -47,6 +49,8 @@ export function PastCorrections() {
               correction={correction}
               accent={session?.accent ?? "US"}
               cefrLevel={session?.cefrEstimate ?? "B2"}
+              saved={isSaved(correction)}
+              onSaved={() => markSaved(correction)}
             />
           );
         })}

@@ -72,7 +72,7 @@ describe("buildLessonQuiz", () => {
   });
 
   it("makes no quiz without three questions, and skips words without a meaning", () => {
-    const words = [word("a1"), word("a2"), word("a3", { primaryMeaningAr: "" })];
+    const words = [word("a1"), word("a2"), word("a3", { primaryMeaningAr: "" }), word("a4", { primaryMeaningAr: "تعبير إنجليزي من القراءة" })];
     expect(buildLessonQuiz({ words, grammar: [rule("Tag questions", "Nice, isn't it?")] })).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { hasSavedMeaning } from "@/lib/ai/placeholder";
 import type { LessonDetailDto, QuizItem } from "@/lib/courses/types";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import { letterHint, maskTermInSentence } from "@/lib/fsrs/recall-prompts";
@@ -110,7 +111,7 @@ function ruleQuestion(note: GrammarNoteDto, random: Random): QuizQuestion | null
 
 /** A word still waiting for its meaning can't be asked, and a correction is a whole sentence. */
 export function isAskable(word: Pick<VocabItemDto, "primaryMeaningAr" | "type">): boolean {
-  return Boolean(word.primaryMeaningAr) && word.type !== "correction";
+  return hasSavedMeaning(word) && word.type !== "correction";
 }
 
 /**

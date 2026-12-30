@@ -35,7 +35,10 @@ test("a lesson ends with a quiz that brings back what was missed", async ({ page
   const saved = page.waitForResponse(saveUrl);
   await alert.getByRole("button", { name: "Try again" }).click();
   expect((await saved).status()).toBe(201);
-  expect((await saved).request().postDataJSON()).toEqual(result);
+  // The same result, which still counts on the day it was finished.
+  const retried = (await saved).request().postDataJSON();
+  expect(retried).toEqual({ ...result, finishedAgoMs: expect.any(Number) });
+  expect(retried.finishedAgoMs).toBeGreaterThan(result.finishedAgoMs);
   await expect(alert).toBeHidden();
   await expect(page.getByRole("heading", { name: "4 of 5 right the first time" })).toBeVisible();
   await expect(page.getByRole("list", { name: "To practice again" }).getByRole("listitem")).toHaveCount(1);

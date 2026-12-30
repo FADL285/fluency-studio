@@ -227,7 +227,7 @@ curl -X POST http://localhost:3000/api/capture \
 
 Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 14 tools:
 
-- `get_today_plan` (the Today page: lesson, next step, and the daily goal with speaking and listening minutes)
+- `get_today_plan` (the Today page: lesson, next step, and the daily goal with speaking, listening and quiz minutes)
 - `save_vocabulary_item`
 - `update_vocabulary_item` (corrects the Arabic text or type of a saved word)
 - `log_grammar_mistake`

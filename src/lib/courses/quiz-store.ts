@@ -23,6 +23,8 @@ interface LessonQuizInput extends LessonQuizResult {
   /** Words and rules that were wrong at the first try. */
   missed: QuizItem[];
   durationSec: number;
+  /** When it ended, if not now: the day its minutes count on. */
+  finishedAt?: Date;
 }
 
 /**
@@ -89,7 +91,7 @@ export async function saveLessonQuiz(userId: string, input: LessonQuizInput): Pr
     correct: input.correct,
     total: input.total,
     durationSec: Math.min(MAX_QUIZ_SEC, Math.max(0, Math.round(input.durationSec))),
-    createdAt: now,
+    createdAt: input.finishedAt ?? now,
   });
   try {
     // Together, so a repeated save moves nothing a second time.

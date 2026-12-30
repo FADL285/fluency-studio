@@ -16,6 +16,11 @@ export interface SpeakingPersona {
   starterPromptEn: string;
 }
 
+/** The coach reads this many last messages of a conversation. */
+export const MAX_HISTORY_TURNS = 40;
+/** The longest conversation that is saved with its real length. */
+export const MAX_CONVERSATION_SEC = 7200;
+
 export interface SpeakingTurnMessage {
   role: "user" | "coach";
   textEn: string;

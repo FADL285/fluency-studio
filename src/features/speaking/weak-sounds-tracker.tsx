@@ -53,6 +53,8 @@ export function WeakSoundsTracker() {
 
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
   const mediaStreamRef = React.useRef<MediaStream | null>(null);
+  /** Goes up when a recording starts or its drill closes, so a microphone allowed after that is closed at once. */
+  const recordingEpochRef = React.useRef(0);
   const chunksRef = React.useRef<Blob[]>([]);
   const timerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const playbackAudioRef = React.useRef<HTMLAudioElement | null>(null);
@@ -95,6 +97,7 @@ export function WeakSoundsTracker() {
   }, []);
 
   const resetDrillSession = React.useCallback(() => {
+    recordingEpochRef.current += 1;
     stopRecordingResources();
     clearRecordedAudio();
     setRecordingSeconds(0);
@@ -166,6 +169,14 @@ export function WeakSoundsTracker() {
     };
   }, [recordedUrl, stopRecordingResources]);
 
+  // Apart from the effect above, which also runs when a recording is replaced.
+  React.useEffect(
+    () => () => {
+      recordingEpochRef.current += 1;
+    },
+    [],
+  );
+
   const handleToggleDrill = (id: string) => {
     if (activeDrillId === id) {
       resetDrillSession();
@@ -191,8 +202,13 @@ export function WeakSoundsTracker() {
 
     clearRecordedAudio();
 
+    const epoch = ++recordingEpochRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (recordingEpochRef.current !== epoch) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       mediaStreamRef.current = stream;
 
       const mimeType = pickSupportedMimeType();
@@ -235,6 +251,7 @@ export function WeakSoundsTracker() {
         setRecordingSeconds((prev) => prev + 1);
       }, 1000);
     } catch {
+      if (recordingEpochRef.current !== epoch) return;
       stopRecordingResources();
       setMicNote(
         "The microphone is blocked. Say it out loud, then choose how it sounded.",

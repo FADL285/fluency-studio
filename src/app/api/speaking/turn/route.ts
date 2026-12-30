@@ -7,7 +7,7 @@ import { isDemoMode } from "@/lib/db";
 import { buildTurnMicroTipAr } from "@/lib/speaking/analysis";
 import { coachPlanInstructions } from "@/lib/speaking/practice-plan";
 import { getPersonaById } from "@/lib/speaking/store";
-import type { SpeakingPersonaId, SpeakingTurnMessage } from "@/lib/speaking/types";
+import { MAX_HISTORY_TURNS, type SpeakingPersonaId, type SpeakingTurnMessage } from "@/lib/speaking/types";
 import type { AccentPreference } from "@/lib/types/domain";
 
 export const runtime = "nodejs";
@@ -25,8 +25,10 @@ const turnRequestSchema = z
           createdAt: z.string().optional(),
         }),
       )
-      .max(40)
+      .max(MAX_HISTORY_TURNS)
       .default([]),
+    /** How many answers the learner gave so far, also those before `history`. */
+    answersBefore: z.number().int().nonnegative().optional(),
     /** The conversation this turn carries on. The first turn has none yet. */
     conversationId: z.string().uuid().optional(),
     userText: z.string().trim().max(3000).optional(),
@@ -82,10 +84,10 @@ function buildPersonaFallbackReply(params: {
   personaId: SpeakingPersonaId;
   accent: AccentPreference;
   userTranscript: string;
-  history: SpeakingTurnMessage[];
+  userTurnCount: number;
 }): string {
   const lower = params.userTranscript.toLowerCase();
-  const userTurnIndex = params.history.filter((m) => m.role === "user").length;
+  const userTurnIndex = params.userTurnCount;
   const isUk = params.accent === "UK";
 
   if (params.personaId === "swe_interviewer") {
@@ -218,7 +220,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { personaId, history, conversationId, userText, audioBase64, mimeType } = parsed.data;
+  const { personaId, history, answersBefore, conversationId, userText, audioBase64, mimeType } = parsed.data;
   const persona = getPersonaById(personaId);
   const accent: AccentPreference = parsed.data.accent ?? persona.defaultAccent;
   const normalizedAudio = readBase64Upload(audioBase64, mimeType, "audio/webm");
@@ -246,7 +248,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error }, { status });
   }
 
-  const userTurnCount = normalizedHistory.filter((m) => m.role === "user").length;
+  const userTurnCount = answersBefore ?? history.filter((m) => m.role === "user").length;
   const userTranscript =
     typedText ?? buildDemoTranscriptForAudioTurn(personaId, userTurnCount);
 
@@ -254,7 +256,7 @@ export async function POST(request: Request) {
     personaId,
     accent,
     userTranscript,
-    history: normalizedHistory,
+    userTurnCount,
   });
 
   const coachTipAr = buildTurnMicroTipAr(userTranscript, accent);
