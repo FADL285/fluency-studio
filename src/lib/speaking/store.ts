@@ -292,6 +292,40 @@ async function getSavedCorrectionLemmaSet(userId: string): Promise<Set<string>> 
   return new Set(rows.map((r) => r.normalizedLemma));
 }
 
+function toSessionDto(row: typeof schema.speakingSessions.$inferSelect): SpeakingSessionDto {
+  return {
+    id: row.id,
+    topic: row.topic,
+    mode: row.mode === "live" || row.mode === "ielts_mock" || row.mode === "text" ? row.mode : "push_to_talk",
+    accent: row.accent,
+    personaId: storedPersonaId(row.personaId) ?? inferPersonaIdFromTopic(row.topic),
+    transcript: row.transcript,
+    durationSec: row.durationSec,
+    estimatedBand: row.estimatedBand ?? 6.5,
+    cefrEstimate: row.cefrEstimate ?? "B2",
+    feedbackAr: row.feedbackAr,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toCorrectionDto(
+  row: typeof schema.speakingCorrections.$inferSelect,
+  savedLemmas: ReadonlySet<string>,
+): SpeakingCorrectionDto {
+  const { errorType, severity } = row;
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    userSentence: row.userSentence,
+    correctedSentence: row.correctedSentence,
+    errorType: errorType === "vocab" || errorType === "phrasing" || errorType === "pronunciation" ? errorType : "grammar",
+    explanationAr: row.explanationAr,
+    severity: severity === "low" || severity === "high" ? severity : "medium",
+    savedToFsrs: savedLemmas.has(normalizeLemma(row.correctedSentence)),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
 /**
  * Returns recent speaking sessions, Native Upgrade corrections, and weak sounds for a user.
  */
@@ -321,50 +355,8 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
       .limit(40),
   ]);
 
-  const sessions: SpeakingSessionDto[] =
-    sessionRows.length > 0
-      ? sessionRows.map((row) => ({
-          id: row.id,
-          topic: row.topic,
-          mode:
-            row.mode === "live" ||
-            row.mode === "ielts_mock" ||
-            row.mode === "text"
-              ? row.mode
-              : "push_to_talk",
-          accent: row.accent,
-          personaId: storedPersonaId(row.personaId) ?? inferPersonaIdFromTopic(row.topic),
-          transcript: row.transcript,
-          durationSec: row.durationSec,
-          estimatedBand: row.estimatedBand ?? 6.5,
-          cefrEstimate: row.cefrEstimate ?? "B2",
-          feedbackAr: row.feedbackAr,
-          createdAt: row.createdAt.toISOString(),
-        }))
-      : [];
-
-  const corrections: SpeakingCorrectionDto[] =
-    correctionRows.length > 0
-      ? correctionRows.map((row) => ({
-          id: row.id,
-          sessionId: row.sessionId,
-          userSentence: row.userSentence,
-          correctedSentence: row.correctedSentence,
-          errorType:
-            row.errorType === "vocab" ||
-            row.errorType === "phrasing" ||
-            row.errorType === "pronunciation"
-              ? row.errorType
-              : "grammar",
-          explanationAr: row.explanationAr,
-          severity:
-            row.severity === "low" || row.severity === "high"
-              ? row.severity
-              : "medium",
-          savedToFsrs: savedLemmas.has(normalizeLemma(row.correctedSentence)),
-          createdAt: row.createdAt.toISOString(),
-        }))
-      : [];
+  const sessions = sessionRows.map(toSessionDto);
+  const corrections = correctionRows.map((row) => toCorrectionDto(row, savedLemmas));
 
   return { sessions, corrections, weakSounds };
 }
@@ -566,6 +558,17 @@ export async function saveSpeakingSessionForUser(params: {
     console.error("Could not read back the saved weak sounds:", error);
     return [];
   });
+
+  // A longer save was there already: answer with what is really saved.
+  const stored = params.replace ? await findLastSession(params.userId, session.id).catch(() => null) : null;
+  if (stored && stored.transcript !== session.transcript) {
+    return {
+      session: toSessionDto(stored),
+      corrections: stored.corrections.map((row) => toCorrectionDto(row, savedLemmas)),
+      detectedWeakSounds,
+      cardItemIds,
+    };
+  }
 
   return {
     session,

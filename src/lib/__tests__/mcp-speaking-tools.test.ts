@@ -223,8 +223,11 @@ describe("the second conversation of the day", () => {
     const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
     for (const conversationId of [first, second]) {
       const body = JSON.stringify({ mode: "text", conversationId, turns: [{ role: "user", textEn: "I am agree with my team." }] });
-      await speakingPost(new Request("http://localhost:3000/api/speaking/session", { method: "POST", body }));
+      const response = await speakingPost(new Request("http://localhost:3000/api/speaking/session", { method: "POST", body }));
+      expect(response.status).toBe(201);
     }
+    const repeated = await getDb().select().from(schema.speakingCorrections);
+    expect(new Set(repeated.map((row) => row.sessionId)).size).toBe(2);
     const instructions = await coachPlanInstructions(DEMO_USER.id, second);
     const [, corrections] = instructions.split("Corrections they got after it:");
     expect(corrections).toContain("I am agree");
@@ -529,7 +532,9 @@ describe("finishing a conversation on the Speak page", () => {
     expect(corrections.map((c) => c.id).sort()).toEqual(last.corrections.map((c: { id: string }) => c.id).sort());
 
     // An earlier save that arrives late takes nothing away from the longer one.
-    await finish(id, ["I am agree with you."], 300);
+    const late = await finish(id, ["I am agree with you."], 300);
+    expect(late.session).toMatchObject({ durationSec: 420, transcript: saved.transcript });
+    expect(late.corrections.map((c: { id: string }) => c.id)).toEqual(last.corrections.map((c: { id: string }) => c.id));
     expect(await rows()).toMatchObject([{ durationSec: 420, transcript: saved.transcript }]);
     const kept = await getDb().select().from(schema.speakingCorrections);
     expect(kept.map((c) => c.id).sort()).toEqual(corrections.map((c) => c.id).sort());

@@ -116,7 +116,16 @@ test.describe("speaking", () => {
     test(`a microphone allowed after leaving the ${tab} tab is closed again`, async ({ page }) => {
       await page.addInitScript(() => {
         const track = { stopped: false, stop: () => (track.stopped = true) };
-        const state = { asked: false, allow: () => {}, track };
+        const state = { asked: false, allow: () => {}, track, recorders: 0 };
+        window.MediaRecorder = class {
+          static isTypeSupported = () => true;
+          state = "inactive";
+          constructor() {
+            state.recorders += 1;
+          }
+          start() {}
+          stop() {}
+        } as unknown as typeof MediaRecorder;
         Object.assign(window, { mic: state });
         Object.defineProperty(navigator, "mediaDevices", {
           value: {
@@ -127,7 +136,7 @@ test.describe("speaking", () => {
           },
         });
       });
-      type Mic = { mic: { asked: boolean; allow: () => void; track: { stopped: boolean } } };
+      type Mic = { mic: { asked: boolean; allow: () => void; track: { stopped: boolean }; recorders: number } };
       await page.goto(`/speak?tab=${tab}`);
       if (tab === "sounds") {
         await page.getByRole("region", { name: "Sounds to practice" }).getByRole("listitem").first().getByRole("button").first().click();
@@ -137,6 +146,7 @@ test.describe("speaking", () => {
       await page.getByRole("tab", { name: "Talk" }).click();
       await page.evaluate(() => (window as unknown as Mic).mic.allow());
       await expect.poll(() => page.evaluate(() => (window as unknown as Mic).mic.track.stopped)).toBe(true);
+      expect(await page.evaluate(() => (window as unknown as Mic).mic.recorders)).toBe(0);
     });
   }
 });

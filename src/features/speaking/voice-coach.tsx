@@ -471,6 +471,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
               textEn: m.textEn,
               createdAt: m.createdAt,
             })),
+            answersBefore: messages.filter((m) => m.role === "user").length,
             userText: payload.userText,
             audioBase64: payload.audioBase64,
             mimeType: payload.mimeType,
