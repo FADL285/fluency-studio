@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { toNextQuestion } from "./review-page";
 
 /** Reads "N / M in this session" from the review player. */
 async function reviewedCount(page: Page): Promise<number> {
@@ -13,9 +14,11 @@ async function openReview(page: Page) {
   // before both finish would test the empty-cache path instead of the queue.
   await page.waitForLoadState("networkidle");
   await expect(page.getByText(/in this session$/)).toBeVisible();
+  await toNextQuestion(page);
 }
 
 async function flipAndRate(page: Page, rating: "Again" | "Hard" | "Good" | "Easy") {
+  await toNextQuestion(page);
   await page.getByRole("button", { name: /^Flip/ }).first().click();
   await page.getByRole("button", { name: new RegExp(`^${rating}`) }).click();
 }
@@ -36,11 +39,15 @@ test.describe("flashcard review", () => {
 
     await flipAndRate(page, "Again");
     expect(await reviewedCount(page)).toBe(before);
-    for (let turn = 0; turn < 4; turn += 1) {
+    // Four cards come in between. A new card's lesson is one of them, so there can be fewer ratings.
+    const secondTry = page.getByText("One more try");
+    await toNextQuestion(page);
+    for (let turn = 0; turn < 4 && !(await secondTry.isVisible()); turn += 1) {
       await flipAndRate(page, "Good");
       await expect.poll(() => reviewedCount(page)).toBe(before + turn + 1);
+      await toNextQuestion(page);
     }
-    await expect(page.getByText("One more try")).toBeVisible();
+    await expect(secondTry).toBeVisible();
   });
 
   test("the keyboard keeps its place from the card to its answer to the next card", async ({ page }) => {
@@ -50,7 +57,8 @@ test.describe("flashcard review", () => {
     await expect(page.getByRole("group", { name: "Answer" })).toBeFocused();
     await page.keyboard.press("3");
     await expect.poll(() => reviewedCount(page)).toBe(before + 1);
-    await expect(page.getByRole("group", { name: "Card", exact: true })).toBeFocused();
+    await expect(page.getByRole("group", { name: /^(Card|New word|New rule)$/ })).toBeFocused();
+    await toNextQuestion(page);
     await page.keyboard.press("Space");
     await expect(page.getByRole("group", { name: "Answer" })).toBeFocused();
   });

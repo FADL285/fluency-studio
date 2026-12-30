@@ -5,6 +5,7 @@ import { POST as mcpPost } from "@/app/api/mcp/route";
 import { DEMO_USER } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
+import { needsTeaching } from "@/lib/fsrs/teach-first";
 import { DEFAULT_CEFR_BY_SKILL, sameLevelForAllSkills } from "@/lib/levels";
 
 /** The course and review tools, called through the MCP endpoint on the demo database. */
@@ -259,12 +260,15 @@ describe("MCP reviews", () => {
       words: [word("touch base")],
     });
     const due = await call("get_due_reviews", { lessonId: lesson.id });
-    expect(due).toMatchObject({ totalDue: 1, cards: [{ kind: "vocab", term: "touch base", reviewCount: 0 }] });
+    expect(due).toMatchObject({ totalDue: 1, cards: [{ kind: "vocab", term: "touch base", reviewCount: 0, teachFirst: true }] });
     const { cardId } = due.cards[0];
 
     const recorded = await call("record_review", { cardId, reviewCount: 0, rating: "good" });
     expect(recorded.status).toBe("recorded");
     expect(new Date(recorded.nextReviewDue).getTime()).toBeGreaterThan(Date.now());
+
+    const practiced = await loadReviewQueue(DEMO_USER.id, { timeZone: "UTC", lessonId: lesson.id, includeAll: true });
+    expect(practiced?.dueCards.map(({ card }) => needsTeaching(card))).toEqual([false]);
 
     // Asked again too early: the card is left alone.
     expect(await call("record_review", { cardId, reviewCount: 1, rating: "good" })).toMatchObject({

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { toNextQuestion } from "./review-page";
 
 /** Waits until the service worker controls the page, so navigations go through it. */
 async function waitForServiceWorker(page: Page) {
@@ -37,6 +38,7 @@ test.describe("offline", () => {
     await expect(page).toHaveURL(/\/vault$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
     await expect(page.getByText("Saved offline copy")).toBeVisible();
+    await toNextQuestion(page);
     await page.getByRole("button", { name: /^Flip/ }).first().click();
     await page.getByRole("button", { name: /^Good/ }).click();
     await expect(page.getByText(/Offline · 1 Queued/)).toBeVisible();
@@ -66,6 +68,7 @@ test.describe("offline", () => {
     const response = await page.goto("/vault");
     expect(response?.status()).toBe(200);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+    await toNextQuestion(page);
     await page.getByRole("button", { name: /^Flip/ }).first().click();
     await expect(page.getByRole("button", { name: /^Good/ })).toBeVisible();
   });

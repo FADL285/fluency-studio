@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { toNextQuestion } from "./review-page";
 
 test("a wrong explanation can be corrected from the vault", async ({ page }) => {
   await page.goto("/vault");
@@ -30,6 +31,7 @@ test("correcting a word during review keeps the card open", async ({ page }) => 
   await page.goto("/vault");
   await page.waitForLoadState("networkidle");
   const main = page.getByRole("main");
+  await toNextQuestion(page);
   await page.keyboard.press("Space");
   await main.getByRole("button", { name: /^Edit / }).click();
 
