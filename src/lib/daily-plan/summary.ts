@@ -6,7 +6,7 @@ import { FIRST_STEP_MS, RELEARNING_STEP_MS } from "@/lib/fsrs/scheduler";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { getCourseHomeForUser } from "@/lib/courses/store";
-import { STUDY_TIME_ZONE, getStudyActivity, hasSpokenSince, utc } from "@/lib/daily-plan/activity";
+import { STUDY_TIME_ZONE, getStudyActivity, countTalksSince, utc } from "@/lib/daily-plan/activity";
 import { getBenchmarksForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
 import type { WeaknessInsightDto } from "@/lib/ielts/types";
 import type { DailyPlanSummary } from "@/lib/types/domain";
@@ -43,7 +43,7 @@ export async function buildDailyPlan(
   // The same rule as wasJustForgotten: the wait tells whether the last answer was Again.
   const forgotten = sql`(${due} - ${lastReview} <= case ${state} when ${State.Learning}::integer then ${FIRST_STEP_MS}::integer when ${State.Relearning}::integer then ${RELEARNING_STEP_MS}::integer end * interval '1 millisecond')`;
   const secondLookOnly = sql<boolean>`coalesce(${lastReview} >= ${utc(dayStart)} and not coalesce(${forgotten}, false), false)`;
-  const [dueRows, totalRows, profileRows, activity, spokeToday] = await Promise.all([
+  const [dueRows, totalRows, profileRows, activity, spokenToday] = await Promise.all([
     db
       .select({ state, secondLookOnly, due: count() })
       .from(schema.fsrsCards)
@@ -71,7 +71,7 @@ export async function buildDailyPlan(
       return { streakCount: 0, studiedToday: false, weeklyMinutes: 0 };
     }),
     // The study day, like the minutes and the streak that the conversation counts toward.
-    hasSpokenSince(db, user.id, startOfDayInTimeZone(now, STUDY_TIME_ZONE)),
+    countTalksSince(db, user.id, startOfDayInTimeZone(now, STUDY_TIME_ZONE)),
   ]);
 
   const profileRow = profileRows[0];
@@ -89,7 +89,8 @@ export async function buildDailyPlan(
   const summary: DailyPlanSummary = {
     dueCardsCount: limited.due,
     secondLookCount: secondLook,
-    spokeToday,
+    talksToday: spokenToday.talks,
+    conversationsToday: spokenToday.conversations,
     newCardsWaiting: limited.newHeldBack,
     newCardsPerDay: pacing.settings.newCardsPerDay,
     totalCardsCount: Number(totalRows[0]?.total ?? 0),

@@ -1,5 +1,6 @@
 import "server-only";
-import { and, desc, eq, like } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, desc, eq, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
 import { saveWords } from "@/lib/capture/save-words";
@@ -368,9 +369,11 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
   return { sessions, corrections, weakSounds };
 }
 
-/**
- * Finalizes and persists a speaking session, its extracted corrections, and detected weak sounds.
- */
+/** Starts the id of every session of a conversation. The learner is part of it, so nobody can reach another's. */
+export function conversationKey(userId: string, conversationId: string): string {
+  return `talk-${createHash("sha256").update(JSON.stringify([userId, conversationId])).digest("hex")}-`;
+}
+
 /** The last session saved under an id that starts with `idPrefix`, with its corrections in order. */
 export async function findLastSession(userId: string, idPrefix: string) {
   const { speakingCorrections, speakingSessions } = schema;
@@ -390,6 +393,9 @@ export async function findLastSession(userId: string, idPrefix: string) {
   return { ...session, corrections };
 }
 
+/**
+ * Finalizes and persists a speaking session, its extracted corrections, and detected weak sounds.
+ */
 export async function saveSpeakingSessionForUser(params: {
   /** Set to make a repeated save fail instead of adding the session twice. */
   id?: string;
@@ -397,8 +403,11 @@ export async function saveSpeakingSessionForUser(params: {
   replace?: boolean;
   /** When the learner spoke, if not now. */
   createdAt?: Date;
-  /** False when this conversation's sounds were counted before: then they are only read. */
-  countWeakSounds?: boolean;
+  /**
+   * The conversationKey this session belongs to. Its sounds count once, however often and however
+   * close together it is saved: when it is first saved as spoken. A typed one has no sounds yet.
+   */
+  conversation?: string;
   userId: string;
   personaId: SpeakingPersonaId;
   mode: "live" | "push_to_talk" | "ielts_mock" | "text";
@@ -479,7 +488,11 @@ export async function saveSpeakingSessionForUser(params: {
         .values(sessionRow)
         .onConflictDoUpdate({
           target: speakingSessions.id,
-          set: sessionRow,
+          // Spoken stays spoken, also when an earlier typed save arrives late: its sounds were counted.
+          set: {
+            ...sessionRow,
+            mode: sql`case when ${sessionRow.mode}::text = 'text' then ${speakingSessions.mode} else ${sessionRow.mode}::text end`,
+          },
           setWhere: eq(speakingSessions.userId, params.userId),
         })
     : db.insert(speakingSessions).values(sessionRow);
@@ -511,19 +524,33 @@ export async function saveSpeakingSessionForUser(params: {
       : [];
 
   // All or nothing, so a retry never finds a session without its corrections, sounds and cards.
-  const newSounds = params.countWeakSounds === false ? [] : params.detectedWeakSounds;
-  const inserts = [...oldCorrections, ...correctionInserts, ...weakSoundQueries(params.userId, newSounds)];
+  const inserts = [...oldCorrections, ...correctionInserts];
   let cardItemIds: string[] = [];
   if (params.cards && params.cards.length > 0) {
     const saved = await saveWords({
       userId: params.userId,
       words: params.cards,
       now,
-      alongside: [sessionInsert, ...inserts],
+      alongside: [sessionInsert, ...inserts, ...weakSoundQueries(params.userId, params.detectedWeakSounds)],
     });
     cardItemIds = saved.map((item) => item.id);
+  } else if (params.conversation) {
+    const { conversation } = params;
+    const neverSpoken = sql`not exists (
+      select 1 from ${speakingSessions}
+      where ${speakingSessions.userId} = ${params.userId} and ${speakingSessions.mode} <> 'text'
+        and starts_with(${speakingSessions.id}, ${conversation}::text)
+    )`;
+    await db.batch([
+      // A second save of the conversation waits here until the first one is done, then sees it.
+      db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${conversation}::text, 0))`),
+      // Before the session: its own row would say the sounds were counted.
+      ...weakSoundQueries(params.userId, params.detectedWeakSounds, neverSpoken),
+      sessionInsert,
+      ...inserts,
+    ]);
   } else {
-    await db.batch([sessionInsert, ...inserts]);
+    await db.batch([sessionInsert, ...inserts, ...weakSoundQueries(params.userId, params.detectedWeakSounds)]);
   }
   // Everything is saved by now: failing here would make the caller save it again.
   const detectedWeakSounds = await findWeakSounds(params.userId, params.detectedWeakSounds).catch((error: unknown) => {

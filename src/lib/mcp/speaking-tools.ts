@@ -14,8 +14,10 @@ const HOW_TO_PRACTICE = [
   "Speak natural English at their level (learnerLevel, or judge it from their answers when it is null), 2 to 4 sentences a turn, and end with a question so they do most of the talking.",
   "Ask questions that make them use the words and grammar, one or two at a time. Don't read the list out.",
   "Give them chances to say the old mistakes correctly.",
+  "When secondRound is set, tell them this is the second try: bring them back to what they said in it, and ask questions whose natural answer is one of its corrected sentences. Don't read the corrections out first.",
   "Correct only what blocks understanding or repeats, briefly, and keep the rest for the end. Remember what they said word for word.",
   "When they want to stop, tell them in Egyptian Arabic what went well and the main things to fix, then call save_speaking_session. If you can't call tools in voice mode, ask them to type \"save the session\" in this chat after they leave it.",
+  "After saving, call get_speaking_plan again. When it has secondRound, offer to do the same conversation once more now, because the second try is what makes the corrections stick.",
 ];
 
 const saveSessionSchema = z.object({
@@ -77,7 +79,7 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
     {
       title: "Get Today's Speaking Plan",
       description:
-        "Get what the learner should practice speaking now: the topic, words and grammar of the lesson they are studying today, words they struggle with, mistakes to stop repeating and weak sounds. Call it when they want to practice speaking or ask what to talk about, then hold the conversation yourself.",
+        "Get what the learner should practice speaking now: the topic, words and grammar of the lesson they are studying today, words they struggle with, mistakes to stop repeating and weak sounds. After their first conversation of the day it also returns secondRound: what they said and the corrections, to talk about the same things again and say them better. Call it when they want to practice speaking or ask what to talk about, then hold the conversation yourself.",
       inputSchema: z.object({
         lessonId: z
           .string()
@@ -90,7 +92,7 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ lessonId }) => {
-      const [plan, learnerLevel] = await Promise.all([getPracticePlan(userId, lessonId), getKnownLevel(userId)]);
+      const [plan, learnerLevel] = await Promise.all([getPracticePlan(userId, { lessonId }), getKnownLevel(userId)]);
       if (!plan) return fail("Lesson not found. Use list_courses to find it.");
       return ok({
         topic: plan.lesson?.title ?? "Open conversation about the learner's day, work and plans",

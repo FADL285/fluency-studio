@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import type { WeakSoundRecordDto } from "@/lib/speaking/types";
 
@@ -337,31 +337,27 @@ type HeardSound = { phonemeOrPattern: string; label?: string; exampleWord: strin
 
 /**
  * One query per sound somebody heard the learner get wrong, each adding one error. Run them in
- * a batch, with what they belong to if it must not be saved without them.
+ * a batch, with what they belong to if it must not be saved without them. `onlyIf` is checked
+ * as each query runs, and a query it rules out counts nothing.
  */
-export function weakSoundQueries(userId: string, heard: HeardSound[]) {
+export function weakSoundQueries(userId: string, heard: HeardSound[], onlyIf: SQL = sql`true`) {
   // One report can name the same sound twice.
   const byName = new Map(heard.map((sound) => [weakSoundKey(sound.phonemeOrPattern), sound]));
   const pw = schema.pronunciationWeaknesses;
   const now = new Date();
+  const savedAt = sql`${now.toISOString()}::timestamp`;
 
   // Sorted, so two reports at the same moment lock their rows in the same order.
   return [...byName].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, sound]) =>
     // One statement, so two reports at the same moment both count and never make two rows.
     getDb()
       .insert(pw)
-      .values({
-        id: crypto.randomUUID(),
-        userId,
-        phonemeOrPattern: weakSoundName(sound.phonemeOrPattern),
-        exampleWord: sound.exampleWord,
-        tipAr: sound.tipAr,
-        label: sound.label,
-        masteryScore: FIRST_ERROR_MASTERY,
-        errorCount: 1,
-        createdAt: now,
-        updatedAt: now,
-      })
+      // The table's own column order, without the generated pattern_key.
+      .select(sql`select
+        ${crypto.randomUUID()}::text, ${userId}::text, ${weakSoundName(sound.phonemeOrPattern)}::text,
+        ${sound.exampleWord}::text, ${sound.tipAr}::text, ${sound.label ?? null}::text,
+        ${FIRST_ERROR_MASTERY}::integer, 1, null::timestamp, ${savedAt}, ${savedAt}
+        where ${onlyIf}`)
       .onConflictDoUpdate({
         target: [pw.userId, pw.patternKey],
         set: {

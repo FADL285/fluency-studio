@@ -186,6 +186,34 @@ it("drops a sound the AI took from a typed line, and keeps one from a spoken lin
   expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
 });
 
+it("counts the sounds once when a conversation is saved twice at the same moment", async () => {
+  holder.generateForTask.mockResolvedValue({
+    text: JSON.stringify({
+      summaryAr: "شغل حلو",
+      estimatedBand: 6.5,
+      cefrEstimate: "B2",
+      corrections: [],
+      detectedWeakSounds: [{ ...heard("/p/ vs /b/"), label: "Aspirated P" }],
+    }),
+    model: "test-model",
+  });
+  const typed = { role: "user", textEn: "I typed this sentence.", typed: true };
+  const spoken = { role: "user", textEn: "I bark my car here." };
+  const finishTwice = (conversationId: string, turns: object[]) =>
+    Promise.all([1, 2].map(() => finishSession(post({ mode: "push_to_talk", conversationId, turns }))));
+
+  const typedFirst = crypto.randomUUID();
+  await finishSession(post({ mode: "text", conversationId: typedFirst, turns: [typed] }));
+  await finishTwice(typedFirst, [typed, spoken]);
+  expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
+  // The typed save arrives late, then the learner finishes again.
+  await finishSession(post({ mode: "text", conversationId: typedFirst, turns: [typed] }));
+  await finishTwice(typedFirst, [typed, spoken]);
+  expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
+  await finishTwice(crypto.randomUUID(), [spoken]);
+  expect(await errors()).toEqual({ "/p/ vs /b/": 2 });
+});
+
 it("keeps the feedback, the sounds and the day of a conversation that is finished again", async () => {
   const conversationId = crypto.randomUUID();
   const saidAt = ["2026-12-26T21:40:00Z", "2026-12-26T21:45:00Z", "2026-12-26T22:11:00Z", "2026-12-26T22:13:00Z"];

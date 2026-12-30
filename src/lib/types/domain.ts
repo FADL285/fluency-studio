@@ -169,8 +169,10 @@ export interface DailyPlanSummary {
   dueCardsCount: number;
   /** Of those, cards already reviewed today that are back after a short learning step. */
   secondLookCount?: number;
-  /** Whether the learner finished a speaking session or journal entry today. */
-  spokeToday?: boolean;
+  /** Conversations and journal entries finished today. */
+  talksToday?: number;
+  /** Of those, the conversations. */
+  conversationsToday?: number;
   /** Due new cards held back by the daily limit; they come in over the next days. */
   newCardsWaiting?: number;
   /** The learner's daily new-card limit. */

@@ -11,7 +11,7 @@ import { getReminderTimeZone } from "@/lib/reminders/store";
 const DO_NEXT = {
   review: "Quiz them on their cards: get_due_reviews, then record_review after each answer.",
   quiz: "Quiz them on the lesson in quiz: get_lesson for its words and rules, about 8 questions, one at a time, then save_lesson_quiz.",
-  speak: "Have a conversation that uses the lesson's words: get_speaking_plan, then save_speaking_session at the end.",
+  speak: "Have a conversation that uses the lesson's words: get_speaking_plan, then save_speaking_session at the end. When speak.goal is 2 they talk twice. When speak.sayAgain is true they had the first conversation: get_speaking_plan returns secondRound with what to say better.",
   done: "Today's path is finished. Tell them so, and offer more speaking only if they want it.",
   "add-lesson": "They have no cards yet. Offer to save their first lesson with add_lesson, or a word with save_vocabulary_item.",
 };

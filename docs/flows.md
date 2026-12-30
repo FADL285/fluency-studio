@@ -212,7 +212,14 @@ corrections in place of the conversation. The tabs are hidden while a conversati
 under way, because leaving it would lose it. `/speak?persona=swe_interviewer` opens with
 that partner and `/speak?tab=sounds` opens on that tab. A conversation that was only
 typed is saved with the mode `text`, so it never counts a weak sound. In one that is
-partly typed, only the spoken turns can.
+partly typed, only the spoken turns can. The sounds of a conversation count once, when it
+is first saved as spoken: that is checked inside the transaction that saves it.
+
+With a lesson, Today asks for two conversations: the second one goes back to what
+the learner said in the first and gives them a chance to say its corrected
+sentences (`secondRound` in the plan). A journal entry counts as one of the two, but
+there is no conversation to return to after it. "Keep talking" under a report carries on
+the same conversation, so it doesn't start the second one. A third one is a normal conversation again.
 
 An assistant reads the plan with `get_speaking_plan`, holds the conversation
 itself, and sends the result with `save_speaking_session`

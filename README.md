@@ -239,7 +239,7 @@ Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) aut
 - `add_lesson` (a whole lesson into an existing or new course; safe to repeat)
 - `get_due_reviews` (the cards to quiz the learner on now, in the same order as Review; new ones are marked to be taught first)
 - `record_review` (rates a due card and schedules its next review; a forgotten card is asked again in the same session)
-- `get_speaking_plan` (what to practice speaking today: topic, words, rules and past mistakes)
+- `get_speaking_plan` (what to practice speaking today: topic, words, rules and past mistakes, then a second round with the corrections)
 - `save_speaking_session` (saves a practice held in the assistant to the Speak page; its top 3 corrections become cards)
 
 #### Enable OAuth 2.1

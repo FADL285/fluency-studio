@@ -77,8 +77,24 @@ export function TodayPath({ path, lesson }: { path: Path; lesson: Lesson | null 
           done={speak.done}
           href="/speak"
           icon={Mic}
-          title={lesson && !lessonIsEmpty ? "Speak with the lesson's words" : "Speak for a few minutes"}
-          detail={speak.done ? "Done" : "Talk to the coach and get corrected"}
+          title={
+            speak.goal === 1
+              ? "Speak for a few minutes"
+              : speak.sayAgain
+                ? "Say it again, better"
+                : "Speak with the lesson's words"
+          }
+          detail={
+            speak.done
+              ? "Done"
+              : speak.sayAgain
+                ? "1 of 2 done. Now the same topic with your corrections"
+                : speak.talks === 1
+                  ? "1 of 2 done. Now a conversation about the lesson"
+                : speak.goal === 2
+                  ? "Talk twice: the second time with your corrections"
+                  : "Talk to the coach and get corrected"
+          }
         />
       </ol>
     </div>

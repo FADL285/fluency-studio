@@ -122,7 +122,7 @@ describe("MCP get_speaking_plan", () => {
     expect(terms).toContain("asterisk");
     expect(after.lastSession).toMatchObject({ topic: "Risk at work" });
     // The serious mistakes come first, and a correction is not offered as a word.
-    expect(after.mistakes.map((m: { userSentence: string }) => m.userSentence)).toEqual([
+    expect(after.secondRound.corrections.map((m: { userSentence: string }) => m.userSentence)).toEqual([
       "I wrong number 3",
       "I wrong number 5",
       "I wrong number 1",
@@ -167,6 +167,62 @@ describe("MCP get_speaking_plan", () => {
     for (const part of ["Session 7: Risk", "mitigate risk", "I wrong number 3", "Session 7: Risk rule"]) {
       expect(instructions).toContain(part);
     }
+  });
+});
+
+describe("the second conversation of the day", () => {
+  it("returns to the first one with its corrections, once", async () => {
+    await call("save_speaking_session", session({ transcript: "User: no lesson yet" }));
+    expect(await call("get_speaking_plan")).toMatchObject({ secondRound: null });
+    await getDb().delete(schema.speakingSessions);
+
+    const { lesson } = await addLesson("Session 7: Risk", ["mitigate risk"]);
+    expect(await call("get_speaking_plan")).toMatchObject({ secondRound: null });
+    await call("save_speaking_session", session({ transcript: "Coach: Hi\nUser: I wrong number 3 at work" }));
+
+    const plan = await call("get_speaking_plan");
+    expect(plan.secondRound).toMatchObject({ topic: "Risk at work", learnerSaid: "I wrong number 3 at work" });
+    expect(plan.secondRound.corrections[0]).toMatchObject({ correctedSentence: "I am right number 3" });
+    const shown = plan.secondRound.corrections.map((c: { correctedSentence: string }) => c.correctedSentence);
+    expect(plan.mistakes.filter((m: { correctedSentence: string }) => shown.includes(m.correctedSentence))).toEqual([]);
+    const instructions = await coachPlanInstructions(DEMO_USER.id);
+    expect(instructions).toContain("second conversation today");
+    expect(instructions).toContain("I wrong number 3 at work");
+    expect(await call("get_today_plan")).toMatchObject({ speak: { talks: 1, goal: 2, done: false, sayAgain: true } });
+    // A lesson picked by hand is a new conversation.
+    expect(await call("get_speaking_plan", { lessonId: lesson.id })).toMatchObject({ secondRound: null });
+
+    await call("save_speaking_session", session({ transcript: "User: I am right number 3 at work", corrections: [] }));
+    expect(await call("get_speaking_plan")).toMatchObject({ secondRound: null });
+    expect(await coachPlanInstructions(DEMO_USER.id)).not.toContain("second conversation today");
+    expect(await call("get_today_plan")).toMatchObject({ speak: { talks: 2, done: true } });
+  });
+
+  it("doesn't begin while the learner carries on the first one after its report", async () => {
+    await addLesson("Session 7: Risk", ["mitigate risk"]);
+    const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    const finish = async (conversationId: string, textEn: string) => {
+      const turns = [{ role: "user", textEn }];
+      const body = JSON.stringify({ mode: "text", conversationId, turns });
+      const response = await speakingPost(new Request("http://localhost:3000/api/speaking/session", { method: "POST", body }));
+      expect(response.status).toBe(201);
+    };
+    await finish(first, "I am agree with my team.");
+    expect(await coachPlanInstructions(DEMO_USER.id, first)).not.toContain("second conversation today");
+    expect(await coachPlanInstructions(DEMO_USER.id)).toContain("second conversation today");
+
+    // Carried on after its own report, the second one still returns to the first.
+    await finish(second, "I agree with my team now.");
+    const instructions = await coachPlanInstructions(DEMO_USER.id, second);
+    expect(instructions).toContain("What they said in their first conversation today: I am agree with my team.");
+    expect(await coachPlanInstructions(DEMO_USER.id)).not.toContain("second conversation today");
+  });
+
+  it("is over when the study day ends", async () => {
+    await addLesson("Session 7: Risk", ["mitigate risk"]);
+    await call("save_speaking_session", session());
+    await getDb().update(schema.speakingSessions).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) });
+    expect(await call("get_speaking_plan")).toMatchObject({ secondRound: null });
   });
 });
 
@@ -359,12 +415,14 @@ describe("MCP get_today_plan", () => {
 
     await call("save_speaking_session", session());
     const spoken = await call("get_today_plan");
-    // The mistakes from the conversation became cards: a short review closes the day.
-    expect(spoken).toMatchObject({ next: "review", speak: { done: true } });
+    // The mistakes from the conversation became cards: a short review, then the second talk.
+    expect(spoken).toMatchObject({ next: "review", speak: { talks: 1, goal: 2, done: false } });
     expect(spoken.minutesToday - reviewed.minutesToday).toBeGreaterThanOrEqual(12);
     expect(spoken.streakDays).toBeGreaterThan(0);
 
     await reviewAll();
+    expect(await call("get_today_plan")).toMatchObject({ next: "speak" });
+    await call("save_speaking_session", session({ transcript: "User: the second time", corrections: [] }));
     expect(await call("get_today_plan")).toMatchObject({ next: "done", review: { cardsDue: 0, done: true } });
   });
 
@@ -418,10 +476,10 @@ describe("MCP get_today_plan", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-26T21:30:00Z") });
     try {
       await call("save_speaking_session", session());
-      expect(await buildDailyPlan(DEMO_USER, "UTC")).toMatchObject({ spokeToday: true });
+      expect(await buildDailyPlan(DEMO_USER, "UTC")).toMatchObject({ talksToday: 1 });
       // Past midnight in Cairo, still the same day in UTC.
       vi.setSystemTime(new Date("2026-12-26T22:30:00Z"));
-      expect(await buildDailyPlan(DEMO_USER, "UTC")).toMatchObject({ spokeToday: false });
+      expect(await buildDailyPlan(DEMO_USER, "UTC")).toMatchObject({ talksToday: 0 });
     } finally {
       vi.useRealTimers();
     }
