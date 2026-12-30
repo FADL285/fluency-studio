@@ -10,10 +10,11 @@ import { ArText, EnText } from "@/components/layout/bidi-text";
 import { PendingExplanation } from "@/components/layout/pending-explanation";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { announceCourseChange, courseRequest, isNotFound, pluralize } from "@/features/courses/api";
-import { CourseProgressLine } from "@/features/courses/progress-line";
 import { containsArabic, MAX_WORDS_PER_PASTE, parseWordLines } from "@/lib/courses/parse";
 import { buildLessonQuiz } from "@/lib/courses/quiz";
 import type { AddWordsResult, LessonDetailDto } from "@/lib/courses/types";
@@ -37,7 +38,6 @@ export function LessonView({ lessonId }: { lessonId: string }) {
   const [notFound, setNotFound] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [reloadKey, setReloadKey] = React.useState(0);
-  const [confirmDelete, setConfirmDelete] = React.useState(false);
 
   // Refresh after a save; keeps what is on screen if the refresh fails.
   const reload = React.useCallback(async () => {
@@ -71,15 +71,18 @@ export function LessonView({ lessonId }: { lessonId: string }) {
     };
   }, [lessonId, reloadKey]);
 
-  const deleteLesson = async () => {
-    if (!detail) return;
+  /** Whether it is gone, and the page with it. */
+  const deleteLesson = async (): Promise<boolean> => {
+    if (!detail) return false;
     try {
       await courseRequest(`/api/lessons/${lessonId}`, { method: "DELETE" });
       announceCourseChange();
       toast.success("Lesson removed. Its words stay in Review.");
       router.push(`/courses/${detail.course.id}`);
+      return true;
     } catch (error) {
       toast.error((error as Error).message);
+      return false;
     }
   };
 
@@ -119,7 +122,8 @@ export function LessonView({ lessonId }: { lessonId: string }) {
   }
 
   const { lesson, course, words, grammar } = detail;
-  const hasItems = words.length + grammar.length > 0;
+  const itemCount = words.length + grammar.length;
+  const hasItems = itemCount > 0;
   const canQuiz = buildLessonQuiz(detail).length > 0;
 
   return (
@@ -139,28 +143,24 @@ export function LessonView({ lessonId }: { lessonId: string }) {
       <header className="flex flex-col gap-3 border-b border-border pb-5">
         <Link
           href={`/courses/${course.id}`}
-          className="inline-flex w-fit items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink"
+          className="inline-flex min-h-11 w-fit items-center gap-1 text-sm font-medium text-ink-muted hover:text-ink"
         >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
+          <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
           {course.title}
         </Link>
-        <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
           {lesson.title}
         </h1>
-        <CourseProgressLine counts={lesson} label="Lesson progress" />
         {hasItems ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href={`/vault?lessonId=${lesson.id}`}
-              className={cn(buttonVariants({ variant: "primary" }), "w-fit gap-2")}
-            >
-              <Layers className="size-4" aria-hidden="true" />
-              {lesson.dueCount > 0
-                ? `Review this lesson (${lesson.dueCount})`
-                : "Practice this lesson"}
-            </Link>
-            {canQuiz ? <QuizLink lesson={lesson} /> : null}
-          </div>
+          <>
+            <div className="space-y-1">
+              <Progress value={lesson.learnedCount} max={itemCount} label="Lesson progress" />
+              <p className="text-xs text-ink-muted">
+                {lesson.learnedCount} of {itemCount} remembered well
+              </p>
+            </div>
+            <LessonActions lesson={lesson} canQuiz={canQuiz} />
+          </>
         ) : (
           <ArText as="p" className="text-sm text-ink-muted">
             ابدأ بالكلمات اللي أخدتها في الدرس، وبعدها ضيف قواعد الجرامر بأمثلتها.
@@ -168,17 +168,17 @@ export function LessonView({ lessonId }: { lessonId: string }) {
         )}
       </header>
 
-      <section className="flex flex-col gap-3" aria-labelledby="words-heading">
-        <h2
-          id="words-heading"
-          className="flex items-center gap-2 font-display text-xl font-bold text-ink"
-        >
-          <Library className="size-5 text-primary" aria-hidden="true" />
-          Words
-          <span className="text-sm font-normal text-ink-muted">({words.length})</span>
-        </h2>
+      {words.length > 0 ? (
+        <section className="flex flex-col gap-3" aria-labelledby="words-heading">
+          <h2
+            id="words-heading"
+            className="flex items-center gap-2 font-display text-xl font-bold text-ink"
+          >
+            <Library className="size-5 text-primary" aria-hidden="true" />
+            Words
+            <span className="text-sm font-normal text-ink-muted">({words.length})</span>
+          </h2>
 
-        {words.length > 0 ? (
           <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
             {words.map((word) => (
               <li key={word.id} className="flex items-start gap-3 p-3.5">
@@ -190,7 +190,7 @@ export function LessonView({ lessonId }: { lessonId: string }) {
                     ) : null}
                   </p>
                   {word.primaryMeaningAr ? (
-                    <ArText as="p" className="text-sm text-ink-muted">
+                    <ArText as="p" className="text-left text-sm text-ink-muted">
                       {word.primaryMeaningAr}
                     </ArText>
                   ) : (
@@ -201,87 +201,119 @@ export function LessonView({ lessonId }: { lessonId: string }) {
               </li>
             ))}
           </ul>
-        ) : null}
+        </section>
+      ) : null}
 
-        <AddWordsForm lessonId={lesson.id} onAdded={reload} />
-      </section>
-
-      <section className="flex flex-col gap-3" aria-labelledby="grammar-heading">
-        <h2
-          id="grammar-heading"
-          className="flex items-center gap-2 font-display text-xl font-bold text-ink"
-        >
-          <BookOpen className="size-5 text-primary" aria-hidden="true" />
-          Grammar
-          <span className="text-sm font-normal text-ink-muted">({grammar.length})</span>
-        </h2>
-
-        {grammar.map((note) => (
-          <Card key={note.id} className="flex flex-col gap-3 p-4">
-            <EnText as="p" className="font-semibold text-ink">
-              {note.title}
-            </EnText>
-            <BidiBlock text={note.explanationAr} className="text-sm text-ink" />
-            {note.examples.length > 0 ? (
-              <ul className="space-y-1.5">
-                {note.examples.map((example, index) => (
-                  <li
-                    key={`${index}-${example.sentenceEn.slice(0, 12)}`}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-surface-muted/60 px-3 py-2"
-                  >
-                    <EnText className="text-sm text-ink">{example.sentenceEn}</EnText>
-                    <AudioButton
-                      text={example.sentenceEn}
-                      accent="US"
-                      label=""
-                      size="sm"
-                      variant="ghost"
-                    />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </Card>
-        ))}
-
-        <AddGrammarForm lessonId={lesson.id} onAdded={reload} />
-      </section>
-
-      <footer className="border-t border-border pt-4">
-        {confirmDelete ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm text-ink-muted">
-              Remove this lesson? Its words stay in Review.
-            </p>
-            <Button variant="danger" size="sm" onClick={() => void deleteLesson()}>
-              Remove lesson
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-              Keep it
-            </Button>
-          </div>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 text-ink-muted"
-            onClick={() => setConfirmDelete(true)}
+      {grammar.length > 0 ? (
+        <section className="flex flex-col gap-3" aria-labelledby="grammar-heading">
+          <h2
+            id="grammar-heading"
+            className="flex items-center gap-2 font-display text-xl font-bold text-ink"
           >
-            <Trash2 className="size-3.5" aria-hidden="true" />
-            Remove lesson
-          </Button>
-        )}
-      </footer>
+            <BookOpen className="size-5 text-primary" aria-hidden="true" />
+            Grammar
+            <span className="text-sm font-normal text-ink-muted">({grammar.length})</span>
+          </h2>
+
+          {grammar.map((note) => (
+            <Card key={note.id} className="flex flex-col gap-3 p-4">
+              <EnText as="p" className="font-semibold text-ink">
+                {note.title}
+              </EnText>
+              <BidiBlock text={note.explanationAr} className="text-sm text-ink" />
+              {note.examples.length > 0 ? (
+                <ul className="space-y-1.5">
+                  {note.examples.map((example, index) => (
+                    <li
+                      key={`${index}-${example.sentenceEn.slice(0, 12)}`}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-surface-muted/60 px-3 py-2"
+                    >
+                      <EnText className="text-sm text-ink">{example.sentenceEn}</EnText>
+                      <AudioButton
+                        text={example.sentenceEn}
+                        accent="US"
+                        label=""
+                        size="sm"
+                        variant="ghost"
+                      />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </Card>
+          ))}
+        </section>
+      ) : null}
+
+      <div className="border-t border-border pt-2">
+        {/* An empty lesson starts with its forms open. */}
+        <Disclosure title={hasItems ? "Edit this lesson" : "Add words and rules"} defaultOpen={!hasItems}>
+          <div className="flex flex-col gap-3">
+            <AddWordsForm lessonId={lesson.id} onAdded={reload} />
+            <AddGrammarForm lessonId={lesson.id} onAdded={reload} />
+            <RemoveLesson onRemove={deleteLesson} />
+          </div>
+        </Disclosure>
+      </div>
     </div>
   );
 }
 
-function QuizLink({ lesson }: { lesson: LessonDetailDto["lesson"] }) {
-  return (
-    <Link href={`/lessons/${lesson.id}/quiz`} className={cn(buttonVariants({ variant: "outline" }), "w-fit gap-2")}>
+/** One main thing to do: review while cards are due, then the quiz. */
+function LessonActions({ lesson, canQuiz }: { lesson: LessonDetailDto["lesson"]; canQuiz: boolean }) {
+  const quizFirst = canQuiz && lesson.dueCount === 0;
+  const review = (
+    <Link
+      key="review"
+      href={`/vault?lessonId=${lesson.id}`}
+      className={cn(buttonVariants({ variant: quizFirst ? "outline" : "primary" }), "gap-2")}
+    >
+      <Layers className="size-4" aria-hidden="true" />
+      {lesson.dueCount > 0 ? `Review this lesson (${lesson.dueCount})` : "Practice this lesson"}
+    </Link>
+  );
+  const quiz = canQuiz ? (
+    <Link
+      key="quiz"
+      href={`/lessons/${lesson.id}/quiz`}
+      className={cn(buttonVariants({ variant: quizFirst ? "primary" : "outline" }), "gap-2")}
+    >
       <ListChecks className="size-4" aria-hidden="true" />
       {lesson.lastQuiz ? `Quiz again (last: ${lesson.lastQuiz.correct}/${lesson.lastQuiz.total})` : "Take the quiz"}
     </Link>
+  ) : null;
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row">
+      {quizFirst ? [quiz, review] : [review, quiz]}
+    </div>
+  );
+}
+
+function RemoveLesson({ onRemove }: { onRemove: () => Promise<boolean> }) {
+  const [confirming, setConfirming] = React.useState(false);
+  const [removing, setRemoving] = React.useState(false);
+  const remove = async () => {
+    setRemoving(true);
+    if (!(await onRemove())) setRemoving(false);
+  };
+  if (!confirming) {
+    return (
+      <Button variant="ghost" className="w-fit gap-1.5 text-ink-muted" onClick={() => setConfirming(true)}>
+        <Trash2 className="size-4" aria-hidden="true" />
+        Remove lesson
+      </Button>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="text-sm text-ink-muted">Remove this lesson? Its words stay in Review.</p>
+      <Button variant="danger" disabled={removing} onClick={() => void remove()}>
+        Remove lesson
+      </Button>
+      <Button variant="ghost" disabled={removing} onClick={() => setConfirming(false)}>
+        Keep it
+      </Button>
+    </div>
   );
 }
 

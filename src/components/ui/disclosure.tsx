@@ -1,10 +1,20 @@
+"use client";
+
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
 
+interface DisclosureProps {
+  title: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}
+
 /** Content that stays folded until the learner opens it. */
-export function Disclosure({ title, children }: { title: string; children: React.ReactNode }) {
+export function Disclosure({ title, defaultOpen = false, children }: DisclosureProps) {
+  // Read once: after that only the learner opens and folds it.
+  const [startsOpen] = React.useState(defaultOpen);
   return (
-    <details className="group">
+    <details className="group" open={startsOpen}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-ink-muted hover:text-ink [&::-webkit-details-marker]:hidden">
         {title}
         <ChevronDown

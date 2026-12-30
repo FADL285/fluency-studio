@@ -1,6 +1,6 @@
 # 0005. FSRS scheduling with an offline review queue
 
-- Status: Accepted
+- Status: Superseded in part by [0011](0011-study-time-from-saved-activity.md) (what streaks and minutes are counted from)
 - Date: 2026-12
 
 ## Context

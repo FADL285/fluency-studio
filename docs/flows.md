@@ -197,6 +197,21 @@ pulls the cards of missed items closer. It is not a review: right answers don't 
 any card. The result's id is made before it is sent, so a repeated save changes nothing,
 and an id that already has another result is refused.
 
+## Counting study time
+
+The daily goal, the streak and the minutes on Today and Progress come from one
+query over saved rows (`studyEvents` in `lib/daily-plan/activity.ts`): reviews,
+conversations, journal entries, Media listening and lesson quizzes. Nothing keeps
+a separate counter, so the totals cannot drift. See
+[ADR 0011](adr/0011-study-time-from-saved-activity.md).
+
+Listening is the only one measured while it happens. The player counts seconds
+only while the audio, video or reading voice plays, and sends each row's running total to
+`/api/media/listening` every 15 seconds and when the page is hidden or left. The
+server keeps the larger total, so a repeated or late request changes nothing. A
+row belongs to one Cairo day and starts a new one at midnight. It is sent as "how
+long ago it began", so a device with a wrong clock cannot move it to another day.
+
 ## Practicing speaking
 
 The learner can practice with the coach on the Speak page or with an assistant

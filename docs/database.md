@@ -20,7 +20,10 @@ diff for review.
    the file if a backfill is needed.
 4. Commit the schema change and the migration together. The test
    `src/lib/__tests__/db-migrations.test.ts` fails if `schema.ts` has changes with no migration.
-5. After merge, run `pnpm db:migrate` against production (from a machine that can reach Neon).
+5. Run `pnpm db:migrate` against production from a machine that can reach Neon. A migration
+   that only adds (a new table, index or nullable column) runs **before** the merge, because
+   merging deploys the code that reads it and the running code ignores it. One that removes or
+   renames something runs after the code that used it is gone.
 
 ## Commands
 

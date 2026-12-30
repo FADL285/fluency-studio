@@ -24,7 +24,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | `/learn` & `/learn/[unitId]` | **Structured Curriculum, Idioms, Business Tech & Slang** | 52 seeded units: 30 A1–C2 units (Oxford 3000/5000, British Council, BBC Learning English, Cambridge CEFR), 7 Business English units for Software Engineers + Async Writing Coach, 6 US/UK Native Slang units (`work_safe` vs. `casual_only`), and 9 units of common idioms and binomials grouped by situation, each linked to its Cambridge Dictionary entry. |
 | `/courses/[courseId]` & `/lessons/[lessonId]` | **Your Own Courses** | Add a course you take elsewhere, then open each lesson to see its words and grammar rules. A lesson whose words and rules give at least three questions ends with a short quiz (`/lessons/[lessonId]/quiz`). `/courses` opens the **My course** tab of `/learn`. |
 | `/import` | **Lesson Import** | Paste a link or text, or upload a PDF or photo. Gemini picks out the words and grammar, marks what you already review, and adds only the new ones. |
-| `/progress` | **Progress & Reminders** | Daily goal and streak (reviews, speaking and Media listening), cards coming up, how much you remember, and the daily reminder hour. |
+| `/progress` | **Progress & Reminders** | Daily goal and streak (reviews, speaking, Media listening and lesson quizzes), cards coming up, how much you remember, and the daily reminder hour. |
 | `/media` & `/media/[id]` | **Media Hub & Shadowing Studio** | YouTube URL import, 9 seeded podcast RSS feeds + custom RSS subscribe, Article Reader, 3-Step No-Subtitle Listening Ladder, DP word-aligned Dictation Mode, 1-tap Auto-Quizzes, and A–B Shadowing Studio (`0.75x`–`1.15x` + voice recording). |
 | `/speak` | **AI Speaking Coach & 1-Min Journal** | Gemini Multimodal Live API (`v1alpha` ephemeral token) + Push-to-Talk fallback across 4 personas, corrections at the end of each conversation, a weak-sounds drill, and a one-minute journal. |
 | `/vault` | **FSRS Flashcards & Grammar Vault** | `ts-fsrs@6` spaced repetition review player with IndexedDB (`idb`) offline sync queue, lemma-deduplicated Vocab Vault with Struggle Signal priority boosting, and example-rich Grammar Notes with audio, YouTube embeds, and mini-quizzes. |
@@ -74,7 +74,7 @@ flowchart LR
 | Read | For |
 | :--- | :--- |
 | [docs/architecture.md](docs/architecture.md) | Code layers and the lint rules that enforce them, demo mode, CSP, AI limit |
-| [docs/flows.md](docs/flows.md) | Step-by-step diagrams of page loads, AI calls, offline review sync, capture, lesson import and reminders |
+| [docs/flows.md](docs/flows.md) | Step-by-step diagrams of page loads, AI calls, offline review sync, capture, lesson quizzes, speaking, study time, lesson import and reminders |
 | [docs/database.md](docs/database.md) | Schema changes and migrations |
 | [docs/adr/](docs/adr/README.md) | Why each main technical choice was made |
 
