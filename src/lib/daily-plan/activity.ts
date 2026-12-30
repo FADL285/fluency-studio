@@ -2,9 +2,9 @@ import "server-only";
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/lib/db";
 import { schema } from "@/lib/db";
+import { STUDY_TIME_ZONE, studyDayKey } from "./study-day";
 
-/** Study days roll over at local midnight for the learner (Cairo). */
-export const STUDY_TIME_ZONE = "Africa/Cairo";
+export { STUDY_TIME_ZONE, studyDayKey };
 
 /** Reviews without a recorded duration count as this long. */
 const DEFAULT_REVIEW_MS = 20_000;
@@ -18,16 +18,6 @@ const JOURNAL_ENTRY_MS = 60_000;
 
 /** Days of review history read per query while walking back through a streak. */
 const STREAK_PAGE_DAYS = 400;
-
-/** Returns the YYYY-MM-DD calendar day of `date` in the study time zone. */
-export function studyDayKey(date: Date, timeZone = STUDY_TIME_ZONE): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
 
 function previousDayKey(dayKey: string): string {
   const date = new Date(`${dayKey}T12:00:00Z`);
@@ -65,18 +55,20 @@ export function reviewMsToMinutes(totalMs: number): number {
 }
 
 /**
- * Everything the learner did, as rows of `at` and `ms`: card reviews, conversations and journal
- * entries. Watching a video isn't stored anywhere yet, so it can't count.
+ * Everything the learner did, as rows of `at`, `ms` and `kind`: card reviews ('review'),
+ * conversations and journal entries ('speaking'), and lessons heard in Media ('listening').
  */
 export function studyEvents(userId: string) {
-  const { reviewLogs: r, speakingSessions: s, journalEntries: j } = schema;
+  const { reviewLogs: r, speakingSessions: s, journalEntries: j, listeningSessions: l } = schema;
   return sql`(
-    select ${r.reviewedAt} as at, least(coalesce(${r.durationMs}, ${DEFAULT_REVIEW_MS}::integer), ${MAX_REVIEW_MS}::integer) as ms, 1 as review
+    select ${r.reviewedAt} as at, least(coalesce(${r.durationMs}, ${DEFAULT_REVIEW_MS}::integer), ${MAX_REVIEW_MS}::integer) as ms, 'review' as kind
       from ${r} where ${r.userId} = ${userId}
     union all
-    select ${s.createdAt}, least(${s.durationSec} * 1000, ${MAX_SPEAKING_MS}::integer), 0 from ${s} where ${s.userId} = ${userId}
+    select ${s.createdAt}, least(${s.durationSec} * 1000, ${MAX_SPEAKING_MS}::integer), 'speaking' from ${s} where ${s.userId} = ${userId}
     union all
-    select ${j.createdAt}, ${JOURNAL_ENTRY_MS}::integer, 0 from ${j} where ${j.userId} = ${userId}
+    select ${j.createdAt}, ${JOURNAL_ENTRY_MS}::integer, 'speaking' from ${j} where ${j.userId} = ${userId}
+    union all
+    select ${l.createdAt}, ${l.durationSec} * 1000, 'listening' from ${l} where ${l.userId} = ${userId}
   ) as study_events`;
 }
 

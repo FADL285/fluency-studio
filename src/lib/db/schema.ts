@@ -539,6 +539,26 @@ export const transcriptSegments = pgTable(
   ],
 );
 
+/**
+ * Time the learner spent hearing a lesson in Media. Each row covers up to 15 minutes
+ * of one study day, and created_at is when that listening began.
+ */
+export const listeningSessions = pgTable(
+  "listening_sessions",
+  {
+    /** Made by the player, so sending the same row again never counts it twice. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** No foreign key: built-in lessons live in the code, not in media_items. */
+    mediaId: text("media_id").notNull(),
+    durationSec: integer("duration_sec").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("listening_sessions_user_idx").on(t.userId, t.createdAt)],
+);
+
 // ============================================================================
 // 14-16: Speaking Coach, Corrections & Pronunciation Weaknesses
 // ============================================================================

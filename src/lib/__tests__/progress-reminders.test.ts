@@ -41,7 +41,13 @@ describe("buildProgress", () => {
     });
     expect(p.history).toHaveLength(84);
     expect(p.history[0].day).toBe(shiftDayKey("2026-12-19", -83));
-    expect(p.today).toEqual({ minutes: 1.5, reviews: 10, goalMinutes: 20 });
+    expect(p.today).toEqual({
+      minutes: 1.5,
+      reviews: 10,
+      speakingMinutes: 0,
+      listeningMinutes: 0,
+      goalMinutes: 20,
+    });
     expect(p.week).toEqual({ minutes: 2.5, reviews: 15, activeDays: 2 });
   });
 

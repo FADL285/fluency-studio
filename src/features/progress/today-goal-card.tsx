@@ -5,14 +5,13 @@ import { ArrowRight, Flame } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { useProgressQuery } from "@/lib/query/progress-queries";
 import { GoalRing } from "./goal-ring";
-import { displayMinutes } from "./format";
+import { displayMinutes, practiceSummary } from "./format";
 
 /** Today's study minutes against the daily goal, with the streak. Opens the progress page. */
 export function TodayGoalCard({ fallbackGoal }: { fallbackGoal: number }) {
   const { data, isPending, isError } = useProgressQuery();
   const goal = data?.today.goalMinutes ?? fallbackGoal;
   const minutes = data?.today.minutes ?? 0;
-  const reviews = data?.today.reviews ?? 0;
   const streak = data?.streak ?? 0;
   const done = minutes >= goal;
 
@@ -40,13 +39,7 @@ export function TodayGoalCard({ fallbackGoal }: { fallbackGoal: number }) {
             <span className="text-sm text-ink-muted">Couldn&apos;t load today&apos;s minutes.</span>
           ) : (
             <span className="text-sm font-semibold text-ink">
-              {done
-                ? "Goal done for today"
-                : reviews > 0
-                  ? `${reviews} ${reviews === 1 ? "review" : "reviews"} so far`
-                  : minutes > 0
-                    ? "Speaking practice counted"
-                    : "Not started yet"}
+              {done ? "Goal done for today" : ((data && practiceSummary(data.today)) ?? "Not started yet")}
             </span>
           )}
           <span className="flex items-center gap-1.5 text-xs text-ink-muted">
