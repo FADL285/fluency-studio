@@ -10,16 +10,28 @@ import { Button } from "@/components/ui/button";
 import type { SpeakingCorrectionDto } from "@/lib/speaking/types";
 import type { AccentPreference, CaptureResponse, CefrLevel } from "@/lib/types/domain";
 
+/** Which better sentences were added from a list, so two mistakes with the same one add it once. */
+export function useSavedSentences(corrections: SpeakingCorrectionDto[]) {
+  const [added, setAdded] = React.useState<string[]>([]);
+  return {
+    isSaved: ({ correctedSentence }: SpeakingCorrectionDto) =>
+      added.includes(correctedSentence) ||
+      corrections.some((other) => other.savedToFsrs && other.correctedSentence === correctedSentence),
+    markSaved: ({ correctedSentence }: SpeakingCorrectionDto) => setAdded((current) => [...current, correctedSentence]),
+  };
+}
+
 interface CorrectionCardProps {
   correction: SpeakingCorrectionDto;
   accent: AccentPreference;
   cefrLevel: CefrLevel;
+  saved: boolean;
+  onSaved: () => void;
 }
 
 /** What the learner said, the better way to say it and why, with one button that keeps it for review. */
-export function CorrectionCard({ correction, accent, cefrLevel }: CorrectionCardProps) {
+export function CorrectionCard({ correction, accent, cefrLevel, saved, onSaved }: CorrectionCardProps) {
   const [saving, setSaving] = React.useState(false);
-  const [saved, setSaved] = React.useState(Boolean(correction.savedToFsrs));
 
   const save = async () => {
     setSaving(true);
@@ -52,7 +64,7 @@ export function CorrectionCard({ correction, accent, cefrLevel }: CorrectionCard
         toast.error((body && "error" in body && body.error) || "Could not add this sentence to your review.");
         return;
       }
-      setSaved(true);
+      onSaved();
       window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
     } catch {
       toast.error("No connection. Try again.");

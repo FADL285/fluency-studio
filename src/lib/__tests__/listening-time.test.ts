@@ -43,15 +43,15 @@ describe("ListeningLog", () => {
     const log = new ListeningLog();
     const midnight = Date.parse("2026-12-26T22:00:00Z");
     for (let second = -30; second < 30; second += 1) log.add(1_000, midnight + second * 1_000);
-    expect(log.pending(midnight + 60_000)).toMatchObject([
-      { durationSec: 30, startedAgoMs: 90_000 },
-      { durationSec: 30, startedAgoMs: 60_000 },
+    expect(log.pending()).toMatchObject([
+      { durationSec: 30, startedAt: midnight - 30_000 },
+      { durationSec: 30, startedAt: midnight },
     ]);
 
     // The same minute reported at once by a tab in the background.
     const background = new ListeningLog();
     background.add(60_000, midnight + 30_000);
-    const parts = background.pending(midnight + 60_000).map((row) => row.durationSec);
+    const parts = background.pending().map((row) => row.durationSec);
     expect(parts).toHaveLength(2);
     expect(Math.abs(parts[0] - parts[1])).toBeLessThanOrEqual(2);
   });
@@ -70,9 +70,10 @@ describe("youtubePlaying", () => {
 });
 
 describe("POST /api/media/listening", () => {
-  const post = async (body: unknown) => {
+  const post = async (fields: object | null) => {
     const { POST } = await import("@/app/api/media/listening/route");
-    return POST(new Request("http://localhost/api/media/listening", { method: "POST", body: JSON.stringify(body) }));
+    const body = JSON.stringify(fields && { userId: auth.user?.id ?? "nobody", ...fields });
+    return POST(new Request("http://localhost/api/media/listening", { method: "POST", body }));
   };
   const today = async (id: string) => (await getProgressForUser({ id })).today;
   const rows = () => getDb().select().from(schema.listeningSessions);
@@ -132,6 +133,14 @@ describe("POST /api/media/listening", () => {
       .from(schema.listeningSessions)
       .where(eq(schema.listeningSessions.id, row.id));
     expect(saved).toMatchObject([{ userId: "listener-2", durationSec: 60 }]);
+  });
+
+  it("refuses time that another account on this browser listened to", async () => {
+    await addDemoUser("listener-4");
+    auth.user = { id: "listener-4" };
+    const row = { id: crypto.randomUUID(), mediaId: "seed-podcast", startedAgoMs: 0, durationSec: 60 };
+    expect((await post({ ...row, userId: "listener-5" })).status).toBe(403);
+    expect(await rows()).toEqual([]);
   });
 
   it("refuses signed-out requests and impossible times", async () => {

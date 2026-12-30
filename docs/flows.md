@@ -209,8 +209,10 @@ Listening is the only one measured while it happens. The player counts seconds
 only while the audio, video or reading voice plays, and sends each row's running total to
 `/api/media/listening` every 15 seconds and when the page is hidden or left. The
 server keeps the larger total, so a repeated or late request changes nothing. A
-row belongs to one Cairo day and starts a new one at midnight. It is sent as "how
-long ago it began", so a device with a wrong clock cannot move it to another day.
+total that couldn't be saved waits on the device, filed under the learner who
+listened (`lib/media/listening-outbox.ts`), and is sent when the app opens or is
+back online. A row belongs to one Cairo day and starts a new one at midnight. It is
+sent as "how long ago it began", so a device with a wrong clock cannot move it to another day.
 
 ## Practicing speaking
 

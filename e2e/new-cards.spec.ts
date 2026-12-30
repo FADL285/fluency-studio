@@ -39,3 +39,19 @@ test("a lesson's new words and rules are taught before they are asked", async ({
   await page.getByRole("button", { name: /^Good/ }).click();
   await expect(page.getByRole("heading", { name: "Session complete!" })).toBeVisible();
 });
+
+test("a double click finishes one lesson, not the next one too", async ({ page }) => {
+  const { lesson } = await callTool(page, "add_lesson", {
+    courseTitle: "Teaching first",
+    createCourse: true,
+    lessonTitle: "Two new words",
+    words: [
+      { term: "call it a day", meaningAr: "كفاية شغل النهارده", exampleEn: "Let's call it a day." },
+      { term: "touch base", meaningAr: "نطمن على بعض", exampleEn: "Let's touch base on Monday." },
+    ],
+  });
+  await page.goto(`/vault?lessonId=${lesson.id}`);
+  await expect(page.getByText("كفاية شغل النهارده")).toBeVisible();
+  await page.getByRole("button", { name: /^Got it, ask me later/ }).dblclick();
+  await expect(page.getByRole("group", { name: "New word" }).getByText("نطمن على بعض")).toBeVisible();
+});

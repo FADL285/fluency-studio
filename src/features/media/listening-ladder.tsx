@@ -224,7 +224,9 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
   const [audioOn, setAudioOn] = React.useState(false);
   const [videoOn, setVideoOn] = React.useState(false);
   // A lesson read by the device voice has short gaps between lines; they are part of the lesson.
-  const readingLesson = isPlaying && lessonHeard && !item.audioUrl && !item.youtubeVideoId;
+  // After its last line the clock can run on to the length of the original recording, in silence.
+  const hasLinesLeft = currentTimeSec < (segments.at(-1)?.endSec ?? 0);
+  const readingLesson = isPlaying && lessonHeard && hasLinesLeft && !item.audioUrl && !item.youtubeVideoId;
   useListeningTime(item.id, readingLesson || voiceOn || audioOn || videoOn);
 
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);

@@ -47,6 +47,7 @@ interface FinishedQuiz extends LessonQuizResult {
   id: string;
   missed: QuizItem[];
   durationSec: number;
+  finishedAt: number;
 }
 
 /** One quiz on a lesson, saved by itself when the last question is right. */
@@ -57,13 +58,14 @@ export function useLessonQuiz(lesson: LessonDetailDto) {
   const { id, total, missed, startedAt } = state;
   const lessonId = lesson.lesson.id;
 
-  const save = async (result: FinishedQuiz) => {
+  const save = async (finished: FinishedQuiz) => {
+    const { finishedAt, ...result } = finished;
     setUnsaved((current) => current.filter((other) => other.result.id !== result.id));
     try {
-      await courseRequest(`/api/lessons/${lessonId}/quiz`, { method: "POST", body: result });
+      await courseRequest(`/api/lessons/${lessonId}/quiz`, { method: "POST", body: { ...result, finishedAgoMs: Math.max(0, Date.now() - finishedAt) } });
       announceCourseChange();
     } catch (error) {
-      setUnsaved((current) => [...current, { result, error: (error as Error).message }]);
+      setUnsaved((current) => [...current, { result: finished, error: (error as Error).message }]);
     }
   };
 
@@ -89,6 +91,7 @@ export function useLessonQuiz(lesson: LessonDetailDto) {
         total,
         missed: missed.map(({ item }) => item),
         durationSec: Math.round((Date.now() - startedAt) / 1000),
+        finishedAt: Date.now(),
       });
     },
     restart: () => dispatch({ type: "restart", quiz: newQuiz(lesson) }),

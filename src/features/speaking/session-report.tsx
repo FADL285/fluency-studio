@@ -4,7 +4,7 @@ import * as React from "react";
 import { MessageCircle, Waves } from "lucide-react";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
-import { CorrectionCard } from "@/features/speaking/correction-card";
+import { CorrectionCard, useSavedSentences } from "@/features/speaking/correction-card";
 import { usePracticePlan } from "@/features/speaking/use-practice-plan";
 import type { FinalizedSessionPayload } from "@/features/speaking/voice-coach";
 import type { AccentPreference } from "@/lib/types/domain";
@@ -26,6 +26,7 @@ export function SessionReport({
   onPracticeSounds,
 }: SessionReportProps) {
   const { session, corrections, detectedWeakSounds } = report;
+  const { isSaved, markSaved } = useSavedSentences(corrections);
   const hasSecondRound = Boolean(usePracticePlan()?.secondRound);
   const headingRef = React.useRef<HTMLHeadingElement>(null);
   // The button that was pressed is gone, so a screen reader continues from the result.
@@ -60,6 +61,8 @@ export function SessionReport({
               correction={correction}
               accent={accent}
               cefrLevel={session.cefrEstimate}
+              saved={isSaved(correction)}
+              onSaved={() => markSaved(correction)}
             />
           ))}
         </ul>

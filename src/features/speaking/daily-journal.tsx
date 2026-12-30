@@ -160,6 +160,8 @@ export function DailyJournal() {
 
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
   const mediaStreamRef = React.useRef<MediaStream | null>(null);
+  /** Goes up with each start and stop, so a microphone allowed after that is closed at once. */
+  const recordingEpochRef = React.useRef(0);
   const chunksRef = React.useRef<Blob[]>([]);
   const speechRef = React.useRef<SpeechRecognitionInstance | null>(null);
   const playbackRef = React.useRef<HTMLAudioElement | null>(null);
@@ -218,6 +220,7 @@ export function DailyJournal() {
   }, [fetchEntries]);
 
   const stopVoiceCapture = React.useCallback(() => {
+    recordingEpochRef.current += 1;
     if (speechRef.current) {
       try {
         speechRef.current.stop();
@@ -301,8 +304,13 @@ export function DailyJournal() {
       return;
     }
 
+    const epoch = ++recordingEpochRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (recordingEpochRef.current !== epoch) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       mediaStreamRef.current = stream;
 
       const mimeType = pickSupportedMimeType();
@@ -393,6 +401,7 @@ export function DailyJournal() {
         }
       }
     } catch {
+      if (recordingEpochRef.current !== epoch) return;
       stopVoiceCapture();
       setVoiceNoteHint(
         "The microphone is blocked. Allow it in the browser, or type your answer.",

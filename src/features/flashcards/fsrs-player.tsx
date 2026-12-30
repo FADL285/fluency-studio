@@ -930,7 +930,10 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
                 type="button"
                 variant="primary"
                 size="lg"
-                onClick={session.finishLesson}
+                onClick={(event) => {
+                  // A double click must not finish the next new card's lesson too.
+                  if (event.detail < 2) session.finishLesson();
+                }}
                 className="min-h-14 w-full gap-2"
               >
                 Got it, ask me later

@@ -493,35 +493,44 @@ export async function saveSpeakingSessionForUser(params: {
             ...sessionRow,
             mode: sql`case when ${sessionRow.mode}::text = 'text' then ${speakingSessions.mode} else ${sessionRow.mode}::text end`,
           },
-          setWhere: eq(speakingSessions.userId, params.userId),
+          // A save that arrives late, after a longer one of the same conversation, changes nothing.
+          setWhere: and(
+            eq(speakingSessions.userId, params.userId),
+            sql`not (starts_with(${speakingSessions.transcript}, ${sessionRow.transcript}::text)
+              and length(${speakingSessions.transcript}) > length(${sessionRow.transcript}::text))`,
+          ),
         })
     : db.insert(speakingSessions).values(sessionRow);
+  // Runs after the session is written, and is false when a longer save was there already.
+  const isWritten = sql`exists (
+    select 1 from ${speakingSessions}
+    where ${speakingSessions.id} = ${session.id} and ${speakingSessions.userId} = ${params.userId}
+      and ${speakingSessions.transcript} = ${session.transcript}::text
+  )`;
   const oldCorrections = params.replace
     ? [
         db
           .delete(speakingCorrections)
-          .where(and(eq(speakingCorrections.sessionId, session.id), eq(speakingCorrections.userId, params.userId))),
+          .where(
+            and(
+              eq(speakingCorrections.sessionId, session.id),
+              eq(speakingCorrections.userId, params.userId),
+              isWritten,
+            ),
+          ),
       ]
     : [];
 
-  const correctionInserts =
-    correctionDtos.length > 0
-      ? [
-          db.insert(schema.speakingCorrections).values(
-            correctionDtos.map((item) => ({
-              id: item.id,
-              sessionId: session.id,
-              userId: params.userId,
-              userSentence: item.userSentence,
-              correctedSentence: item.correctedSentence,
-              errorType: item.errorType,
-              explanationAr: item.explanationAr,
-              severity: item.severity,
-              createdAt: new Date(item.createdAt),
-            })),
-          ),
-        ]
-      : [];
+  const correctionInserts = correctionDtos.map((item) =>
+    db
+      .insert(speakingCorrections)
+      // The table's own column order.
+      .select(sql`select
+        ${item.id}::text, ${session.id}::text, ${params.userId}::text, ${item.userSentence}::text,
+        ${item.correctedSentence}::text, ${item.errorType}::text, ${item.explanationAr}::text,
+        ${item.severity}::text, ${item.createdAt}::timestamp
+        where ${isWritten}`),
+  );
 
   // All or nothing, so a retry never finds a session without its corrections, sounds and cards.
   const inserts = [...oldCorrections, ...correctionInserts];

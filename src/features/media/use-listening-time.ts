@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { ListeningLog } from "@/lib/media/listening";
+import { sendListening, sendUnsavedListening } from "@/lib/media/listening-outbox";
 import { queryKeys } from "@/lib/query/keys";
 
 const TICK_MS = 1_000;
@@ -11,38 +13,50 @@ const MAX_TICK_MS = 65_000;
 /** Playing time between saves, so a crash loses little. */
 const SAVE_EVERY_MS = 15_000;
 
+function useRefreshTotals(): () => void {
+  const queryClient = useQueryClient();
+  return React.useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.me() });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.progress() });
+  }, [queryClient]);
+}
+
+/** Sends listening time that an earlier page couldn't save: once `userId` is known, and when back online. */
+export function useResendListening(userId: string | undefined): void {
+  const refreshTotals = useRefreshTotals();
+  React.useEffect(() => {
+    if (!userId) return;
+    const resend = async () => {
+      if (await sendUnsavedListening(userId)) refreshTotals();
+    };
+    void resend();
+    window.addEventListener("online", resend);
+    return () => window.removeEventListener("online", resend);
+  }, [refreshTotals, userId]);
+}
+
 /** Measures real time while `listening` is true and saves it toward the daily goal. */
 export function useListeningTime(mediaId: string, listening: boolean): void {
-  const queryClient = useQueryClient();
+  const { userId } = useStudioSession();
+  const refreshTotals = useRefreshTotals();
   const [log] = React.useState(() => new ListeningLog());
   const heardSinceSaveRef = React.useRef(0);
   const savedAnyRef = React.useRef(false);
   const leftPageRef = React.useRef(false);
 
-  const refreshTotals = React.useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.me() });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.progress() });
-  }, [queryClient]);
-
   const save = React.useCallback(async () => {
     heardSinceSaveRef.current = 0;
+    if (!userId) return;
     await Promise.all(
       log.pending().map(async (row) => {
-        // keepalive lets the last save finish after the page is closed.
-        const response = await fetch("/api/media/listening", {
-          method: "POST",
-          keepalive: true,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...row, mediaId }),
-        }).catch(() => null);
-        if (!response?.ok) return;
+        if (!(await sendListening(userId, { ...row, mediaId }))) return;
         log.markSaved(row);
         savedAnyRef.current = true;
         // Today may be on screen already, also when an earlier save is the one that finished late.
         if (leftPageRef.current) refreshTotals();
       }),
     );
-  }, [log, mediaId, refreshTotals]);
+  }, [log, mediaId, refreshTotals, userId]);
 
   // Declared before the clock below, so on leaving, the clock adds its last moment first:
   // React runs cleanups in order, and this one saves a microtask later.

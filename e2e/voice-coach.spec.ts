@@ -94,4 +94,49 @@ test.describe("speaking", () => {
     await page.getByRole("button", { name: "Correct my English" }).click();
     await expect(page.getByRole("button", { name: "Listen to the better version" }).first()).toBeVisible();
   });
+
+  test("a long conversation goes on, and time on the page before it is not practice", async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/speak");
+    await page.getByRole("button", { name: "Type" }).click();
+    await page.clock.fastForward("03:00:00");
+    const answer = page.getByLabel("Your answer in English");
+    for (let n = 1; n <= 22; n += 1) {
+      await answer.fill(`This is my answer number ${n}.`);
+      await page.getByRole("button", { name: "Send" }).click();
+      await expect(page.getByText(`This is my answer number ${n}.`)).toBeVisible();
+    }
+    const saved = page.waitForResponse((response) => response.url().endsWith("/api/speaking/session") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Finish and see my corrections" }).click();
+    expect((await saved).status()).toBe(201);
+    expect((await saved).request().postDataJSON().durationSec).toBeLessThan(600);
+  });
+
+  for (const tab of ["journal", "sounds"]) {
+    test(`a microphone allowed after leaving the ${tab} tab is closed again`, async ({ page }) => {
+      await page.addInitScript(() => {
+        const track = { stopped: false, stop: () => (track.stopped = true) };
+        const state = { asked: false, allow: () => {}, track };
+        Object.assign(window, { mic: state });
+        Object.defineProperty(navigator, "mediaDevices", {
+          value: {
+            getUserMedia: () => {
+              state.asked = true;
+              return new Promise((resolve) => (state.allow = () => resolve({ getTracks: () => [track] })));
+            },
+          },
+        });
+      });
+      type Mic = { mic: { asked: boolean; allow: () => void; track: { stopped: boolean } } };
+      await page.goto(`/speak?tab=${tab}`);
+      if (tab === "sounds") {
+        await page.getByRole("region", { name: "Sounds to practice" }).getByRole("listitem").first().getByRole("button").first().click();
+      }
+      await page.getByRole("button", { name: /^(Speak for one minute|Record yourself)/ }).first().click();
+      await expect.poll(() => page.evaluate(() => (window as unknown as Mic).mic.asked)).toBe(true);
+      await page.getByRole("tab", { name: "Talk" }).click();
+      await page.evaluate(() => (window as unknown as Mic).mic.allow());
+      await expect.poll(() => page.evaluate(() => (window as unknown as Mic).mic.track.stopped)).toBe(true);
+    });
+  }
 });

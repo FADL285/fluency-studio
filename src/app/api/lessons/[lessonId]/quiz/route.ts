@@ -10,6 +10,8 @@ const quizResultSchema = z
     correct: z.number().int().nonnegative(),
     total: z.number().int().positive().max(50),
     durationSec: z.number().nonnegative(),
+    /** How long ago it ended, when an earlier save failed. */
+    finishedAgoMs: z.number().min(0).max(7 * 86_400_000).default(0),
     missed: z
       .array(z.object({ itemType: z.enum(["vocab", "grammar"]), itemId: z.string().min(1).max(100) }))
       .max(50),
@@ -26,7 +28,8 @@ export async function POST(request: Request, context: { params: Promise<{ lesson
 
   const { lessonId } = await context.params;
   try {
-    await saveLessonQuiz(user.id, { ...parsed.data, lessonId });
+    const { finishedAgoMs, ...result } = parsed.data;
+    await saveLessonQuiz(user.id, { ...result, lessonId, finishedAt: new Date(Date.now() - finishedAgoMs) });
     return NextResponse.json({ saved: true }, { status: 201 });
   } catch (error) {
     if (error instanceof QuizConflictError) return NextResponse.json({ error: error.message }, { status: 409 });

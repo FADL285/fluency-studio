@@ -7,7 +7,7 @@ import { isDemoMode } from "@/lib/db";
 import { buildTurnMicroTipAr } from "@/lib/speaking/analysis";
 import { coachPlanInstructions } from "@/lib/speaking/practice-plan";
 import { getPersonaById } from "@/lib/speaking/store";
-import type { SpeakingPersonaId, SpeakingTurnMessage } from "@/lib/speaking/types";
+import { MAX_HISTORY_TURNS, type SpeakingPersonaId, type SpeakingTurnMessage } from "@/lib/speaking/types";
 import type { AccentPreference } from "@/lib/types/domain";
 
 export const runtime = "nodejs";
@@ -25,7 +25,7 @@ const turnRequestSchema = z
           createdAt: z.string().optional(),
         }),
       )
-      .max(40)
+      .max(MAX_HISTORY_TURNS)
       .default([]),
     /** The conversation this turn carries on. The first turn has none yet. */
     conversationId: z.string().uuid().optional(),
