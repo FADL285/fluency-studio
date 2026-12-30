@@ -59,7 +59,7 @@ export function reviewMsToMinutes(totalMs: number): number {
  * conversations and journal entries ('speaking'), and lessons heard in Media ('listening').
  */
 export function studyEvents(userId: string) {
-  const { reviewLogs: r, speakingSessions: s, journalEntries: j, listeningSessions: l } = schema;
+  const { reviewLogs: r, speakingSessions: s, journalEntries: j, listeningSessions: l, lessonQuizzes: q } = schema;
   return sql`(
     select ${r.reviewedAt} as at, least(coalesce(${r.durationMs}, ${DEFAULT_REVIEW_MS}::integer), ${MAX_REVIEW_MS}::integer) as ms, 'review' as kind
       from ${r} where ${r.userId} = ${userId}
@@ -69,6 +69,8 @@ export function studyEvents(userId: string) {
     select ${j.createdAt}, ${JOURNAL_ENTRY_MS}::integer, 'speaking' from ${j} where ${j.userId} = ${userId}
     union all
     select ${l.createdAt}, ${l.durationSec} * 1000, 'listening' from ${l} where ${l.userId} = ${userId}
+    union all
+    select ${q.createdAt}, ${q.durationSec} * 1000, 'quiz' from ${q} where ${q.userId} = ${userId}
   ) as study_events`;
 }
 

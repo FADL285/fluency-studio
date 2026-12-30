@@ -183,6 +183,20 @@ reviewed since it was read, nothing is written and the next run tries again. An
 offline rating still queued on a device for the removed card is dropped when it
 syncs, as for any deleted card.
 
+## Finishing a lesson with a quiz
+
+A lesson with enough words has a quiz of up to eight questions
+(`lib/courses/quiz.ts`), built from its own words, rules and sentences without AI:
+choose the word, write it, or put a sentence in order. A missed question comes back
+until it is right, but only its first answer counts.
+
+Today asks for one quiz a day, for a lesson whose cards were all met in Review.
+An assistant can hold the quiz itself and send the result with `save_lesson_quiz`.
+Saving it (`lib/courses/quiz-store.ts`) counts its minutes toward the daily goal and
+pulls the cards of missed items closer. It is not a review: right answers don't move
+any card. The result's id is made before it is sent, so a repeated save changes nothing,
+and an id that already has another result is refused.
+
 ## Practicing speaking
 
 The learner can practice with the coach on the Speak page or with an assistant

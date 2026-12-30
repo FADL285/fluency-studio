@@ -13,6 +13,8 @@ export function practiceSummary(today: ProgressResponse["today"]): string | null
     today.reviews > 0 && `${today.reviews} ${today.reviews === 1 ? "review" : "reviews"}`,
     today.speakingMinutes > 0 && `${displayMinutes(today.speakingMinutes)} min speaking`,
     today.listeningMinutes > 0 && `${displayMinutes(today.listeningMinutes)} min listening`,
+    // Missing in a copy saved by an older version of the app.
+    (today.quizMinutes ?? 0) > 0 && `${displayMinutes(today.quizMinutes)} min quiz`,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 }

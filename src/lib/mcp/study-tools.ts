@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { after } from "next/server";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import {
   listCourseDetailsForUser,
   listCoursesForUser,
 } from "@/lib/courses/store";
+import { MAX_QUIZ_SEC, QuizConflictError, saveLessonQuiz } from "@/lib/courses/quiz-store";
 import { reviewCardForUser } from "@/lib/fsrs/review-card";
 import { loadReviewQueue } from "@/lib/fsrs/review-queue";
 import { wasJustForgotten } from "@/lib/fsrs/scheduler";
@@ -84,6 +86,21 @@ const recordReviewSchema = z.object({
     .describe("again: forgot or wrong. hard: right with real effort. good: right. easy: right at once."),
 });
 
+const lessonQuizSchema = z
+  .object({
+    lessonId: id.describe("The lesson's id from get_today_plan or list_courses."),
+    quizId: id.describe("A random id you make up for this quiz. If you have to send the result again, send the same one, so it is saved once."),
+    correct: z.number().int().nonnegative().describe("Questions answered right at the first try."),
+    total: z.number().int().positive().max(50).describe("Questions asked."),
+    missed: z
+      .array(z.object({ itemType: z.enum(["vocab", "grammar"]), itemId: id }))
+      .max(50)
+      .default([])
+      .describe('Words ("vocab") and rules ("grammar") missed at the first try, with their id from get_lesson.'),
+    durationMinutes: z.number().min(0).max(MAX_QUIZ_SEC / 60).describe("About how long the quiz took."),
+  })
+  .refine(({ correct, total }) => correct <= total, { message: "correct can't be more than total." });
+
 /** What the learner has to do for each kind of card. */
 const ASK: Partial<Record<FsrsItemType, string>> = {
   vocab: "Show the English term and ask what it means.",
@@ -135,7 +152,7 @@ export function registerStudyTools(server: McpServer, userId: string): void {
     {
       title: "List Courses and Lessons",
       description:
-        "List the learner's courses with their lessons, word and grammar counts, and cards due now. Use it before add_lesson, to reuse a course and not add a lesson twice.",
+        "List the learner's courses with their lessons, word and grammar counts, items not met in review yet (newCount), cards due now and the last quiz. Use it before add_lesson, to reuse a course and not add a lesson twice.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -146,13 +163,15 @@ export function registerStudyTools(server: McpServer, userId: string): void {
           id: course.id,
           title: course.title,
           provider: course.provider,
-          lessons: lessons.map(({ id: lessonId, title, wordCount, grammarCount, dueCount, learnedCount }) => ({
+          lessons: lessons.map(({ id: lessonId, title, wordCount, grammarCount, newCount, dueCount, learnedCount, lastQuiz }) => ({
             id: lessonId,
             title,
             wordCount,
             grammarCount,
+            newCount,
             dueCount,
             learnedCount,
+            lastQuiz,
           })),
         })),
       });
@@ -178,7 +197,7 @@ export function registerStudyTools(server: McpServer, userId: string): void {
       const { course, lesson, words, grammar } = detail;
       return ok({
         course,
-        lesson: { id: lesson.id, title: lesson.title, dueCount: lesson.dueCount, learnedCount: lesson.learnedCount },
+        lesson: { id: lesson.id, title: lesson.title, newCount: lesson.newCount, dueCount: lesson.dueCount, learnedCount: lesson.learnedCount, lastQuiz: lesson.lastQuiz },
         words: words.map((word) => ({
           id: word.id,
           term: word.term,
@@ -194,6 +213,33 @@ export function registerStudyTools(server: McpServer, userId: string): void {
           examples: rule.examples.map((example) => example.sentenceEn),
         })),
       });
+    },
+  );
+
+  server.registerTool(
+    "save_lesson_quiz",
+    {
+      title: "Save a Lesson Quiz",
+      description:
+        "Save a short quiz you just gave the learner at the end of a lesson, like the one in the app. Read the lesson with get_lesson and ask about 8 questions, one at a time: give the Arabic meaning and ask for the English word, leave a word out of a sentence, or give one of a rule's sentences out of order. Come back to a missed one at the end, but count only first tries. Call this once, when the quiz is over. What they missed comes back sooner in review.",
+      inputSchema: lessonQuizSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ durationMinutes, quizId, ...quiz }) => {
+      // With the learner in it, so two learners' assistants can make up the same id.
+      const key = JSON.stringify([userId, quizId]);
+      try {
+        const saved = await saveLessonQuiz(userId, {
+          ...quiz,
+          id: `assistant-${createHash("sha256").update(key).digest("hex")}`,
+          durationSec: durationMinutes * 60,
+        });
+        return ok({ status: saved ? "saved" : "already_saved" });
+      } catch (error) {
+        if (error instanceof QuizConflictError) return fail("Another result was saved with this quizId. Make up a new one for each quiz.");
+        if (error instanceof CourseNotFoundError) return fail(`${error.message} Use list_courses to find it.`);
+        throw error;
+      }
     },
   );
 

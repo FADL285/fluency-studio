@@ -10,7 +10,7 @@ import {
 import {
   letterHint,
   maskTermInSentence,
-} from "@/features/flashcards/recall-card-front";
+} from "@/lib/fsrs/recall-prompts";
 import { computeProgress } from "@/lib/courses/store";
 import type { FsrsCardDto } from "@/lib/types/domain";
 

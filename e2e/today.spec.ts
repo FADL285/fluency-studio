@@ -19,7 +19,8 @@ test.describe("today's path", () => {
 
     await page.goto("/");
     const path = page.getByRole("region", { name: "Today's path" });
-    await expect(path.getByRole("link", { name: lesson.title })).toBeVisible();
+    // The quiz link can name the same lesson, but the lesson comes first.
+    await expect(path.getByRole("link", { name: lesson.title }).first()).not.toHaveAccessibleName(/^Quiz:/);
     await expect(path.getByRole("link", { name: /^Review \d+ cards/ })).toHaveAttribute("aria-current", "step");
 
     await path.getByRole("link", { name: /^Speak with the lesson's words Talk to the coach/ }).click();

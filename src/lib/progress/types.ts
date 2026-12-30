@@ -25,11 +25,12 @@ export interface ProgressResponse {
   timeZone: string;
   todayKey: string;
   today: {
-    /** Everything together: reviews, speaking and listening. */
+    /** Everything together: reviews, speaking, listening and lesson quizzes. */
     minutes: number;
     reviews: number;
     speakingMinutes: number;
     listeningMinutes: number;
+    quizMinutes: number;
     goalMinutes: number;
   };
   streak: number;

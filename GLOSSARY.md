@@ -13,6 +13,9 @@ Words that mean one exact thing in this app, and the module that decides it.
 - **Lesson of a new card**: the screen that teaches a word or rule before the first
   question about it. It is not a review: only the answer that follows is recorded. Decided
   in `src/lib/fsrs/teach-first.ts`.
+- **Lesson quiz**: up to eight questions on one lesson after its cards were met in Review.
+  It is not a review: a missed item only pulls its card closer. Built in
+  `src/lib/courses/quiz.ts`, saved in `src/lib/courses/quiz-store.ts`.
 - **Level**: the learner's one CEFR level, as picked in Settings or found by the last
   test in the app. Unknown until then. Decided in `src/lib/levels.ts`.
 - **New-card order**: which never-rated cards start today. Course words first, with equal

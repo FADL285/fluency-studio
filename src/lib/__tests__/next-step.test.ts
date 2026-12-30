@@ -18,6 +18,7 @@ describe("resolveNextStep", () => {
     expect(path({ dueCardsCount: 30 })).toEqual({
       kind: "path",
       review: { due: 30, minutes: 4, done: false },
+      quiz: null,
       speak: { done: false },
       next: "review",
     });
@@ -28,6 +29,16 @@ describe("resolveNextStep", () => {
     expect(path({})).toMatchObject({ review: { done: true }, next: "speak" });
     expect(path({ spokeToday: true })).toMatchObject({ next: null });
     expect(path({ dueCardsCount: 3, spokeToday: true })).toMatchObject({ next: "review" });
+  });
+
+  it("puts a lesson's quiz between reviewing and speaking", () => {
+    const withQuiz = (done: boolean) => ({
+      courseHome: { courseCount: 1, continueLesson: null, quiz: { lessonId: "l", lessonTitle: "Risk", done } },
+    });
+    expect(path({ dueCardsCount: 3, ...withQuiz(false) })).toMatchObject({ next: "review" });
+    expect(path(withQuiz(false))).toMatchObject({ next: "quiz", quiz: { lessonId: "l", done: false } });
+    expect(path(withQuiz(true))).toMatchObject({ next: "speak" });
+    expect(path({ ...withQuiz(false), spokeToday: true })).toMatchObject({ next: "quiz" });
   });
 
   it("does not reopen the review step for cards already seen today", () => {

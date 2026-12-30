@@ -45,6 +45,7 @@ describe("buildProgress", () => {
       minutes: 1.5,
       reviews: 10,
       speakingMinutes: 0,
+      quizMinutes: 0,
       listeningMinutes: 0,
       goalMinutes: 20,
     });

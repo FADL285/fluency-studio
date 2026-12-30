@@ -99,6 +99,7 @@ describe("POST /api/media/listening", () => {
       minutes: 5,
       listeningMinutes: 5,
       speakingMinutes: 0,
+      quizMinutes: 0,
       reviews: 0,
     });
     expect((await getProgressForUser({ id })).streak).toBe(1);
