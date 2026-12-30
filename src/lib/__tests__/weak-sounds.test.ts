@@ -136,6 +136,56 @@ it("adds no pronunciation error for a typed conversation", async () => {
   expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
 });
 
+it("counts the sounds of a conversation that was typed first and spoken later, once", async () => {
+  holder.generateForTask.mockResolvedValue({
+    text: JSON.stringify({
+      summaryAr: "شغل حلو",
+      estimatedBand: 6.5,
+      cefrEstimate: "B2",
+      corrections: [],
+      detectedWeakSounds: [{ ...heard("/p/ vs /b/"), label: "Aspirated P" }],
+    }),
+    model: "test-model",
+  });
+  const typed = { role: "user", textEn: "I typed this sentence.", typed: true };
+  const spoken = { role: "user", textEn: "I bark my car here." };
+  const finish = (mode: string, turns: object[]) =>
+    finishSession(post({ mode, conversationId: "6f0c7d52-5f0e-4a53-9b0c-0d8c5a3f1e11", turns }));
+
+  await finish("text", [typed]);
+  expect(await errors()).toEqual({});
+  await finish("push_to_talk", [typed, spoken]);
+  expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
+  const prompt = JSON.stringify(holder.generateForTask.mock.lastCall);
+  expect(prompt).toContain("never take a pronunciation weak sound from these lines:\\nI typed this sentence.");
+  await finish("push_to_talk", [typed, spoken, spoken]);
+  expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
+});
+
+it("drops a sound the AI took from a typed line, and keeps one from a spoken line", async () => {
+  const sound = (phonemeOrPattern: string, exampleWord: string) => ({
+    ...heard(phonemeOrPattern),
+    exampleWord,
+    label: phonemeOrPattern,
+  });
+  holder.generateForTask.mockResolvedValue({
+    text: JSON.stringify({
+      summaryAr: "شغل حلو",
+      estimatedBand: 6.5,
+      cefrEstimate: "B2",
+      corrections: [],
+      detectedWeakSounds: [sound("/θ/ vs /s/", "Sink"), sound("/p/ vs /b/", "bark")],
+    }),
+    model: "test-model",
+  });
+  const turns = [
+    { role: "user", textEn: "I sink so.", typed: true },
+    { role: "user", textEn: "I bark my car here." },
+  ];
+  await finishSession(post({ mode: "push_to_talk", turns }));
+  expect(await errors()).toEqual({ "/p/ vs /b/": 1 });
+});
+
 it("keeps the feedback, the sounds and the day of a conversation that is finished again", async () => {
   const conversationId = crypto.randomUUID();
   const saidAt = ["2026-12-26T21:40:00Z", "2026-12-26T21:45:00Z", "2026-12-26T22:11:00Z", "2026-12-26T22:13:00Z"];

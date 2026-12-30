@@ -42,6 +42,8 @@ const sessionFinalizeSchema = z
           role: z.enum(["user", "coach"]),
           textEn: z.string().trim().min(1),
           createdAt: z.string().optional(),
+          /** The learner typed this turn, so nobody heard it. */
+          typed: z.boolean().optional(),
         }),
       )
       .max(100)
@@ -86,9 +88,17 @@ function keepSavedFeedback(
   report.cefrEstimate = saved.cefrEstimate ?? report.cefrEstimate;
 }
 
+/** Whether the text has this word or phrase, whatever its case and punctuation. */
+function mentions(text: string, phrase: string): boolean {
+  const plain = (value: string) => ` ${(value.toLowerCase().match(/[a-z']+/g) ?? []).join(" ")} `;
+  return plain(phrase).trim() !== "" && plain(text).includes(plain(phrase));
+}
+
 async function analyzeSessionWithAi(params: {
   userId: string;
   userOnlyText: string;
+  spokenText: string;
+  typedText: string;
   fullTranscript: string;
   personaId: SpeakingPersonaId;
   accent: AccentPreference;
@@ -103,6 +113,9 @@ async function analyzeSessionWithAi(params: {
     `Full Transcript:\n${params.fullTranscript}`,
     "",
     `Learner Utterances Only:\n${params.userOnlyText}`,
+    ...(params.typedText
+      ? ["", `Typed, not spoken, so never take a pronunciation weak sound from these lines:\n${params.typedText}`]
+      : []),
     "",
     "Instructions:",
     "- Extract every grammar, vocabulary, phrasing, or pronunciation error the learner made.",
@@ -135,6 +148,10 @@ async function analyzeSessionWithAi(params: {
   return {
     ...report,
     corrections: mergedCorrections,
+    // The prompt rules out typed lines, but the AI can still take a word from one.
+    detectedWeakSounds: report.detectedWeakSounds.filter(
+      ({ exampleWord }) => !mentions(params.typedText, exampleWord) || mentions(params.spokenText, exampleWord),
+    ),
   };
 }
 
@@ -195,11 +212,18 @@ export async function POST(request: Request) {
           .join("\n")
       : extractUserSpeechFromTranscript(fullTranscript);
 
+  const learnerTurns = (data.turns ?? []).filter((turn) => turn.role === "user");
+  const textOf = (turns: typeof learnerTurns) => turns.map((turn) => turn.textEn).join("\n");
+  const typedText = textOf(learnerTurns.filter((turn) => turn.typed));
+  const spokenText = typedText ? textOf(learnerTurns.filter((turn) => !turn.typed)) : userOnlyText;
+
   const aiReport =
     userOnlyText.trim()
       ? await analyzeSessionWithAi({
           userId: user.id,
           userOnlyText,
+          spokenText,
+          typedText,
           fullTranscript,
           personaId: data.personaId,
           accent,
@@ -217,7 +241,12 @@ export async function POST(request: Request) {
     repeated?.durationSec ??
     (carriedOn ? secondsSpokenSince(saved.createdAt, data.turns ?? []) : data.durationSec);
 
-  const report = aiReport ?? buildFallbackSessionReport({ userOnlyText, personaId: data.personaId, accent });
+  const report = aiReport ?? buildFallbackSessionReport({
+    userOnlyText,
+    spokenText,
+    personaId: data.personaId,
+    accent,
+  });
   if (!aiReport && saved && saved.id === sessionId) keepSavedFeedback(report, saved);
   // Without the AI the sounds are guessed from spelling, and nobody hears a typed conversation.
   // Neither is an error. In Demo Mode the guess is the sample that stands in for the AI.
@@ -226,7 +255,8 @@ export async function POST(request: Request) {
   const persisted = await saveSpeakingSessionForUser({
     ...(sessionId && { id: sessionId, replace: true }),
     createdAt: repeated?.createdAt,
-    countWeakSounds: !saved,
+    // A conversation that was only typed until now had no sounds to count yet.
+    countWeakSounds: !saved || saved.mode === "text",
     userId: user.id,
     personaId: data.personaId,
     mode: data.mode,

@@ -519,12 +519,14 @@ function estimateCefrAndBand(
  */
 export function buildFallbackSessionReport(params: {
   userOnlyText: string;
+  /** The part that was said aloud, when some of it was typed. */
+  spokenText?: string;
   personaId: SpeakingPersonaId;
   accent: AccentPreference;
 }): SpeakingSessionReport {
   const corrections = extractRuleBasedSpeakingUpgrades(params.userOnlyText);
   const detectedWeakSounds = detectWeakSoundsFromText(
-    params.userOnlyText,
+    params.spokenText ?? params.userOnlyText,
     params.accent,
   );
   const { cefrEstimate, estimatedBand } = estimateCefrAndBand(

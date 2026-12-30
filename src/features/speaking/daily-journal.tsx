@@ -1,38 +1,18 @@
 "use client";
 
 import * as React from "react";
-import {
-  BookmarkPlus,
-  Check,
-  Clock,
-  Keyboard,
-  Loader2,
-  Mic,
-  Pause,
-  Play,
-  RefreshCw,
-  RotateCcw,
-  Send,
-  Sparkles,
-  Square,
-} from "lucide-react";
+import { BookmarkPlus, Check, Loader2, Mic, Play, RefreshCw, Send, Square } from "lucide-react";
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import type { JournalEntryDto } from "@/lib/speaking/types";
 import type { CaptureResponse } from "@/lib/types/domain";
-import { cn } from "@/lib/utils";
 
 interface JournalPromptItem {
   promptEn: string;
@@ -66,8 +46,7 @@ const DAILY_PROMPTS: JournalPromptItem[] = [
   },
 ];
 
-const MOOD_OPTIONS = ["Focused", "Confident", "Rushed", "Reflective"] as const;
-const SPRINT_DURATION_SECONDS = 60;
+const RECORDING_SECONDS = 60;
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -155,17 +134,11 @@ export function DailyJournal() {
 
   // Prompt & Composer state
   const [promptIndex, setPromptIndex] = React.useState(0);
-  const [inputMode, setInputMode] = React.useState<"text" | "voice">("text");
   const [entryText, setEntryText] = React.useState("");
   const [interimTranscript, setInterimTranscript] = React.useState("");
-  const [mood, setMood] = React.useState<string>("Focused");
   const [submitting, setSubmitting] = React.useState(false);
 
-  // 60-second sprint timer
-  const [secondsLeft, setSecondsLeft] = React.useState(SPRINT_DURATION_SECONDS);
-  const [timerStatus, setTimerStatus] = React.useState<
-    "idle" | "running" | "paused" | "finished"
-  >("idle");
+  const [secondsLeft, setSecondsLeft] = React.useState(RECORDING_SECONDS);
 
   // Voice Note MediaRecorder + SpeechRecognition state
   const [isRecording, setIsRecording] = React.useState(false);
@@ -176,11 +149,6 @@ export function DailyJournal() {
   } | null>(null);
   const [isPlayingVoice, setIsPlayingVoice] = React.useState(false);
   const [voiceNoteHint, setVoiceNoteHint] = React.useState<string | null>(null);
-  const speechSupported = React.useSyncExternalStore(
-    () => () => {},
-    () => Boolean(getSpeechRecognitionConstructor()),
-    () => false,
-  );
 
   // Vocab save tracking
   const [savingPhraseKey, setSavingPhraseKey] = React.useState<string | null>(
@@ -249,24 +217,6 @@ export function DailyJournal() {
     };
   }, [fetchEntries]);
 
-  // 60-second sprint countdown effect
-  React.useEffect(() => {
-    if (timerStatus !== "running") return;
-
-    const interval = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setTimerStatus("finished");
-          toast.info("60-second sprint complete! Submit your thought for native feedback.");
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [timerStatus]);
-
   const stopVoiceCapture = React.useCallback(() => {
     if (speechRef.current) {
       try {
@@ -309,34 +259,34 @@ export function DailyJournal() {
     });
   }, []);
 
-  React.useEffect(() => {
-    return () => {
+  React.useEffect(
+    () => () => {
       stopVoiceCapture();
-      if (playbackRef.current) {
-        playbackRef.current.pause();
-        playbackRef.current = null;
-      }
-      if (recordedAudio?.url) {
-        URL.revokeObjectURL(recordedAudio.url);
-      }
-    };
-  }, [recordedAudio?.url, stopVoiceCapture]);
+      playbackRef.current?.pause();
+      playbackRef.current = null;
+    },
+    [stopVoiceCapture],
+  );
 
-  const handleStartTimer = () => {
-    if (timerStatus === "finished" || secondsLeft === 0) {
-      setSecondsLeft(SPRINT_DURATION_SECONDS);
-    }
-    setTimerStatus("running");
-  };
+  // Apart from the effect above, so replacing a recording never stops the one that replaces it.
+  const recordedUrl = recordedAudio?.url;
+  React.useEffect(
+    () => () => {
+      if (recordedUrl) URL.revokeObjectURL(recordedUrl);
+    },
+    [recordedUrl],
+  );
 
-  const handlePauseTimer = () => {
-    setTimerStatus("paused");
-  };
-
-  const handleResetTimer = () => {
-    setTimerStatus("idle");
-    setSecondsLeft(SPRINT_DURATION_SECONDS);
-  };
+  React.useEffect(() => {
+    if (!isRecording) return;
+    const endsAt = Date.now() + RECORDING_SECONDS * 1000;
+    const interval = setInterval(() => {
+      const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (left === 0) stopVoiceCapture();
+    }, 250);
+    return () => clearInterval(interval);
+  }, [isRecording, stopVoiceCapture]);
 
   const handleStartVoiceNote = async () => {
     setVoiceNoteHint(null);
@@ -346,12 +296,10 @@ export function DailyJournal() {
       typeof MediaRecorder === "undefined"
     ) {
       setVoiceNoteHint(
-        "Voice recording isn't supported in this browser — switch to Quick Text to type your 60s sprint.",
+        "This browser can't record. Type your answer instead.",
       );
       return;
     }
-
-    clearRecordedAudio();
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -392,13 +340,12 @@ export function DailyJournal() {
 
       mediaRecorderRef.current = recorder;
       recorder.start();
+      // Recording again replaces the last answer, but only once the microphone really works.
+      if (recordedAudio) setEntryText("");
+      clearRecordedAudio();
       setIsRecording(true);
 
-      // Auto-start the 60s sprint timer if idle
-      if (timerStatus === "idle" || timerStatus === "finished") {
-        setSecondsLeft(SPRINT_DURATION_SECONDS);
-        setTimerStatus("running");
-      }
+      setSecondsLeft(RECORDING_SECONDS);
 
       // Attach Web Speech Recognition when supported for live English transcription
       const RecognitionCtor = getSpeechRecognitionConstructor();
@@ -448,7 +395,7 @@ export function DailyJournal() {
     } catch {
       stopVoiceCapture();
       setVoiceNoteHint(
-        "Microphone permission was denied. You can still type directly in Quick Text mode.",
+        "The microphone is blocked. Allow it in the browser, or type your answer.",
       );
     }
   };
@@ -491,7 +438,7 @@ export function DailyJournal() {
     const trimmedText = entryText.trim();
     if (trimmedText.length < 5 && !recordedAudio?.base64) {
       toast.info(
-        "Write at least a short sentence (5+ characters) or record a voice note first.",
+        "Write a short sentence or record your voice first.",
       );
       return;
     }
@@ -504,7 +451,6 @@ export function DailyJournal() {
         body: JSON.stringify({
           entryText: trimmedText || undefined,
           promptEn: activePrompt.promptEn,
-          mood,
           ...(recordedAudio
             ? {
                 audioBase64: recordedAudio.base64,
@@ -528,10 +474,9 @@ export function DailyJournal() {
       setEntryText("");
       setInterimTranscript("");
       clearRecordedAudio();
-      handleResetTimer();
 
       window.dispatchEvent(new CustomEvent("fluency:speaking-updated"));
-      toast.success("عاش! Native rewrite and Egyptian coaching feedback ready.");
+      toast.success("عاش! Your corrected version is ready.");
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to save journal entry.";
@@ -592,408 +537,130 @@ export function DailyJournal() {
     }
   };
 
-  const wordCount = React.useMemo(() => {
-    const trimmed = entryText.trim();
-    return trimmed ? trimmed.split(/\s+/).length : 0;
-  }, [entryText]);
-
-  const featuredEntry = React.useMemo(() => {
-    if (latestEntryId) {
-      return entries.find((item) => item.id === latestEntryId) ?? entries[0] ?? null;
-    }
-    return entries[0] ?? null;
-  }, [entries, latestEntryId]);
-
-  const timelineEntries = React.useMemo(() => {
-    if (!featuredEntry) return entries;
-    return entries.filter((item) => item.id !== featuredEntry.id);
-  }, [entries, featuredEntry]);
+  const latest = entries.find((item) => item.id === latestEntryId) ?? null;
+  const earlier = entries.filter((item) => item.id !== latestEntryId);
 
   return (
-    <section aria-label="1-Minute Daily Journal" className="space-y-6">
-      {/* Sprint Composer Card */}
-      <Card className="border-border bg-surface">
-        <CardHeader className="gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="primary">
-                <Sparkles className="size-3.5" aria-hidden="true" />
-                Stop Translating in Your Head
-              </Badge>
-              <Badge variant="outline">1-Minute Daily Journal</Badge>
-            </div>
+    <section aria-label="Journal" className="space-y-5">
+      <div className="space-y-2">
+        <EnText as="p" className="font-display text-lg font-semibold text-ink">
+          {activePrompt.promptEn}
+        </EnText>
+        <ArText as="p" className="text-sm text-ink-muted">
+          {activePrompt.hintAr}
+        </ArText>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-3"
+          disabled={isRecording || submitting}
+          onClick={() => setPromptIndex((prev) => (prev + 1) % DAILY_PROMPTS.length)}
+        >
+          <RefreshCw className="size-3.5" aria-hidden="true" />
+          Another question
+        </Button>
+      </div>
 
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                setPromptIndex((prev) => (prev + 1) % DAILY_PROMPTS.length)
-              }
-            >
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-              New Prompt
-            </Button>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-surface-muted/75 p-4 space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-              Today&apos;s Think-in-English Prompt
-            </div>
-            <EnText as="p" className="font-display text-base font-semibold text-ink sm:text-lg">
-              {activePrompt.promptEn}
-            </EnText>
-            <ArText as="p" className="text-sm text-ink-muted">
-              {activePrompt.hintAr}
-            </ArText>
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-5">
-          {/* 60-Second Countdown Timer Strip */}
-          <div className="rounded-2xl border border-border bg-surface-elevated p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={cn(
-                    "flex size-10 items-center justify-center rounded-xl border",
-                    timerStatus === "running"
-                      ? "border-primary/40 bg-primary-soft text-primary"
-                      : timerStatus === "finished"
-                        ? "border-accent/40 bg-accent-soft text-accent-ink"
-                        : "border-border bg-surface-muted text-ink-muted",
-                  )}
-                >
-                  <Clock className="size-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <div className="text-xs font-medium text-ink-muted">
-                    60-Second Sprint Timer
-                  </div>
-                  <div className="font-mono text-2xl font-bold tracking-tight text-ink tabular-nums">
-                    {formatTimer(secondsLeft)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {timerStatus === "running" ? (
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    onClick={handlePauseTimer}
-                  >
-                    <Pause className="size-4" aria-hidden="true" />
-                    Pause
-                  </Button>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="md"
-                    onClick={handleStartTimer}
-                  >
-                    <Play className="size-4" aria-hidden="true" />
-                    {timerStatus === "paused" ? "Resume Sprint" : "Start 60s Sprint"}
-                  </Button>
-                )}
-
-                <Button
-                  variant="outline"
-                  size="md"
-                  onClick={handleResetTimer}
-                  disabled={
-                    secondsLeft === SPRINT_DURATION_SECONDS &&
-                    timerStatus === "idle"
-                  }
-                >
-                  <RotateCcw className="size-4" aria-hidden="true" />
-                  Reset
-                </Button>
-              </div>
-            </div>
-
-            <Progress
-              value={secondsLeft}
-              max={SPRINT_DURATION_SECONDS}
-              label="60-second sprint countdown"
-              indicatorClassName={
-                secondsLeft <= 10 ? "bg-accent" : "bg-primary"
-              }
-            />
-          </div>
-
-          {/* Mode Toggle + Mood Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Journal input mode"
-              className="inline-flex rounded-xl border border-border bg-surface-muted p-1"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={inputMode === "text"}
-                onClick={() => setInputMode("text")}
-                className={cn(
-                  "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-3.5 text-xs font-medium transition-colors",
-                  inputMode === "text"
-                    ? "bg-surface text-ink shadow-xs"
-                    : "text-ink-muted hover:text-ink",
-                )}
-              >
-                <Keyboard className="size-3.5" aria-hidden="true" />
-                Quick Text
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={inputMode === "voice"}
-                onClick={() => setInputMode("voice")}
-                className={cn(
-                  "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-3.5 text-xs font-medium transition-colors",
-                  inputMode === "voice"
-                    ? "bg-surface text-ink shadow-xs"
-                    : "text-ink-muted hover:text-ink",
-                )}
-              >
-                <Mic className="size-3.5" aria-hidden="true" />
-                Voice Note
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-ink-muted mr-1">Mood:</span>
-              {MOOD_OPTIONS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => setMood(option)}
-                  className={cn(
-                    "min-h-9 cursor-pointer rounded-full border px-3 text-xs font-medium transition-colors",
-                    mood === option
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-border bg-surface text-ink-muted hover:text-ink",
-                  )}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <form onSubmit={handleSubmitJournal} className="space-y-4">
-            {/* Voice Note Controls when in Voice mode */}
-            {inputMode === "voice" ? (
-              <div className="space-y-3 rounded-2xl border border-primary/25 bg-primary-soft/30 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-ink">
-                      Speak straight in English for 60 seconds
-                    </p>
-                    <ArText as="p" className="text-xs text-ink-muted">
-                      {speechSupported
-                        ? "سجّل صوتك وهيتكتب قدامك لايف — ما توقفش تصلّح لنفسك وأنت بتتكلم."
-                        : "سجّل صوتك بالمايك واضغط إرسال، أو عدّل النص تحت قبل التحليل."}
-                    </ArText>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {isRecording ? (
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="md"
-                        onClick={handleStopVoiceNote}
-                      >
-                        <Square className="size-4" aria-hidden="true" />
-                        Stop Voice Note
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="md"
-                        onClick={() => void handleStartVoiceNote()}
-                      >
-                        <Mic className="size-4" aria-hidden="true" />
-                        {recordedAudio ? "Record Again" : "Start Voice Note"}
-                      </Button>
-                    )}
-
-                    {recordedAudio ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="md"
-                        onClick={() => void handleToggleVoicePlayback()}
-                      >
-                        {isPlayingVoice ? (
-                          <>
-                            <Square className="size-3.5" aria-hidden="true" />
-                            Stop
-                          </>
-                        ) : (
-                          <>
-                            <Play className="size-3.5" aria-hidden="true" />
-                            Play Note
-                          </>
-                        )}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-
-                {interimTranscript ? (
-                  <div className="rounded-xl border border-border bg-surface px-3 py-2 text-xs italic text-ink-muted">
-                    Listening: <EnText>{interimTranscript}</EnText>
-                  </div>
-                ) : null}
-
-                {recordedAudio && !entryText.trim() ? (
-                  <p className="text-xs font-medium text-primary">
-                    Voice note recorded! Ready to transcribe and rewrite when you
-                    submit.
-                  </p>
-                ) : null}
-
-                {voiceNoteHint ? (
-                  <p className="rounded-xl border border-accent/30 bg-accent-soft px-3 py-2 text-xs text-accent-ink">
-                    {voiceNoteHint}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* Quick Text / Editable Transcript Area */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs text-ink-muted">
-                <label htmlFor="daily-journal-textarea" className="font-medium">
-                  {inputMode === "voice"
-                    ? "Live Transcript / Optional Notes"
-                    : "Your Raw 60-Second English Thought"}
-                </label>
-                <span className="font-mono tabular-nums">
-                  {wordCount} {wordCount === 1 ? "word" : "words"}
-                </span>
-              </div>
-              <Textarea
-                id="daily-journal-textarea"
-                dir="ltr"
-                lang="en"
-                rows={4}
-                value={entryText}
-                onChange={(e) => setEntryText(e.target.value)}
-                placeholder="Start typing without overthinking grammar... e.g. Today I worked on a tricky bug and I am agree we need better logs."
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <ArText as="p" className="text-xs text-ink-muted">
-                الهدف هنا الجرأة والسرعة — الكوتش هيوريك النيتيف كان هيقولها إزاي
-                بعد ما تخلص.
-              </ArText>
-
-              <Button
-                type="submit"
-                variant="primary"
-                size="lg"
-                disabled={
-                  submitting ||
-                  (entryText.trim().length < 5 && !recordedAudio?.base64)
-                }
-              >
-                {submitting ? (
-                  <>
-                    <Loader2
-                      className="size-4 animate-spin"
-                      aria-hidden="true"
-                    />
-                    Generating Native Rewrite...
-                  </>
-                ) : (
-                  <>
-                    <Send className="size-4" aria-hidden="true" />
-                    Get Native Rewrite
-                  </>
-                )}
+      <form onSubmit={handleSubmitJournal} className="space-y-3">
+        {isRecording ? (
+          <div className="space-y-3 rounded-2xl border border-primary/30 bg-surface p-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-mono text-2xl font-bold text-ink tabular-nums">{formatTimer(secondsLeft)}</span>
+              <Button variant="danger" size="lg" onClick={handleStopVoiceNote}>
+                <Square className="size-4" aria-hidden="true" />
+                Stop
               </Button>
             </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      {/* Featured / Latest Native Rewrite + Takeaways Card */}
-      {loadingEntries ? (
-        <Card className="animate-pulse">
-          <CardHeader>
-            <div className="h-5 w-44 rounded-full bg-surface-muted" />
-            <div className="mt-2 h-6 w-72 rounded-lg bg-surface-muted" />
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="h-20 rounded-xl bg-surface-muted" />
-            <div className="h-16 rounded-xl bg-surface-muted" />
-          </CardContent>
-        </Card>
-      ) : entriesError ? (
-        <Card className="border-danger/30 bg-danger-soft/40">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-5">
-            <p className="text-sm font-medium text-danger">{entriesError}</p>
-            <Button variant="outline" onClick={() => void loadEntries()}>
-              Retry
+            <Progress value={secondsLeft} max={RECORDING_SECONDS} label="Time left" />
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={recordedAudio ? "outline" : "primary"}
+              size="lg"
+              className={recordedAudio ? undefined : "w-full"}
+              disabled={submitting}
+              onClick={() => void handleStartVoiceNote()}
+            >
+              <Mic className="size-5" aria-hidden="true" />
+              {recordedAudio ? "Record again" : "Speak for one minute"}
             </Button>
-          </CardContent>
-        </Card>
-      ) : featuredEntry ? (
+            {recordedAudio ? (
+              <Button variant="outline" size="lg" onClick={() => void handleToggleVoicePlayback()}>
+                {isPlayingVoice ? (
+                  <Square className="size-4" aria-hidden="true" />
+                ) : (
+                  <Play className="size-4" aria-hidden="true" />
+                )}
+                {isPlayingVoice ? "Stop" : "Hear yourself"}
+              </Button>
+            ) : null}
+          </div>
+        )}
+
+        {voiceNoteHint ? (
+          <p role="status" className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-ink">
+            {voiceNoteHint}
+          </p>
+        ) : null}
+
+        <Textarea
+          dir="ltr"
+          lang="en"
+          rows={4}
+          aria-label="Your answer in English"
+          value={interimTranscript ? `${entryText} ${interimTranscript}`.trim() : entryText}
+          readOnly={isRecording}
+          onChange={(e) => setEntryText(e.target.value)}
+          placeholder={recordedAudio ? "Your recording is ready to send." : "Or type your answer here"}
+        />
+
+        <Button
+          type="submit"
+          size="lg"
+          variant={entryText.trim() || recordedAudio ? "primary" : "secondary"}
+          className="w-full"
+          disabled={submitting || isRecording || (entryText.trim().length < 5 && !recordedAudio?.base64)}
+        >
+          {submitting ? (
+            <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          ) : (
+            <Send className="size-4" aria-hidden="true" />
+          )}
+          {submitting ? "Checking your English…" : "Correct my English"}
+        </Button>
+      </form>
+
+      {latest ? (
         <JournalCoachingCard
-          entry={featuredEntry}
-          isLatest
+          entry={latest}
           savingPhraseKey={savingPhraseKey}
           savedPhraseKeys={savedPhraseKeys}
           onSaveTakeaway={handleSaveTakeawayToFlashcards}
         />
-      ) : (
-        <Card>
-          <CardContent className="py-8 text-center space-y-2">
-            <p className="font-display text-base font-semibold text-ink">
-              No journal sprints yet
-            </p>
-            <ArText as="p" className="text-sm text-ink-muted">
-              اكتب أو سجّل أول دقيقة ليك النهارده وهتشوف الصياغة الطبيعية والتعبيرات
-              المهمة هنا.
-            </ArText>
-          </CardContent>
-        </Card>
-      )}
+      ) : null}
 
-      {/* Previous Journal Entries Timeline */}
-      {timelineEntries.length > 0 ? (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-semibold text-ink">
-              Previous Journal Timeline ({timelineEntries.length})
-            </h3>
-            <span className="text-xs text-ink-muted">
-              Tap any word in native rewrites to translate or save
-            </span>
-          </div>
-
-          <div className="relative space-y-4 border-l-2 border-border pl-4 sm:pl-6">
-            {timelineEntries.map((entry) => (
-              <div key={entry.id} className="relative">
-                <span
-                  aria-hidden="true"
-                  className="absolute -left-[23px] top-6 size-3 rounded-full border-2 border-surface bg-primary sm:-left-[31px]"
-                />
-                <JournalCoachingCard
-                  entry={entry}
-                  isLatest={false}
-                  savingPhraseKey={savingPhraseKey}
-                  savedPhraseKeys={savedPhraseKeys}
-                  onSaveTakeaway={handleSaveTakeawayToFlashcards}
-                />
-              </div>
+      {entriesError ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p className="text-danger">{entriesError}</p>
+          <Button variant="outline" disabled={loadingEntries} onClick={() => void loadEntries()}>
+            Try again
+          </Button>
+        </div>
+      ) : earlier.length > 0 ? (
+        <Disclosure title={`Past entries (${earlier.length})`}>
+          <div className="space-y-3">
+            {earlier.map((entry) => (
+              <JournalCoachingCard
+                key={entry.id}
+                entry={entry}
+                savingPhraseKey={savingPhraseKey}
+                savedPhraseKeys={savedPhraseKeys}
+                onSaveTakeaway={handleSaveTakeawayToFlashcards}
+              />
             ))}
           </div>
-        </div>
+        </Disclosure>
       ) : null}
     </section>
   );
@@ -1001,7 +668,6 @@ export function DailyJournal() {
 
 interface JournalCoachingCardProps {
   entry: JournalEntryDto;
-  isLatest: boolean;
   savingPhraseKey: string | null;
   savedPhraseKeys: Set<string>;
   onSaveTakeaway: (params: {
@@ -1015,180 +681,87 @@ interface JournalCoachingCardProps {
 
 function JournalCoachingCard({
   entry,
-  isLatest,
   savingPhraseKey,
   savedPhraseKeys,
   onSaveTakeaway,
 }: JournalCoachingCardProps) {
   return (
-    <Card
-      className={cn(
-        "border-border bg-surface",
-        isLatest && "border-primary/40 shadow-sm",
-      )}
-    >
-      <CardHeader className="gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {isLatest ? (
-              <Badge variant="primary">Latest Rewrite</Badge>
-            ) : null}
-            <Badge variant="mono">CEFR {entry.cefrEstimate}</Badge>
-            {entry.mood ? <Badge variant="outline">{entry.mood}</Badge> : null}
+    <Card>
+      <CardContent className="space-y-4 p-4 sm:p-5">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+            <span className="font-medium">You said</span>
+            <span>{formatEntryDate(entry.createdAt)}</span>
           </div>
-          <span className="text-xs text-ink-muted">
-            {formatEntryDate(entry.createdAt)}
-          </span>
+          <EnText as="p" className="text-sm text-ink-muted">
+            {entry.entryText}
+          </EnText>
         </div>
 
-        <CardDescription className="text-xs">
-          Prompt: <EnText className="text-ink">{entry.promptEn}</EnText>
-        </CardDescription>
-      </CardHeader>
-
-      <CardContent className="space-y-4">
-        {/* Raw vs Native Rewrite */}
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="rounded-xl border border-border bg-surface-muted/60 p-3.5 space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              What You Said
-            </div>
-            <EnText as="p" className="text-sm leading-relaxed text-ink-muted">
-              {entry.entryText}
-            </EnText>
-          </div>
-
-          <div className="rounded-xl border border-primary/30 bg-primary-soft/35 p-3.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                How a Native Speaker Would Say This
-              </span>
-              <div className="flex items-center gap-1.5">
-                <AudioButton
-                  text={entry.correctedText}
-                  accent="US"
-                  size="sm"
-                  label="US"
-                />
-                <AudioButton
-                  text={entry.correctedText}
-                  accent="UK"
-                  size="sm"
-                  label="UK"
-                  variant="outline"
-                />
-              </div>
-            </div>
-
-            <InteractiveText
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-primary">Better</span>
+            <AudioButton
               text={entry.correctedText}
-              sourceType="journal"
-              className="text-sm sm:text-base leading-relaxed text-ink space-y-1"
+              size="sm"
+              label=""
+              ariaLabel="Listen to the better version"
             />
           </div>
+          <InteractiveText
+            text={entry.correctedText}
+            sourceType="journal"
+            className="space-y-1 text-base leading-relaxed text-ink"
+          />
         </div>
 
-        {/* Egyptian Arabic Coaching Feedback */}
-        <div className="rounded-xl border border-border bg-surface-elevated p-3.5 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-accent-ink">
-              Egyptian Coach Notes
-            </span>
-            <ArText className="text-[11px] text-ink-muted">تقييم الكوتش</ArText>
-          </div>
-          <ArText as="p" className="text-sm text-ink">
-            {entry.feedbackAr}
-          </ArText>
-        </div>
+        <ArText as="p" className="text-sm text-ink-muted">
+          {entry.feedbackAr}
+        </ArText>
 
-        {/* Key Vocabulary / Grammar Takeaways */}
         {entry.keyTakeaways.length > 0 ? (
-          <div className="space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-              Key Vocabulary &amp; Grammar Takeaways
-            </div>
-
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              {entry.keyTakeaways.map((takeaway, idx) => {
-                const key = `${entry.id}::${takeaway.phrase.toLowerCase()}`;
-                const isSaving = savingPhraseKey === key;
-                const isSaved = savedPhraseKeys.has(key);
-
-                return (
-                  <div
-                    key={`${entry.id}-tk-${idx}`}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-surface-muted/50 p-3.5"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <EnText className="font-display text-sm font-semibold text-ink">
-                          {takeaway.phrase}
-                        </EnText>
-                        <AudioButton
-                          text={takeaway.phrase}
-                          accent="US"
-                          size="sm"
-                          label=""
-                          variant="ghost"
-                          className="min-h-8 px-1.5"
-                        />
-                      </div>
-                      <ArText
-                        as="p"
-                        className="text-sm font-medium text-primary"
-                      >
-                        {takeaway.meaningAr}
-                      </ArText>
-                      <ArText as="p" className="text-xs text-ink-muted">
-                        {takeaway.explanationAr}
-                      </ArText>
-                    </div>
-
-                    <Button
-                      variant={isSaved ? "secondary" : "soft"}
-                      size="sm"
-                      disabled={isSaving || isSaved}
-                      onClick={() =>
-                        void onSaveTakeaway({
-                          entryId: entry.id,
-                          phrase: takeaway.phrase,
-                          meaningAr: takeaway.meaningAr,
-                          explanationAr: takeaway.explanationAr,
-                          contextSentence: entry.correctedText,
-                        })
-                      }
-                    >
-                      {isSaving ? (
-                        <>
-                          <Loader2
-                            className="size-3.5 animate-spin"
-                            aria-hidden="true"
-                          />
-                          Saving...
-                        </>
-                      ) : isSaved ? (
-                        <>
-                          <Check
-                            className="size-3.5 text-success"
-                            aria-hidden="true"
-                          />
-                          Saved to Flashcards
-                        </>
-                      ) : (
-                        <>
-                          <BookmarkPlus
-                            className="size-3.5"
-                            aria-hidden="true"
-                          />
-                          Save to Flashcards
-                        </>
-                      )}
-                    </Button>
+          <ul className="divide-y divide-border border-t border-border">
+            {entry.keyTakeaways.map((takeaway, idx) => {
+              const key = `${entry.id}::${takeaway.phrase.toLowerCase()}`;
+              const isSaving = savingPhraseKey === key;
+              const isSaved = savedPhraseKeys.has(key);
+              return (
+                <li key={`${entry.id}-tk-${idx}`} className="flex items-center justify-between gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <EnText className="block text-sm font-semibold text-ink">{takeaway.phrase}</EnText>
+                    <ArText as="p" className="text-left text-sm text-ink-muted">
+                      {takeaway.meaningAr}
+                    </ArText>
                   </div>
-                );
-              })}
-            </div>
-          </div>
+                  <Button
+                    variant={isSaved ? "ghost" : "soft"}
+                    size="sm"
+                    className="shrink-0"
+                    aria-label={isSaved ? `${takeaway.phrase} is in your review` : `Add ${takeaway.phrase} to review`}
+                    disabled={isSaving || isSaved}
+                    onClick={() =>
+                      void onSaveTakeaway({
+                        entryId: entry.id,
+                        phrase: takeaway.phrase,
+                        meaningAr: takeaway.meaningAr,
+                        explanationAr: takeaway.explanationAr,
+                        contextSentence: entry.correctedText,
+                      })
+                    }
+                  >
+                    {isSaving ? (
+                      <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                    ) : isSaved ? (
+                      <Check className="size-3.5 text-success" aria-hidden="true" />
+                    ) : (
+                      <BookmarkPlus className="size-3.5" aria-hidden="true" />
+                    )}
+                    {isSaved ? "In your review" : "Add to review"}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
         ) : null}
       </CardContent>
     </Card>
