@@ -1,10 +1,11 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, lte, sql } from "drizzle-orm";
 import { correctionCard } from "@/lib/capture/capture-service";
-import { saveWords } from "@/lib/capture/save-words";
+import { isPgError, ROLLED_BACK, rollBackUnless, saveWords } from "@/lib/capture/save-words";
 import { titleKey } from "@/lib/courses/dedup";
 import { CourseNotFoundError } from "@/lib/courses/store";
+import { studyDayKey } from "@/lib/daily-plan/study-day";
 import { getDb, schema } from "@/lib/db";
 import { alignOldMistakes, countFixed } from "@/lib/exams/compare";
 import type { ExamInput, ExamMistake, RetakeAnswer } from "@/lib/exams/schemas";
@@ -31,25 +32,36 @@ type CourseRef = { id: string; title: string } | null;
 /**
  * The mistakes that weren't logged before. The same exam may already be here as a speaking
  * practice, so one that has the learner's words or the corrected sentence of a saved one is known.
+ * `logged` is how many corrections the learner had when this was read.
  */
-async function newMistakes(userId: string, mistakes: ExamMistake[]): Promise<ExamMistake[]> {
-  if (mistakes.length === 0) return [];
+async function newMistakes(userId: string, mistakes: ExamMistake[]): Promise<{ mistakes: ExamMistake[]; logged: number }> {
+  if (mistakes.length === 0) return { mistakes, logged: 0 };
   const { speakingCorrections } = schema;
   const saved = await getDb()
     .select({ said: speakingCorrections.userSentence, corrected: speakingCorrections.correctedSentence })
     .from(speakingCorrections)
     .where(eq(speakingCorrections.userId, userId));
   const known = new Set(saved.flatMap(({ said, corrected }) => [normalizeLemma(said), normalizeLemma(corrected)]));
-  return realCorrections(mistakes).filter(
-    ({ userSentence, correctedSentence }) =>
-      !known.has(normalizeLemma(userSentence)) && !known.has(normalizeLemma(correctedSentence)),
-  );
+  return {
+    mistakes: realCorrections(mistakes).filter(
+      ({ userSentence, correctedSentence }) =>
+        !known.has(normalizeLemma(userSentence)) && !known.has(normalizeLemma(correctedSentence)),
+    ),
+    logged: saved.length,
+  };
 }
 
-function correctionInserts(userId: string, mistakes: ExamMistake[], now: Date) {
+function correctionInserts(userId: string, { mistakes, logged }: { mistakes: ExamMistake[]; logged: number }, now: Date) {
   const db = getDb();
   if (mistakes.length === 0) return [];
+  const { speakingCorrections } = schema;
   return [
+    // Another exam or retake of this learner waits here. One that came first may have logged
+    // the same mistake since the read, so then nothing is saved and `retryStale` reads again.
+    db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`exam-mistakes:${userId}`}::text, 0))`),
+    rollBackUnless(
+      sql`(select count(*) from ${speakingCorrections} where ${speakingCorrections.userId} = ${userId}) = ${logged}`,
+    ),
     db.insert(schema.speakingCorrections).values(
       mistakes.map((mistake, i) => ({
         ...mistake,
@@ -60,6 +72,16 @@ function correctionInserts(userId: string, mistakes: ExamMistake[], now: Date) {
       })),
     ),
   ];
+}
+
+/** Saves again, with a fresh read, when the learner's corrections changed under it. */
+async function retryStale<T>(save: () => Promise<T>, tries = 3): Promise<T> {
+  try {
+    return await save();
+  } catch (error) {
+    if (tries <= 1 || !isPgError(error, ROLLED_BACK)) throw error;
+    return retryStale(save, tries - 1);
+  }
 }
 
 export interface SavedExam {
@@ -76,7 +98,11 @@ export interface SavedExam {
  * Saves an exam once per title and day. Its new mistakes are logged with the learner's other
  * corrections, and the most serious ones become review cards, all together or not at all.
  */
-export async function saveExam(
+export function saveExam(...input: Parameters<typeof saveExamOnce>): Promise<SavedExam> {
+  return retryStale(() => saveExamOnce(...input));
+}
+
+async function saveExamOnce(
   userId: string,
   { courseId, ...exam }: ExamInput & { courseId?: string | null },
   { mistakesSavedBefore = false }: { mistakesSavedBefore?: boolean } = {},
@@ -97,9 +123,10 @@ export async function saveExam(
   }
 
   const now = new Date();
-  const mistakes = mistakesSavedBefore
-    ? []
+  const fresh = mistakesSavedBefore
+    ? { mistakes: [], logged: 0 }
     : await newMistakes(userId, exam.questions.flatMap((question) => question.mistakes));
+  const { mistakes } = fresh;
   // A sentence already in the vault keeps its schedule: an exam is not a second look-up.
   const inVault = new Set(
     mistakes.length > 0
@@ -114,11 +141,18 @@ export async function saveExam(
     .filter(({ correctedSentence }) => !inVault.has(normalizeLemma(correctedSentence)));
 
   const insert = db.insert(exams).values({ ...exam, id, userId, courseId: courseId || null, createdAt: now });
-  const corrections = correctionInserts(userId, mistakes, now);
+  const corrections = correctionInserts(userId, fresh, now);
   try {
     let cardItemIds: string[] = [];
     if (cards.length > 0) {
-      const saved = await saveWords({ userId, words: cards.map(correctionCard), now, alongside: [insert, ...corrections] });
+      const saved = await saveWords({
+        userId,
+        words: cards.map(correctionCard),
+        now,
+        // One that got into the vault since the read keeps its schedule too.
+        repeatable: true,
+        alongside: [insert, ...corrections],
+      });
       cardItemIds = saved.map((item) => item.id);
     } else {
       await db.batch([insert, ...corrections]);
@@ -213,7 +247,7 @@ export async function listLevelTests(userId: string): Promise<LevelTestDto[]> {
   return benchmarks.toReversed().map(({ id, title, testDate, overallScore100, cefrLevel }) => ({
     id,
     title,
-    takenOn: testDate.slice(0, 10),
+    takenOn: studyDayKey(new Date(testDate)),
     score: overallScore100,
     cefrLevel,
   }));
@@ -233,7 +267,11 @@ export async function deleteExam(userId: string, examId: string): Promise<void> 
  * Saves a finished retake and logs its new mistakes. Returns false when it was saved before.
  * Throws ExamConflictError when the answers don't fit the exam or the id belongs to another retake.
  */
-export async function saveRetake(
+export function saveRetake(...input: Parameters<typeof saveRetakeOnce>): Promise<boolean> {
+  return retryStale(() => saveRetakeOnce(...input));
+}
+
+async function saveRetakeOnce(
   userId: string,
   retake: {
     /** Made by the caller, so sending the same retake again never saves it twice. */
@@ -269,7 +307,7 @@ export async function saveRetake(
   });
 
   const now = new Date();
-  const mistakes = await newMistakes(userId, answers.flatMap((answer) => answer.newMistakes));
+  const fresh = await newMistakes(userId, answers.flatMap((answer) => answer.newMistakes));
   const insert = db.insert(examRetakes).values({
     id: retake.id,
     userId,
@@ -279,7 +317,7 @@ export async function saveRetake(
     createdAt: now,
   });
   try {
-    await db.batch([insert, ...correctionInserts(userId, mistakes, now)]);
+    await db.batch([insert, ...correctionInserts(userId, fresh, now)]);
     return true;
   } catch (error) {
     if (await isSaved()) return false;
@@ -293,7 +331,8 @@ export async function getLastExamWeakPoints(userId: string): Promise<{ title: st
   const [exam] = await getDb()
     .select({ title: exams.title, takenOn: exams.takenOn, weakPoints: exams.weakPoints })
     .from(exams)
-    .where(eq(exams.userId, userId))
+    // An exam dated in the future by mistake must not hide the real last one.
+    .where(and(eq(exams.userId, userId), lte(exams.takenOn, studyDayKey(new Date()))))
     .orderBy(desc(exams.takenOn), desc(exams.createdAt))
     .limit(1);
   if (!exam || exam.weakPoints.length === 0) return null;

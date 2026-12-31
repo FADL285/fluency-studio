@@ -8,8 +8,8 @@ function Points({ title, points, dotClass }: { title: string; points: string[]; 
     <section className="space-y-2 rounded-2xl border border-border bg-surface p-4">
       <h2 className="text-sm font-semibold text-ink">{title}</h2>
       <ul className="space-y-1.5" dir="rtl">
-        {points.map((point) => (
-          <li key={point} className="flex gap-2">
+        {points.map((point, i) => (
+          <li key={`${i}-${point}`} className="flex gap-2">
             <span aria-hidden="true" className={`mt-2.5 size-1.5 shrink-0 rounded-full ${dotClass}`} />
             <ArText as="span" className="text-sm text-ink">
               {point}

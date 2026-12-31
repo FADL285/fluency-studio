@@ -90,6 +90,24 @@ test("an exam an assistant saved can be read, taken again and compared", async (
   expect(errors).toEqual([]);
 });
 
+test("a retake that was sent takes no more answers after a refresh", async ({ page }) => {
+  await callTool(page, "save_exam", { ...exam, title: "Short retake" });
+  await page.goto("/exams");
+  await page.getByRole("link", { name: /Short retake/ }).click();
+  await page.getByRole("link", { name: "Take it again" }).click();
+  await page.getByRole("button", { name: "Type instead" }).click();
+  await page.getByLabel("Your answer").fill("I go for a walk.");
+  await page.getByRole("button", { name: "Check my answer" }).click();
+
+  // The server may have saved it even though the reply never came.
+  await page.route("**/retakes", (route) => route.abort(), { times: 1 });
+  await page.getByRole("button", { name: "Finish here" }).click();
+  await expect(page.getByText("This retake isn't saved yet.")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Save it" }).click();
+  await expect(page.getByText("Saved. It counts toward today's goal.")).toBeVisible();
+});
+
 test("a pasted exam is checked by the learner before it is saved", async ({ page }) => {
   const found = { ...exam, title: "Pasted exam", mistakesSavedBefore: undefined };
   await page.route("**/api/exams/read", (route) => route.fulfill({ json: { exam: found } }));

@@ -10,7 +10,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { announceCourseChange, courseRequest } from "@/features/courses/api";
 import { ExamBody } from "@/features/exams/exam-body";
 import { formatExamDay } from "@/features/exams/format";
-import { ExamLoadState } from "@/features/exams/load-state";
+import { ExamLoadState, isExamGone } from "@/features/exams/load-state";
+import { studyDayKey } from "@/lib/daily-plan/study-day";
 import { countFixed } from "@/lib/exams/compare";
 import { useExamQuery } from "@/lib/query/exam-queries";
 import { cn } from "@/lib/utils";
@@ -29,7 +30,7 @@ export function ExamView({ examId }: { examId: string }) {
         <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
         My exams
       </Link>
-      {!exam ? (
+      {!exam || isExamGone(error) ? (
         <ExamLoadState error={error} onRetry={() => void refetch()} />
       ) : (
         <>
@@ -60,7 +61,7 @@ export function ExamView({ examId }: { examId: string }) {
                 {mistakeCount > 0
                   ? `Last retake: ${countFixed(lastRetake.answers)} of ${mistakeCount} old mistakes fixed`
                   : "You took it again"}
-                <span className="font-normal text-ink-muted"> · {formatExamDay(lastRetake.createdAt.slice(0, 10))}</span>
+                <span className="font-normal text-ink-muted"> · {formatExamDay(studyDayKey(new Date(lastRetake.createdAt)))}</span>
               </p>
             ) : null}
             <Link

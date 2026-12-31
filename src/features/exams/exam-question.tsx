@@ -27,9 +27,11 @@ export function MistakeList({ mistakes, statuses }: { mistakes: ExamMistake[]; s
             <EnText as="p" className="text-sm text-ink-muted line-through decoration-danger/60">
               {mistake.userSentence}
             </EnText>
-            <EnText as="p" className="text-sm font-semibold text-ink">
-              {mistake.correctedSentence}
-            </EnText>
+            <InteractiveText
+              text={mistake.correctedSentence}
+              sourceType="speaking"
+              className="text-sm font-semibold text-ink [&_p]:m-0"
+            />
             <ArText as="p" className="text-sm text-ink-muted">
               {mistake.explanationAr}
             </ArText>
@@ -78,9 +80,7 @@ export function SaidAnswer({ label, answer }: { label: string; answer: string })
   return (
     <div className="space-y-1">
       <span className="text-xs font-semibold text-ink-muted">{label}</span>
-      <EnText as="p" className="whitespace-pre-line text-sm leading-relaxed text-ink">
-        {answer}
-      </EnText>
+      <InteractiveText text={answer} sourceType="speaking" className="text-sm leading-relaxed text-ink [&_p]:m-0" />
     </div>
   );
 }

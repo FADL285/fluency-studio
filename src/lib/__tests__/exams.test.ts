@@ -107,6 +107,13 @@ describe("save_exam", () => {
     expect(full).toMatchObject({ ...exam(), course: null, retakes: [] });
   });
 
+  it("logs a mistake once when two exams that share it are saved at the same time", async () => {
+    await Promise.all([call("save_exam", exam()), call("save_exam", exam({ title: "Mock exam" }))]);
+    expect(await getDb().select().from(schema.exams)).toHaveLength(2);
+    expect(await corrections()).toHaveLength(4);
+    expect((await cards()).every((card) => card.lookupStruggleCount === 0)).toBe(true);
+  });
+
   it("adds nothing twice when the exam was saved as a speaking practice before", async () => {
     await call("save_speaking_session", {
       topic: "Level 9 speaking exam",
@@ -139,6 +146,7 @@ describe("save_exam", () => {
     await call("save_exam", exam({ takenOn: "2020-01-01", title: "Old" }));
     expect((await call("get_speaking_plan")).lastExam).toBeNull();
     await call("save_exam", exam());
+    await call("save_exam", exam({ takenOn: "2099-01-01", title: "Wrong year", weakPoints: ["المستقبل"] }));
     expect((await call("get_speaking_plan")).lastExam).toEqual({
       title: "Level 9 speaking exam",
       weakPoints: ["الـ articles", "زمن الماضي"],
@@ -244,6 +252,8 @@ describe("checking a new answer", () => {
     } as ExamQuestion;
     expect(compareByText(question, "Yes, I am agree with you")).toEqual(["repeated", "fixed"]);
     expect(compareByText(question, "I agree, totally")).toEqual(["fixed", "repeated"]);
+    const walk = { mistakes: [{ userSentence: "go for walk", correctedSentence: "go for a walk" }] } as ExamQuestion;
+    expect(compareByText(walk, "I go for a walk every day, but sometimes I go for walk after work.")).toEqual(["repeated"]);
     expect(compareByText(question, "I disagree")).toEqual(["not_used", "not_used"]);
   });
 });

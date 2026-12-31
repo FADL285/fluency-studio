@@ -1,18 +1,25 @@
 import type { ExamQuestion, OldMistakeStatus, RetakeAnswer } from "@/lib/exams/schemas";
 
 const plain = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, " ").trim()} `;
-const says = (answer: string, sentence: string) => plain(sentence).trim() !== "" && plain(answer).includes(plain(sentence));
 
 /** What can be told without the AI: only a mistake or its correction said word for word. */
 export function compareByText({ mistakes }: ExamQuestion, answer: string): OldMistakeStatus[] {
   return mistakes.map(({ userSentence, correctedSentence }) => {
-    // The longer sentence first: "I am agree" also holds "I am".
+    // The longer sentence first, then the other in what is left: "I am agree" also holds "I am".
     const inOrder: [string, OldMistakeStatus][] = [
       [correctedSentence, "fixed"],
       [userSentence, "repeated"],
     ];
     inOrder.sort(([a], [b]) => b.length - a.length);
-    return inOrder.find(([sentence]) => says(answer, sentence))?.[1] ?? "not_used";
+    let rest = plain(answer);
+    const found = inOrder.flatMap(([sentence, status]) => {
+      const words = plain(sentence);
+      if (!words.trim() || !rest.includes(words)) return [];
+      rest = rest.replaceAll(words, " | ");
+      return [status];
+    });
+    // Said right once and wrong once is still a mistake.
+    return found.includes("repeated") ? "repeated" : (found[0] ?? "not_used");
   });
 }
 

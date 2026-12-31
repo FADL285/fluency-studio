@@ -4,14 +4,15 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Keyboard, Loader2, Mic, RotateCcw, Square } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
-import { ArText, EnText } from "@/components/layout/bidi-text";
+import { InteractiveText } from "@/components/interactive-text/interactive-text";
+import { ArText } from "@/components/layout/bidi-text";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { courseRequest } from "@/features/courses/api";
 import { MistakeList, SaidAnswer, SuggestedAnswer } from "@/features/exams/exam-question";
-import { ExamLoadState } from "@/features/exams/load-state";
+import { ExamLoadState, isExamGone } from "@/features/exams/load-state";
 import { useRetake } from "@/features/exams/use-retake";
 import { toBase64, useVoiceRecorder, type Recording } from "@/features/speaking/use-voice-recorder";
 import { countFixed } from "@/lib/exams/compare";
@@ -41,24 +42,26 @@ export function ExamRetake({ examId }: { examId: string }) {
         <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
         <span className="truncate">{exam?.title ?? "Back to the exam"}</span>
       </Link>
-      {exam ? <Retake exam={exam} /> : <ExamLoadState error={error} onRetry={() => void refetch()} />}
+      {exam && !isExamGone(error) ? (
+        <Retake exam={exam} />
+      ) : (
+        <ExamLoadState error={error} onRetry={() => void refetch()} />
+      )}
     </div>
   );
 }
 
 function Retake({ exam }: { exam: ExamDto }) {
-  const { answers, addAnswer, save, saveState } = useRetake(exam.id);
+  const { answers, submitted, addAnswer, save, saveState } = useRetake(exam.id);
   const total = exam.questions.length;
   /** The first question without an answer, also after a refresh. */
   const [index, setIndex] = React.useState(() => {
     const open = exam.questions.findIndex((_, i) => !answers.some(({ question }) => question === i));
     return open === -1 ? total : open;
   });
-  const [ended, setEnded] = React.useState(false);
   const answer = answers.find(({ question }) => question === index);
 
   const finish = () => {
-    setEnded(true);
     void save();
   };
   const next = () => {
@@ -66,15 +69,15 @@ function Retake({ exam }: { exam: ExamDto }) {
     else finish();
   };
 
-  if (ended || index >= total) {
+  if (submitted || index >= total) {
     return <Result exam={exam} answers={answers} saveState={saveState} onSave={() => void save()} />;
   }
   return (
     <>
       <div className="space-y-2">
-        <p className="text-sm text-ink-muted">
+        <h1 className="text-sm text-ink-muted">
           Question {index + 1} of {total}
-        </p>
+        </h1>
         <Progress value={(answers.length / total) * 100} aria-label="Questions answered" />
       </div>
       <Question
@@ -165,9 +168,11 @@ function Question({
   return (
     <Card className="space-y-4 p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
-        <h1 className="min-w-0 font-display text-xl font-bold leading-snug text-ink">
-          <EnText>{question.question}</EnText>
-        </h1>
+        <InteractiveText
+          text={question.question}
+          sourceType="speaking"
+          className="min-w-0 font-display text-xl font-bold leading-snug text-ink [&_p]:m-0"
+        />
         <AudioButton
           text={question.question}
           size="sm"
@@ -204,7 +209,7 @@ function Question({
         <div className="space-y-3">
           {problem || error ? (
             <p role="alert" className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-ink">
-              {problem ? PROBLEMS[problem] : error}
+              {error ?? (problem ? PROBLEMS[problem] : null)}
             </p>
           ) : null}
           {showTyping ? (

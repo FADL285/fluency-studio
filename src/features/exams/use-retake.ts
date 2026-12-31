@@ -9,6 +9,8 @@ interface Draft {
   id: string;
   answers: RetakeAnswer[];
   activeMs: number;
+  /** Set once it was sent. The server may have it, so from then on it is only sent again as it is. */
+  submitted?: boolean;
 }
 
 const draftKey = (examId: string) => `exam-retake:${examId}`;
@@ -34,14 +36,7 @@ export function useRetake(examId: string) {
     lastRef.current = Date.now();
   }, []);
 
-  const addAnswer = (answer: RetakeAnswer) => {
-    const now = Date.now();
-    const next = {
-      ...draft,
-      answers: [...draft.answers.filter(({ question }) => question !== answer.question), answer],
-      activeMs: draft.activeMs + Math.min(MAX_ANSWER_MS, now - (lastRef.current ?? now)),
-    };
-    lastRef.current = now;
+  const keep = (next: Draft) => {
     setDraft(next);
     try {
       sessionStorage.setItem(draftKey(examId), JSON.stringify(next));
@@ -50,8 +45,19 @@ export function useRetake(examId: string) {
     }
   };
 
+  const addAnswer = (answer: RetakeAnswer) => {
+    const now = Date.now();
+    keep({
+      ...draft,
+      answers: [...draft.answers.filter(({ question }) => question !== answer.question), answer],
+      activeMs: draft.activeMs + Math.min(MAX_ANSWER_MS, now - (lastRef.current ?? now)),
+    });
+    lastRef.current = now;
+  };
+
   const save = async () => {
     setSaveState("saving");
+    keep({ ...draft, submitted: true });
     try {
       await courseRequest(`/api/exams/${examId}/retakes`, {
         method: "POST",
@@ -69,5 +75,5 @@ export function useRetake(examId: string) {
     }
   };
 
-  return { answers: draft.answers, addAnswer, save, saveState };
+  return { answers: draft.answers, submitted: draft.submitted === true, addAnswer, save, saveState };
 }
