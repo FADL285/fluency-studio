@@ -18,6 +18,12 @@ describe("LiveTranscript", () => {
     expect(hearLearner(transcript, {})).toBe(false);
   });
 
+  it("doesn't split a web address that comes in pieces", () => {
+    const transcript = new LiveTranscript();
+    for (const piece of ["Go to example.", "com.", "Then sign in."]) transcript.addFinished(piece);
+    expect(transcript.text).toBe("Go to example.com. Then sign in.");
+  });
+
   it("keeps a guess that was never finished when the call ends", () => {
     const transcript = new LiveTranscript();
     transcript.addFinished("Hello.");

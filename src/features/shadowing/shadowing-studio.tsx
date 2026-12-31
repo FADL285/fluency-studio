@@ -36,6 +36,7 @@ import type {
   MediaTranscriptSegmentDto,
   ShadowingEvaluationResult,
 } from "@/lib/media/types";
+import { takeSound } from "@/lib/media/one-sound";
 import { speak, stopSpeaking } from "@/lib/speech/device-voice";
 import { cn } from "@/lib/utils";
 
@@ -449,6 +450,7 @@ export function ShadowingStudio({
       return;
     }
 
+    takeSound(stopAllPlayback);
     stopAllPlayback();
     const sessionId = ++playbackSessionRef.current;
 
@@ -487,6 +489,7 @@ export function ShadowingStudio({
       stopAllPlayback();
       return;
     }
+    takeSound(stopAllPlayback);
     stopAllPlayback();
     const sessionId = ++playbackSessionRef.current;
     try {
@@ -513,6 +516,7 @@ export function ShadowingStudio({
       stopAllPlayback();
       return;
     }
+    takeSound(stopAllPlayback);
     stopAllPlayback();
     const sessionId = ++playbackSessionRef.current;
     setPlaybackPhase("playing_mine");
@@ -540,6 +544,7 @@ export function ShadowingStudio({
       return;
     }
 
+    takeSound(stopAllPlayback);
     stopAllPlayback();
     const sessionId = ++playbackSessionRef.current;
     setPlaybackPhase("comparing_native");
@@ -597,6 +602,7 @@ export function ShadowingStudio({
 
   const startRecording = async () => {
     if (!activeSegment) return;
+    takeSound(stopAllPlayback);
     stopAllPlayback();
     setMicError(null);
     setEvalError(null);

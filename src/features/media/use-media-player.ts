@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
+import { takeSound } from "@/lib/media/one-sound";
 import { lineAt, playbackSource, readYoutubeMessage } from "@/lib/media/playback";
 import type { MediaItemDto } from "@/lib/media/types";
 import { speak, stopSpeaking } from "@/lib/speech/device-voice";
@@ -57,10 +58,7 @@ export function useMediaPlayer(item: MediaItemDto) {
   /** Until then, a video that starts was asked to before the learner chose something else. */
   const ignoreStartUntilRef = React.useRef(0);
 
-  const totalDurationSec = Math.max(
-    recordingSec ?? Math.max(segments.at(-1)?.endSec ?? 0, item.durationSec ?? 0),
-    30,
-  );
+  const totalDurationSec = recordingSec ?? Math.max(segments.at(-1)?.endSec ?? 0, item.durationSec ?? 0, 30);
 
   const moveClock = React.useCallback((sec: number) => {
     timeRef.current = sec;
@@ -96,6 +94,7 @@ export function useMediaPlayer(item: MediaItemDto) {
   /** Reads one line aloud. Anything recorded is paused first. */
   const readLine = React.useCallback(
     (text: string) => {
+      takeSound(stop);
       pauseRecording();
       if (source !== "voice") setIsPlaying(false);
       const line = text.trim();
@@ -156,6 +155,7 @@ export function useMediaPlayer(item: MediaItemDto) {
           commandVideo("pauseVideo");
         } else if (started) {
           cancelVideoStart();
+          takeSound(stop);
           // It may be the video's own button, while the voice was reading.
           stopSpeaking();
           spokenLineRef.current = null;
@@ -174,7 +174,7 @@ export function useMediaPlayer(item: MediaItemDto) {
       videoPlayingRef.current = false;
       window.removeEventListener("message", onMessage);
     };
-  }, [cancelVideoStart, commandVideo, item.id, item.youtubeVideoId, moveClock, source]);
+  }, [cancelVideoStart, commandVideo, item.id, item.youtubeVideoId, moveClock, source, stop]);
 
   // The clock of a lesson read by the device voice.
   React.useEffect(() => {
@@ -207,6 +207,7 @@ export function useMediaPlayer(item: MediaItemDto) {
   };
 
   const play = () => {
+    takeSound(stop);
     stopSpeaking();
     setIsPlaying(true);
     if (source === "audio" && audioRef.current) {
@@ -256,7 +257,11 @@ export function useMediaPlayer(item: MediaItemDto) {
       if (audioRef.current) audioRef.current.playbackRate = next;
       commandVideo("setPlaybackRate", [next]);
     },
-    readLine,
+    /** Reads one line on its own: the lesson doesn't go on after it. */
+    readLine: (text: string) => {
+      stop();
+      readLine(text);
+    },
     /**
      * Reads a line, and the lesson goes on from there when the voice reads it all. A recording
      * stays where it is: pasted text has no exact times in it.
@@ -275,7 +280,11 @@ export function useMediaPlayer(item: MediaItemDto) {
     audioRef,
     audioProps: {
       onPlaying: () => setAudioOn(true),
-      onPause: () => setAudioOn(false),
+      onPause: ({ currentTarget }: React.SyntheticEvent<HTMLAudioElement>) => {
+        setAudioOn(false);
+        // A phone call or unplugged headphones pause it too. It may be playing again by now.
+        if (source === "audio" && currentTarget.paused) setIsPlaying(false);
+      },
       onWaiting: () => setAudioOn(false),
       onError: () => {
         setAudioOn(false);

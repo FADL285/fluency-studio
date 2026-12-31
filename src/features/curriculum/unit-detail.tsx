@@ -237,7 +237,9 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
       }
 
       setUnit(body.unit);
-      toast.success("Unit marked as in progress.");
+      toast.success(
+        body.unit.status === "completed" ? "You already finished this unit." : "Unit marked as in progress.",
+      );
     } catch {
       toast.error("Network error while updating unit status.");
     } finally {

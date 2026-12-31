@@ -163,4 +163,29 @@ test("an imported video plays alone, and its own time moves the lesson", async (
   await page.getByRole("button", { name: /^Clip 3/ }).click();
   await expect(video).toHaveText("1212");
   expect(await spoken()).toEqual(["Sure, anything to eat with that?"]);
+
+  // Sounds outside the player: the video makes way for them too, and they make way for it.
+  const play = page.getByRole("button", { name: "Play media audio" });
+  await play.click();
+  await expect(video).toHaveText("12121");
+  await page.getByRole("tab", { name: "Shadowing Studio" }).click();
+  await page.getByRole("button", { name: /^(Loop|Play) Native/ }).click();
+  await expect(video).toHaveText("121212");
+  expect(await spoken()).toEqual(["Good morning, what can I get you?"]);
+  await play.click();
+  await expect(video).toHaveText("1212121");
+  expect(await spoken()).toEqual([]);
+  await expect(page.getByRole("button", { name: /^(Loop|Play) Native/ })).toBeVisible();
+});
+
+test("a dictation sentence is read alone, without the lesson going on after it", async ({ page }) => {
+  await addVoice(page);
+  await page.goto("/media/media-bridge-b1-culips-cafe");
+  await page.getByRole("tab", { name: "Dictation Mode" }).click();
+  await page.getByRole("button", { name: "Play media audio" }).click();
+  await expect(page.getByRole("button", { name: "Pause playback" })).toBeVisible();
+  await page.getByRole("button", { name: /^Play Segment/ }).click();
+  await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
+  await page.waitForTimeout(4_000);
+  await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
 });

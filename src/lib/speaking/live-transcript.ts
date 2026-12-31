@@ -13,7 +13,7 @@ export class LiveTranscript {
   private guess = "";
 
   addFinished(piece: string): void {
-    const startsSentence = /[.!?]$/.test(this.finished) && /^\p{L}/u.test(piece);
+    const startsSentence = /[.!?]$/.test(this.finished) && /^[\p{Lu}\p{Lo}]/u.test(piece);
     this.finished += startsSentence ? ` ${piece}` : piece;
     this.guess = "";
   }
