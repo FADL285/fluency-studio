@@ -13,7 +13,17 @@ test("a word added from a lesson counts at once, and is still marked after a rel
   const saved = page.getByRole("button", { name: `${term} is in your review` });
   await expect(saved).toBeDisabled();
 
-  // Adding it again would count as having looked it up again.
+  // Adding it again would count as having looked it up again, so nothing can be added
+  // before the list of saved words is here.
+  await page.evaluate(() => indexedDB.databases().then((all) => all.forEach(({ name }) => indexedDB.deleteDatabase(name!))));
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/vocab/terms", async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.reload();
+  await expect(page.getByRole("button", { name: `Add ${term} to review` })).toBeDisabled();
+  answer();
   await expect(saved).toBeDisabled();
 });

@@ -35,9 +35,12 @@ export async function saveWordToReview(word: NewWord): Promise<CaptureResponse> 
   return body;
 }
 
-/** Whether a word is in the learner's vault already, wherever it was saved. */
-export function useIsWordSaved(): (term: string) => boolean {
-  const { data } = useStudyQuery({
+/**
+ * Whether a word is in the learner's vault already, wherever it was saved. Undefined until the list
+ * is here. If the list can't load, no word counts as saved, so the learner can still add one.
+ */
+export function useIsWordSaved(): (term: string) => boolean | undefined {
+  const { data, isPending } = useStudyQuery({
     queryKey: queryKeys.savedTerms(),
     queryFn: async ({ signal }) =>
       (
@@ -49,6 +52,6 @@ export function useIsWordSaved(): (term: string) => boolean {
   });
   return React.useMemo(() => {
     const saved = new Set(data);
-    return (term) => saved.has(normalizeLemma(term));
-  }, [data]);
+    return (term) => (isPending ? undefined : saved.has(normalizeLemma(term)));
+  }, [data, isPending]);
 }

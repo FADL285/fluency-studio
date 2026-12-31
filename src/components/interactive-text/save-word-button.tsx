@@ -17,7 +17,8 @@ interface SaveWordButtonProps extends Pick<ButtonProps, "variant" | "size" | "cl
 export function SaveWordButton({ word, variant = "soft", size = "sm", className }: SaveWordButtonProps) {
   const [saving, setSaving] = React.useState(false);
   const [added, setAdded] = React.useState<string | null>(null);
-  const saved = useIsWordSaved()(word.term) || added === word.term;
+  const inVault = useIsWordSaved()(word.term);
+  const saved = inVault || added === word.term;
 
   const save = async () => {
     setSaving(true);
@@ -38,7 +39,7 @@ export function SaveWordButton({ word, variant = "soft", size = "sm", className 
       variant={saved ? "ghost" : variant}
       size={size}
       className={className}
-      disabled={saving || saved}
+      disabled={saving || saved || inVault === undefined}
       aria-label={saved ? `${word.term} is in your review` : `Add ${word.term} to review`}
       onClick={() => void save()}
     >
