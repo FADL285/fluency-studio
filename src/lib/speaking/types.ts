@@ -39,6 +39,9 @@ export interface SpeakingCorrectionDto {
   createdAt: string;
 }
 
+/** Two words that differ only in the sound: the one that has it, then the one it gets mixed up with. */
+export type SoundPair = readonly [withSound: string, mixedUpWith: string];
+
 export interface WeakSoundRecordDto {
   id: string;
   phonemeOrPattern: string;
@@ -47,8 +50,25 @@ export interface WeakSoundRecordDto {
   tipAr: string;
   errorCount: number;
   masteryScore: number;
+  /** Empty for a sound that no pair of words shows, like word stress. */
+  pairs: SoundPair[];
   drillSentences: string[];
   lastPracticedAt: string | null;
+}
+
+/** One word of a recording, as the AI heard it. */
+export interface CheckedWord {
+  word: string;
+  right: boolean;
+  /** What it sounded like instead, when the AI could tell. */
+  heardAs: string | null;
+}
+
+export interface SoundCheckDto {
+  words: CheckedWord[];
+  /** Share of the words that came out right, 0 to 100. */
+  score: number;
+  tipAr: string | null;
 }
 
 export interface JournalEntryDto {

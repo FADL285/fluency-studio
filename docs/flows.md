@@ -264,6 +264,11 @@ errors add up on one row.
   rule-based report used when the AI is down add nothing.
 - An error lowers the sound's mastery. Only a drill sets its last practice date
   and raises mastery.
+- A sound drill (`lib/speaking/sound-check.ts`) is practice, so a wrong word there moves
+  mastery and adds no error. For single words the AI is not told what the learner was
+  asked to say: it picks the word it heard from each pair, and the app compares. Telling
+  pairs apart by ear is a warm-up with the device voice: no AI, nothing saved.
+- When the AI can't listen, a drill has no score. The learner says how it went instead.
 - In Local Demo Mode the sample report stands in for the AI, so its sounds are
   counted.
 
