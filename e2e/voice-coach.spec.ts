@@ -24,6 +24,10 @@ async function fakeVoiceAndMicrophone(page: Page) {
         },
       },
     });
+    window.Audio = class {
+      play = async () => {};
+      pause = () => {};
+    } as unknown as typeof Audio;
     window.MediaRecorder = class {
       static isTypeSupported = () => true;
       state = "inactive";
@@ -167,6 +171,11 @@ test.describe("speaking", () => {
     await expect(sound.getByText("sounded like sink")).toBeVisible();
     await expect(sound.getByText("How did it sound?")).toBeHidden();
     await expect(sound.getByText("91%")).toBeVisible();
+    // One sound at a time: the word stops the learner's own recording.
+    await sound.getByRole("button", { name: "Hear yourself" }).click();
+    await expect(sound.getByRole("button", { name: "Stop" })).toBeVisible();
+    await sound.getByRole("button", { name: /pronunciation for/ }).click();
+    await expect(sound.getByRole("button", { name: "Hear yourself" })).toBeVisible();
     await sound.getByRole("button", { name: "Next" }).click();
     await expect(sound.getByText("Read this sentence")).toBeVisible();
   });

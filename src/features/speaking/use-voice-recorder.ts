@@ -1,5 +1,6 @@
 import * as React from "react";
 import { toast } from "sonner";
+import { takeSound } from "@/lib/media/one-sound";
 
 const MIME_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
 /** Shorter than this is a slip of the finger, not a word. */
@@ -136,6 +137,7 @@ export function useVoiceRecorder(maxSeconds: number, onRecorded: (recording: Rec
       stopPlaying();
       toast.error("Could not play back your recording.");
     };
+    takeSound(stopPlaying);
     audioRef.current = audio;
     audio.onended = stopPlaying;
     audio.onerror = failed;
