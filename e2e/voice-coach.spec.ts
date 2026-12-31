@@ -169,9 +169,20 @@ test.describe("speaking", () => {
     const sound = await openSound(page);
     await sound.getByRole("button", { name: "Skip to speaking" }).click();
     await sound.getByRole("button", { name: "Record yourself" }).click();
+    // The first answer gets lost, so the second tap says what the page knew before: it must not count twice.
+    const sent: object[] = [];
+    await page.route("**/api/speaking/weak-sounds", (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      sent.push(route.request().postDataJSON());
+      return sent.length === 1 ? route.abort() : route.continue();
+    });
+    await sound.getByRole("button", { name: /^Perfect/ }).click();
+    await expect(sound.getByRole("button", { name: /^Perfect/ })).toBeEnabled();
     const drill = page.waitForResponse((response) => response.url().endsWith("/api/speaking/weak-sounds") && response.request().method() === "POST");
     await sound.getByRole("button", { name: /^Perfect/ }).click();
     expect((await drill).ok()).toBe(true);
+    expect(sent[0]).not.toHaveProperty("retryAfter");
+    expect(sent[1]).toHaveProperty("retryAfter");
     await expect(page.getByText("How did it sound?")).toBeHidden();
   });
 
@@ -179,8 +190,13 @@ test.describe("speaking", () => {
     await page.addInitScript(() => Object.defineProperty(navigator, "mediaDevices", { value: undefined }));
     let answer = () => {};
     await page.route("**/api/speaking/weak-sounds", async (route) => {
-      if (route.request().method() === "POST") await new Promise<void>((resolve) => (answer = resolve));
-      await route.continue();
+      if (route.request().method() !== "POST") return route.continue();
+      const { id } = route.request().postDataJSON();
+      await new Promise<void>((resolve) => (answer = resolve));
+      const { weakSounds } = await (await page.request.get("/api/speaking/weak-sounds")).json();
+      return route.fulfill({
+        json: { weakSounds: weakSounds.map((item: { id: string }) => (item.id === id ? { ...item, masteryScore: 97 } : item)) },
+      });
     });
     const sound = await openSound(page);
     await sound.getByRole("button", { name: "Skip to speaking" }).click();
@@ -191,8 +207,7 @@ test.describe("speaking", () => {
     const other = page.getByRole("button", { name: /Voiced Labiodental V/ });
     await other.click();
     answer();
-    // The first rating is only shown once its answer was handled.
-    await expect(sound.getByText("0%", { exact: true })).toBeHidden();
+    await expect(sound.getByText("97%")).toBeVisible();
     await expect(other).toHaveAttribute("aria-expanded", "true");
   });
 

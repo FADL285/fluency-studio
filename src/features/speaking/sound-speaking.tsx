@@ -115,6 +115,7 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
   const [prompt, setPrompt] = React.useState(() => sayPrompt(sound, 0));
   const [state, setState] = React.useState<CheckState>({ status: "idle" });
   const [rating, setRating] = React.useState(false);
+  const [ratingFailed, setRatingFailed] = React.useState(false);
   const requestRef = React.useRef<AbortController | null>(null);
 
   /** The drill is still open: a rating that arrives later must not close another one. */
@@ -129,7 +130,7 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
   }, []);
 
   /** A failed try may have been saved before its answer got lost, so it must not count twice. */
-  const retryAfter = state.status === "failed" ? sound.lastPracticedAt : undefined;
+  const retryAfter = ratingFailed || state.status === "failed" ? sound.lastPracticedAt : undefined;
 
   const check = async ({ blob }: Recording, again?: string | null) => {
     const request = new AbortController();
@@ -162,11 +163,13 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
   const cannotCheck = problem === "unsupported" || problem === "blocked" || (state.status === "failed" && !state.silent);
 
   const record = () => {
+    setRatingFailed(false);
     setState({ status: "idle" });
     void recorder.start();
   };
 
   const next = () => {
+    setRatingFailed(false);
     recorder.discard();
     setState({ status: "idle" });
     setTurn(turn + 1);
@@ -183,6 +186,7 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save this drill.");
       setRating(false);
+      setRatingFailed(true);
     }
   };
 
