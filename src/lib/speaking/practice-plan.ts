@@ -3,6 +3,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { getLessonItemIds } from "@/lib/courses/store";
 import { STUDY_TIME_ZONE } from "@/lib/daily-plan/activity";
 import { getDb, schema } from "@/lib/db";
+import { getLastExamWeakPoints } from "@/lib/exams/store";
 import { startOfDayInTimeZone } from "@/lib/fsrs/daily-limit";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import { findStrugglingWords } from "@/lib/fsrs/struggling-words";
@@ -20,6 +21,8 @@ export interface PracticePlan {
   grammar: { title: string; explanationAr: string; example: string | null }[];
   mistakes: { userSentence: string; correctedSentence: string; explanationAr: string }[];
   weakSounds: { sound: string; exampleWord: string; tipAr: string }[];
+  /** What the last exam showed they should work on, when it was in the last two months. */
+  lastExam: { title: string; weakPoints: string[] } | null;
   /**
    * Set after the first conversation of the study day, when there is a lesson: the learner talks
    * about the same things again, now with the corrected sentences.
@@ -62,7 +65,7 @@ export async function getPracticePlan(
 ): Promise<PracticePlan | null> {
   const db = getDb();
   const { vocabItems, fsrsCards, grammarNotes, speakingCorrections, speakingSessions, pronunciationWeaknesses } = schema;
-  const [lesson, vocab, cards, corrections, sounds, sessions] = await Promise.all([
+  const [lesson, vocab, cards, corrections, sounds, sessions, lastExam] = await Promise.all([
     getLessonItemIds(userId, lessonId),
     db
       .select({
@@ -103,6 +106,7 @@ export async function getPracticePlan(
       .where(eq(speakingSessions.userId, userId))
       .orderBy(desc(speakingSessions.createdAt))
       .limit(RECENT_SESSIONS),
+    getLastExamWeakPoints(userId),
   ]);
   if (lessonId && !lesson) return null;
 
@@ -193,6 +197,7 @@ export async function getPracticePlan(
     weakSounds: sounds
       .filter((row) => row.errorCount > 0)
       .map((row) => ({ sound: row.phonemeOrPattern, exampleWord: row.exampleWord, tipAr: row.tipAr })),
+    lastExam,
     secondRound: isSecondRound
       ? {
           topic: first.topic,
@@ -232,6 +237,7 @@ export async function coachPlanInstructions(userId: string, conversationId?: str
     plan.grammar.length > 0 && `- Grammar to get them to use: ${plan.grammar.map((rule) => rule.title).join("; ")}`,
     plan.mistakes.length > 0 &&
       `- Mistakes they made before: ${pairs(plan.mistakes)}`,
+    plan.lastExam && `- Weak points in their last exam (${plan.lastExam.title}): ${plan.lastExam.weakPoints.join("; ")}`,
     secondRound && `- What they said in their first conversation today: ${secondRound.learnerSaid}`,
     secondRound &&
       secondRound.corrections.length > 0 &&

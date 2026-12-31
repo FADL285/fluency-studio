@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, GraduationCap, Loader2, Plus } from "lucide-react";
+import { ArrowRight, ClipboardCheck, GraduationCap, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { ArText } from "@/components/layout/bidi-text";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -89,6 +89,7 @@ export function CoursesHub() {
             </ArText>
           </div>
           <NewCourseForm onCreated={handleCreated} autoFocus={false} />
+          <ExamsLink />
         </CardContent>
       </Card>
     );
@@ -153,7 +154,24 @@ export function CoursesHub() {
           </li>
         ))}
       </ul>
+      <ExamsLink />
     </div>
+  );
+}
+
+function ExamsLink() {
+  return (
+    <Link
+      href="/exams"
+      className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-left transition-colors hover:border-border-strong hover:bg-surface-muted"
+    >
+      <ClipboardCheck className="size-5 shrink-0 text-primary" aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold text-ink">My exams</span>
+        <span className="block text-xs text-ink-muted">See your results and take an exam again</span>
+      </span>
+      <ArrowRight className="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
+    </Link>
   );
 }
 

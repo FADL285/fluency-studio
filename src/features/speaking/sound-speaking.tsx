@@ -7,7 +7,7 @@ import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
-import { useVoiceRecorder, type Recording, type RecorderProblem } from "@/features/speaking/use-voice-recorder";
+import { toBase64, useVoiceRecorder, type Recording, type RecorderProblem } from "@/features/speaking/use-voice-recorder";
 import { sayPrompt } from "@/lib/speaking/sound-rounds";
 import type { SoundCheckDto, WeakSoundRecordDto } from "@/lib/speaking/types";
 import { stopSpeaking } from "@/lib/speech/device-voice";
@@ -39,15 +39,6 @@ interface Answer {
   weakSounds?: WeakSoundRecordDto[];
   error?: string;
   silent?: boolean;
-}
-
-function toBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split("base64,")[1] ?? "");
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read the recording."));
-    reader.readAsDataURL(blob);
-  });
 }
 
 /** Throws when the server gave no answer of its own. Then, and only then, the try may be saved. */

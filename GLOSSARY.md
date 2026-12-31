@@ -16,6 +16,10 @@ Words that mean one exact thing in this app, and the module that decides it.
 - **Lesson quiz**: up to eight questions on one lesson after its cards were met in Review.
   It is not a review: a missed item only pulls its card closer. Built in
   `src/lib/courses/quiz.ts`, saved in `src/lib/courses/quiz-store.ts`.
+- **Exam**: a test the learner took elsewhere, kept with its questions and answers. EF SET,
+  IELTS and placement results are level tests, not exams. Decided in `src/lib/exams/store.ts`.
+- **Retake**: an exam's questions answered again, compared with the first time. It counts as
+  speaking practice. Compared in `src/lib/exams/ai.ts` and `src/lib/exams/compare.ts`.
 - **Second round**: the second conversation of a study day that has a lesson. It returns to
   the first one, so the learner says it again with the corrections. Decided in
   `src/lib/speaking/practice-plan.ts`; Today's count is in `src/lib/daily-plan/next-step.ts`.

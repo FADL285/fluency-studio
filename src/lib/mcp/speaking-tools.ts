@@ -79,7 +79,7 @@ export function registerSpeakingTools(server: McpServer, userId: string): void {
     {
       title: "Get Today's Speaking Plan",
       description:
-        "Get what the learner should practice speaking now: the topic, words and grammar of the lesson they are studying today, words they struggle with, mistakes to stop repeating and weak sounds. After their first conversation of the day it also returns secondRound: what they said and the corrections, to talk about the same things again and say them better. Call it when they want to practice speaking or ask what to talk about, then hold the conversation yourself.",
+        "Get what the learner should practice speaking now: the topic, words and grammar of the lesson they are studying today, words they struggle with, mistakes to stop repeating, weak sounds and the weak points of their last exam. After their first conversation of the day it also returns secondRound: what they said and the corrections, to talk about the same things again and say them better. Call it when they want to practice speaking or ask what to talk about, then hold the conversation yourself.",
       inputSchema: z.object({
         lessonId: z
           .string()

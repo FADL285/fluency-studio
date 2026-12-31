@@ -14,6 +14,10 @@ export const queryKeys = {
   /** Today's lesson and words for the speaking coach, from /api/speaking/plan. */
   speakingPlan: (conversationId?: string) =>
     conversationId ? (["speaking-plan", conversationId] as const) : (["speaking-plan"] as const),
+  /** Exams and level tests from /api/exams. */
+  exams: () => ["exams"] as const,
+  /** One exam with its retakes, from /api/exams/[examId]. */
+  exam: (examId: string) => ["exams", examId] as const,
   /** Daily reminder settings from /api/reminders (not persisted: depends on this device). */
   reminders: () => ["reminders"] as const,
 };
@@ -28,4 +32,4 @@ export const PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
 ]);
 
 /** Roots whose data changes when the learner saves, reviews or deletes study items. */
-export const STUDY_DATA_ROOTS = ["me", "vocab", "grammar", "progress", "speaking-plan", "saved-terms"] as const;
+export const STUDY_DATA_ROOTS = ["me", "vocab", "grammar", "progress", "speaking-plan", "saved-terms", "exams"] as const;

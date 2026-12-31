@@ -207,7 +207,7 @@ and an id that already has another result is refused.
 
 The daily goal, the streak and the minutes on Today and Progress come from one
 query over saved rows (`studyEvents` in `lib/daily-plan/activity.ts`): reviews,
-conversations, journal entries, Media listening and lesson quizzes. Nothing keeps
+conversations, journal entries, exam retakes, Media listening and lesson quizzes. Nothing keeps
 a separate counter, so the totals cannot drift. See
 [ADR 0011](adr/0011-study-time-from-saved-activity.md).
 
@@ -219,6 +219,21 @@ total that couldn't be saved waits on the device, filed under the learner who
 listened (`lib/media/listening-outbox.ts`), and is sent when the app opens or is
 back online. A row belongs to one Cairo day and starts a new one at midnight. It is
 sent as "how long ago it began", so a device with a wrong clock cannot move it to another day.
+
+## Taking an exam again
+
+An exam taken elsewhere is saved once per title and day (`lib/exams/store.ts`), from the
+page or by an assistant with `save_exam`. On the page the AI reads the pasted text, PDF
+or photo (`/api/exams/read`) and nothing is saved until the learner has checked it. The
+exam's mistakes are logged with the other speaking corrections, except those already
+there: the same exam may have been saved as a speaking practice before.
+
+A retake asks the same questions one at a time. `/api/exams/[examId]/answer` compares each
+answer with the exam's and says for every old mistake whether it is fixed, made again or
+did not come up. Without the AI a typed answer still counts, with only what the text itself
+shows; a recording is refused. The answers stay in the tab until the retake is saved, and
+its id is made before that, so a repeated save changes nothing. The weak points of the last
+exam, for two months, are part of the speaking plan.
 
 ## Practicing speaking
 

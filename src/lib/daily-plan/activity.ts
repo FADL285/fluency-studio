@@ -56,10 +56,10 @@ export function reviewMsToMinutes(totalMs: number): number {
 
 /**
  * Everything the learner did, as rows of `at`, `ms` and `kind`: card reviews ('review'),
- * conversations and journal entries ('speaking'), and lessons heard in Media ('listening').
+ * conversations, journal entries and exam retakes ('speaking'), and lessons heard in Media ('listening').
  */
 export function studyEvents(userId: string) {
-  const { reviewLogs: r, speakingSessions: s, journalEntries: j, listeningSessions: l, lessonQuizzes: q } = schema;
+  const { reviewLogs: r, speakingSessions: s, journalEntries: j, listeningSessions: l, lessonQuizzes: q, examRetakes: e } = schema;
   return sql`(
     select ${r.reviewedAt} as at, least(coalesce(${r.durationMs}, ${DEFAULT_REVIEW_MS}::integer), ${MAX_REVIEW_MS}::integer) as ms, 'review' as kind
       from ${r} where ${r.userId} = ${userId}
@@ -71,17 +71,19 @@ export function studyEvents(userId: string) {
     select ${l.createdAt}, ${l.durationSec} * 1000, 'listening' from ${l} where ${l.userId} = ${userId}
     union all
     select ${q.createdAt}, ${q.durationSec} * 1000, 'quiz' from ${q} where ${q.userId} = ${userId}
+    union all
+    select ${e.createdAt}, ${e.durationSec} * 1000, 'speaking' from ${e} where ${e.userId} = ${userId}
   ) as study_events`;
 }
 
-/** What the learner finished since `since`. Conversations and journal entries both count as talks. */
+/** What the learner finished since `since`. Conversations, journal entries and exam retakes count as talks. */
 export async function countTalksSince(
   db: AppDatabase,
   userId: string,
   since: Date,
 ): Promise<{ talks: number; conversations: number }> {
-  const { speakingSessions, journalEntries } = schema;
-  const [[sessions], [entries]] = await Promise.all([
+  const { speakingSessions, journalEntries, examRetakes } = schema;
+  const [[sessions], [entries], [retakes]] = await Promise.all([
     db
       .select({ total: count() })
       .from(speakingSessions)
@@ -90,9 +92,13 @@ export async function countTalksSince(
       .select({ total: count() })
       .from(journalEntries)
       .where(and(eq(journalEntries.userId, userId), gte(journalEntries.createdAt, since))),
+    db
+      .select({ total: count() })
+      .from(examRetakes)
+      .where(and(eq(examRetakes.userId, userId), gte(examRetakes.createdAt, since))),
   ]);
   const conversations = Number(sessions.total);
-  return { talks: conversations + Number(entries.total), conversations };
+  return { talks: conversations + Number(entries.total) + Number(retakes.total), conversations };
 }
 
 export interface StudyActivity {
