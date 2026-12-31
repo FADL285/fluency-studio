@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
 import { fetchJson } from "@/lib/query/fetch-json";
 import { queryKeys } from "@/lib/query/keys";
+import { useStudyQuery } from "@/lib/query/use-study-query";
 import type { PracticePlan } from "@/lib/speaking/practice-plan";
 
 /**
@@ -8,7 +8,7 @@ import type { PracticePlan } from "@/lib/speaking/practice-plan";
  * finished conversation that the learner carries on.
  */
 export function usePracticePlan(conversationId?: string): PracticePlan | null {
-  const { data } = useQuery({
+  const { data } = useStudyQuery({
     queryKey: queryKeys.speakingPlan(conversationId),
     queryFn: ({ signal }) =>
       fetchJson<{ plan: PracticePlan | null }>(`/api/speaking/plan${conversationId ? `?conversationId=${conversationId}` : ""}`, {

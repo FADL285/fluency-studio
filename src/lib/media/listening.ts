@@ -56,18 +56,3 @@ export class ListeningLog {
     if (row) row.savedSec = Math.max(row.savedSec, durationSec);
   }
 }
-
-/**
- * Reads whether the video is playing from a message of the embedded YouTube player, or null when
- * the message says nothing about it.
- */
-export function youtubePlaying(data: unknown): boolean | null {
-  try {
-    const message = typeof data === "string" ? JSON.parse(data) : data;
-    // The state comes alone after a change, and inside the details at the start.
-    const state = message?.event === "onStateChange" ? message.info : message?.info?.playerState;
-    return typeof state === "number" ? state === 1 : null;
-  } catch {
-    return null;
-  }
-}

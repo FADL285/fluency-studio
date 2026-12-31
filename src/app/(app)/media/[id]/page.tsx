@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ListeningLadder } from "@/features/media/listening-ladder";
 import { DEMO_USER, getCurrentUser } from "@/lib/auth/session";
 import { getMediaItemById } from "@/lib/media/store";
+
+export const metadata: Metadata = { title: "Listening lesson" };
 
 export const dynamic = "force-dynamic";
 

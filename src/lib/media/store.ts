@@ -655,6 +655,8 @@ export async function ingestAndSaveMedia(
         (item) => item.youtubeVideoId === videoId,
       );
       if (seedMatch) {
+        // Our own drill for this video, not what the video says.
+        usedSampleFallback = true;
         segments = seedMatch.segments;
       } else if (matchedChannel) {
         usedSampleFallback = true;

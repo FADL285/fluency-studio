@@ -57,3 +57,22 @@ test.describe("today's path", () => {
     await expect(path.getByRole("link", { name: /^Speak with the lesson's words Done/ })).toBeVisible();
   });
 });
+
+test("opening Today again keeps the page the server sent", async ({ page, context }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening), (?!there)/ })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  // The copy of the data on this device is saved a moment after it arrives.
+  await page.waitForTimeout(1_500);
+
+  // Slow enough for that copy to be back before the page itself is ready, as on a phone.
+  const devtools = await context.newCDPSession(page);
+  await devtools.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  for (let visit = 0; visit < 2; visit += 1) {
+    await page.reload();
+    await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening), (?!there)/ })).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});

@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { IeltsSuite, type IeltsTabKey } from "@/features/ielts/ielts-suite";
+
+export const metadata: Metadata = { title: "IELTS practice" };
 
 function normalizeTab(raw?: string | string[]): IeltsTabKey {
   const value = Array.isArray(raw) ? raw[0] : raw;

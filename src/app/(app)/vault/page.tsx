@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { VaultView, type VaultTabKey } from "@/features/flashcards/vault-view";
+
+export const metadata: Metadata = { title: "Review" };
 
 function normalizeTab(tab?: string): VaultTabKey {
   if (tab === "vocab" || tab === "grammar") {

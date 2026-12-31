@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
@@ -30,8 +31,6 @@ export interface TopBarProps {
   onOpenTutor?: () => void;
 }
 
-const emptySubscribe = () => () => {};
-
 export function TopBar({
   overallCefr,
   estimatedIeltsBand = 7.0,
@@ -42,11 +41,7 @@ export function TopBar({
 }: TopBarProps) {
   const { isDemoMode } = account;
   const { resolvedTheme, setTheme } = useTheme();
-  const mounted = React.useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
+  const mounted = useHydrated();
 
   const isDark = mounted && resolvedTheme === "dark";
 

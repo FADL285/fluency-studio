@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import type {
   BusinessWritingPrompt,
   CurriculumUnitDto,
@@ -296,38 +296,23 @@ export async function updateCurriculumProgressForUser(params: {
     })
     .onConflictDoNothing({ target: schema.curriculumUnits.id });
 
-  const [existing] = await db
-    .select()
-    .from(schema.curriculumProgress)
-    .where(
-      and(
-        eq(schema.curriculumProgress.userId, params.userId),
-        eq(schema.curriculumProgress.unitId, seedUnit.id),
-      ),
-    )
-    .limit(1);
-
-  if (existing) {
-    await db
-      .update(schema.curriculumProgress)
-      .set({
-        status: resolvedStatus,
-        percentComplete: resolvedPercent,
-        completedAt: resolvedStatus === "completed" ? now : null,
-        updatedAt: now,
-      })
-      .where(eq(schema.curriculumProgress.id, existing.id));
-  } else {
-    await db.insert(schema.curriculumProgress).values({
-      id: crypto.randomUUID(),
-      userId: params.userId,
-      unitId: seedUnit.id,
-      status: resolvedStatus,
-      percentComplete: resolvedPercent,
-      completedAt: resolvedStatus === "completed" ? now : null,
-      updatedAt: now,
-    });
-  }
+  const progress = {
+    status: resolvedStatus,
+    percentComplete: resolvedPercent,
+    completedAt: resolvedStatus === "completed" ? now : null,
+    updatedAt: now,
+  };
+  const saved = await db
+    .insert(schema.curriculumProgress)
+    .values({ id: crypto.randomUUID(), userId: params.userId, unitId: seedUnit.id, ...progress })
+    .onConflictDoUpdate({
+      target: [schema.curriculumProgress.userId, schema.curriculumProgress.unitId],
+      set: progress,
+      // A finished unit stays finished, also when it was finished a moment ago in another tab.
+      setWhere: resolvedStatus === "in_progress" ? ne(schema.curriculumProgress.status, "completed") : undefined,
+    })
+    .returning({ id: schema.curriculumProgress.id });
+  if (saved.length === 0) return getCurriculumUnitForUser({ userId: params.userId, unitId: seedUnit.id });
 
   // Keep per-process quizScore memoized for immediate UI display.
   const store = getGlobalStore();

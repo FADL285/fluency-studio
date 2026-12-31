@@ -100,6 +100,29 @@ describe("Audit P1 Launch Blocker Regressions (B1–B3)", () => {
       };
       expect(passBody.unit.status).toBe("completed");
       expect(passBody.unit.quizScore).toBe(100);
+
+      const retakeRes = await curriculumUnitPost(
+        new Request(`http://localhost/api/curriculum/${unitWithQuiz.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answers: failingAnswers }),
+        }),
+        { params: Promise.resolve({ unitId: unitWithQuiz.id }) },
+      );
+      const retakeBody = (await retakeRes.json()) as { unit: { status: string } };
+      expect(retakeBody.unit.status).toBe("completed");
+
+      // "Mark In Progress" in a tab that was opened before the unit was finished.
+      const staleTabRes = await curriculumUnitPost(
+        new Request(`http://localhost/api/curriculum/${unitWithQuiz.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "in_progress", percentComplete: 50 }),
+        }),
+        { params: Promise.resolve({ unitId: unitWithQuiz.id }) },
+      );
+      const staleTabBody = (await staleTabRes.json()) as { unit: { status: string; percentComplete: number } };
+      expect(staleTabBody.unit).toMatchObject({ status: "completed", percentComplete: 100 });
     });
   });
 

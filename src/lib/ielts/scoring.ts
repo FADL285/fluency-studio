@@ -269,7 +269,7 @@ export function rankWeaknessInsights(
   insights.push({
     id: "weakness-vocab",
     category: "vocab",
-    title: "High-Struggle & Lapsed FSRS Cards",
+    title: "Words you keep forgetting",
     summaryAr:
       vocabSignals.length > 0
         ? `${vocabSignals.join("، ")}. راجعهم في السياق دلوقتي قبل ما يضيعوا من الذاكرة.`
@@ -287,19 +287,21 @@ export function rankWeaknessInsights(
   const bandGap = Math.max(0.5, targetBand - input.lowestIeltsBand);
   const ieltsScore = Math.round(bandGap * 28 * 10) / 10;
   const criterionMeta = CRITERION_LABELS[input.lowestIeltsCriterion] ?? {
-    title: `IELTS Criterion: ${input.lowestIeltsCriterion}`,
+    title: "IELTS weakest criterion",
     adviceAr:
       "تركيز موجه على أضعف معيار في الـ IELTS هيرفع المعدل العام أسرع بكتير من المذاكرة العشوائية.",
   };
+
+  const criterionName = criterionMeta.title.replace(/^IELTS /, "");
 
   insights.push({
     id: "weakness-ielts",
     category: "ielts",
     title: `${criterionMeta.title} (Band ${input.lowestIeltsBand.toFixed(1)} → ${targetBand.toFixed(1)})`,
-    summaryAr: `أقل معيار عندك حالياً في الـ IELTS هو ${input.lowestIeltsCriterion} بسكور ${input.lowestIeltsBand.toFixed(1)} وهدفك ${targetBand.toFixed(1)}. ${criterionMeta.adviceAr}`,
+    summaryAr: `أقل معيار عندك حالياً في الـ IELTS هو ${criterionName} بسكور ${input.lowestIeltsBand.toFixed(1)} وهدفك ${targetBand.toFixed(1)}. ${criterionMeta.adviceAr}`,
     priorityScore: ieltsScore,
     exampleMistakes: [
-      `Current ${input.lowestIeltsCriterion}: Band ${input.lowestIeltsBand.toFixed(1)}`,
+      `Current ${criterionName}: Band ${input.lowestIeltsBand.toFixed(1)}`,
       `Target gap: -${Math.max(0, targetBand - input.lowestIeltsBand).toFixed(1)} bands`,
     ],
     recommendedAction: "Complete 1 timed Writing or Speaking drill in IELTS Studio",
@@ -322,7 +324,7 @@ export function rankWeaknessInsights(
   insights.push({
     id: "weakness-grammar",
     category: "grammar",
-    title: "Tense Accuracy & L1 Transfer Patterns",
+    title: "Tenses and prepositions",
     summaryAr:
       "في ترجمة سريعة من العربي بتظهر أخطاء في Present Perfect مع المدة (for/since) أو حروف الجر زي discuss about و I am agree. تدريب قصير في Grammar Notes هيقفل الغلطات دي نهائياً.",
     priorityScore: grammarScore,

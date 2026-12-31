@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { ImportSessionCard } from "@/features/courses/import-session";
+
+export const metadata: Metadata = { title: "Import words & grammar" };
 
 export default async function ImportPage({
   searchParams,

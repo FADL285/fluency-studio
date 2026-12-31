@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { QuickCaptureForm } from "@/features/capture/quick-capture-form";
+
+export const metadata: Metadata = { title: "Add a word" };
 
 export default async function CapturePage({
   searchParams,

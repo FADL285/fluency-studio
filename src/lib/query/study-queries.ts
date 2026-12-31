@@ -1,12 +1,13 @@
 "use client";
 
-import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { DailyPlanResponse } from "@/lib/daily-plan/summary";
 import type { UserProfileDto } from "@/lib/types/domain";
 import { rememberDeviceTimeZone } from "@/lib/fsrs/daily-limit";
 import { markerGeneration } from "@/lib/offline/page-cache";
 import { errorMessage, fetchJson } from "./fetch-json";
 import { queryKeys } from "./keys";
+import { useStudyQuery } from "./use-study-query";
 
 type ExtendedDailyPlanSummary = DailyPlanResponse;
 
@@ -89,7 +90,7 @@ export function meQueryOptions(client: QueryClient) {
 
 /** Profile and daily plan come from one cached /api/me request shared by the shell and pages. */
 export function useMeQuery() {
-  return useQuery(meQueryOptions(useQueryClient()));
+  return useStudyQuery(meQueryOptions(useQueryClient()));
 }
 
 /** The daily plan with its own error, so a failed plan never blanks the profile or vice versa. */

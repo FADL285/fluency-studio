@@ -1,9 +1,9 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import type { ProgressResponse } from "@/lib/progress/types";
 import { fetchJson } from "./fetch-json";
 import { queryKeys } from "./keys";
+import { useStudyQuery } from "./use-study-query";
 
 export interface ReminderSettingsResponse {
   enabled: boolean;
@@ -21,7 +21,7 @@ const PROGRESS_REFRESH_MS = 15 * 60_000;
 
 /** Today's goal, streak, history and forecast. Refreshed after every review via STUDY_DATA_ROOTS. */
 export function useProgressQuery() {
-  return useQuery({
+  return useStudyQuery({
     queryKey: queryKeys.progress(),
     // Only while the tab is visible (refetchIntervalInBackground defaults to false).
     refetchInterval: PROGRESS_REFRESH_MS,
@@ -34,7 +34,7 @@ export function useProgressQuery() {
 }
 
 export function useReminderSettingsQuery() {
-  return useQuery({
+  return useStudyQuery({
     queryKey: queryKeys.reminders(),
     queryFn: ({ signal }) =>
       fetchJson<ReminderSettingsResponse>("/api/reminders", {
