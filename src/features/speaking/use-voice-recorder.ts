@@ -14,6 +14,16 @@ export interface Recording {
 /** What stopped the learner from recording. `short`: tapped twice before saying anything. */
 export type RecorderProblem = "unsupported" | "blocked" | "short";
 
+/** The recording as the API takes it. */
+export function toBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split("base64,")[1] ?? "");
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read the recording."));
+    reader.readAsDataURL(blob);
+  });
+}
+
 function stopTracks(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop();
 }

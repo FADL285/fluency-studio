@@ -13,7 +13,7 @@ import type { CefrLevel } from "@/lib/types/domain";
 /** Only a session's most serious corrections become cards, so one talk can't flood the reviews. */
 export const MAX_CARDS_PER_SESSION = 3;
 
-const SEVERITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
+export const SEVERITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
 
 export interface AssistantSessionInput {
   topic: string;
@@ -43,8 +43,8 @@ export interface AssistantSessionResult {
 }
 
 /** Each correction once, as its most serious report, without the ones that change nothing. */
-function realCorrections(corrections: RuleBasedSpeakingUpgrade[]): RuleBasedSpeakingUpgrade[] {
-  const bySentence = new Map<string, RuleBasedSpeakingUpgrade>();
+export function realCorrections<T extends RuleBasedSpeakingUpgrade>(corrections: T[]): T[] {
+  const bySentence = new Map<string, T>();
   for (const item of corrections) {
     const key = normalizeLemma(item.correctedSentence);
     if (normalizeLemma(item.userSentence) === key) continue;

@@ -1,9 +1,11 @@
 import { sql } from "drizzle-orm";
+import type { ExamQuestion, RetakeAnswer } from "@/lib/exams/schemas";
 import type { IeltsAttemptDto } from "@/lib/ielts/types";
 import type { MediaItemDto } from "@/lib/media/types";
 import type { JournalEntryDto } from "@/lib/speaking/types";
 import {
   boolean,
+  date,
   doublePrecision,
   index,
   integer,
@@ -906,6 +908,48 @@ export const lessonQuizzes = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("lesson_quizzes_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** Exams the learner took elsewhere, such as at the end of a course level. */
+export const exams = pgTable(
+  "exams",
+  {
+    /** Made from the learner, title and day, so saving the same exam again never adds it twice. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    courseId: text("course_id").references(() => courses.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    takenOn: date("taken_on", { mode: "string" }).notNull(),
+    /** As it was given: "78/100", "Pass". Empty when there was none. */
+    score: text("score").notNull().default(""),
+    summaryAr: text("summary_ar").notNull().default(""),
+    strengths: jsonb("strengths").$type<string[]>().notNull().default([]),
+    weakPoints: jsonb("weak_points").$type<string[]>().notNull().default([]),
+    /** Never changed after saving: a retake points at them by position. */
+    questions: jsonb("questions").$type<ExamQuestion[]>().notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("exams_user_idx").on(t.userId, t.takenOn)],
+);
+
+/** An exam answered again, compared with the first time. */
+export const examRetakes = pgTable(
+  "exam_retakes",
+  {
+    /** Made by the page, so sending the same retake again never saves it twice. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Null once the exam is removed: the study time still counts. */
+    examId: text("exam_id").references(() => exams.id, { onDelete: "set null" }),
+    answers: jsonb("answers").$type<RetakeAnswer[]>().notNull(),
+    durationSec: integer("duration_sec").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("exam_retakes_user_idx").on(t.userId, t.createdAt)],
 );
 
 // ============================================================================

@@ -16,7 +16,8 @@ learner to rate more cards instead of using the words.
 - One query, `studyEvents` in `lib/daily-plan/activity.ts`, joins what the learner
   did into rows of time, duration and kind: card reviews (`review_logs`),
   conversations (`speaking_sessions`), journal entries (`journal_entries`), Media
-  listening (`listening_sessions`) and lesson quizzes (`lesson_quizzes`). The
+  listening (`listening_sessions`), lesson quizzes (`lesson_quizzes`) and exam
+  retakes (`exam_retakes`, counted as speaking). The
   goal, the streak, the progress page and `get_today_plan` all read it.
 - One review, conversation or quiz has a cap, so a page left open cannot inflate
   the minutes.
@@ -34,5 +35,5 @@ learner to rate more cards instead of using the words.
 
 - Totals still cannot drift, because they come from the saved rows.
 - A new kind of study needs one more branch in `studyEvents`.
-- The query reads all five tables, so a deploy that adds one must come after its
+- The query reads all six tables, so a deploy that adds one must come after its
   migration (see [Database](../database.md)).

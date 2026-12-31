@@ -24,6 +24,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | `/learn` & `/learn/[unitId]` | **Structured Curriculum, Idioms, Business Tech & Slang** | 52 seeded units: 30 A1–C2 units (Oxford 3000/5000, British Council, BBC Learning English, Cambridge CEFR), 7 Business English units for Software Engineers + Async Writing Coach, 6 US/UK Native Slang units (`work_safe` vs. `casual_only`), and 9 units of common idioms and binomials grouped by situation, each linked to its Cambridge Dictionary entry. |
 | `/courses/[courseId]` & `/lessons/[lessonId]` | **Your Own Courses** | Add a course you take elsewhere, then open each lesson to see its words and grammar rules. A lesson whose words and rules give at least three questions ends with a short quiz (`/lessons/[lessonId]/quiz`). `/courses` opens the **My course** tab of `/learn`. |
 | `/import` | **Lesson Import** | Paste a link or text, or upload a PDF or photo. Gemini picks out the words and grammar, marks what you already review, and adds only the new ones. |
+| `/exams` | **My Exams** | Keep the exams you take elsewhere: each question with your answer, the suggested one and why it is better. Paste the text, upload a PDF or photo, or let an assistant save it. **Take it again** asks the same questions and shows which old mistakes are gone. EF SET and IELTS results are listed too. |
 | `/progress` | **Progress & Reminders** | Daily goal and streak (reviews, speaking, Media listening and lesson quizzes), cards coming up, how much you remember, and the daily reminder hour. |
 | `/media` & `/media/[id]` | **Media Hub & Shadowing Studio** | YouTube URL import, 9 seeded podcast RSS feeds + custom RSS subscribe, Article Reader, 3-Step No-Subtitle Listening Ladder, DP word-aligned Dictation Mode, 1-tap Auto-Quizzes, and A–B Shadowing Studio (`0.75x`–`1.15x` + voice recording). |
 | `/speak` | **AI Speaking Coach & 1-Min Journal** | Gemini Multimodal Live API (`v1alpha` ephemeral token) + Push-to-Talk fallback across 4 personas, corrections at the end of each conversation, a weak-sounds drill, and a one-minute journal. |
@@ -225,7 +226,7 @@ curl -X POST http://localhost:3000/api/capture \
 
 ### Official Remote MCP Server (`/api/mcp`)
 
-Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 14 tools:
+Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 17 tools:
 
 - `get_today_plan` (the Today page: lesson, next step, and the daily goal with speaking, listening and quiz minutes)
 - `save_vocabulary_item`
@@ -241,6 +242,9 @@ Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) aut
 - `record_review` (rates a due card and schedules its next review; a forgotten card is asked again in the same session)
 - `get_speaking_plan` (what to practice speaking today: topic, words, rules and past mistakes, then a second round with the corrections)
 - `save_speaking_session` (saves a practice held in the assistant to the Speak page; its top 3 corrections become cards)
+- `save_exam` (an exam taken elsewhere: questions, answers, suggested answers with their explanation, mistakes and weak points)
+- `get_exams` (the saved exams, or one in full to hold it again)
+- `save_exam_retake` (saves an exam held again in the assistant, compared with the first time)
 
 #### Enable OAuth 2.1
 

@@ -57,6 +57,13 @@
       "when": 1798324014991,
       "tag": "0007_lesson_quizzes",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798742796369,
+      "tag": "0008_exams",
+      "breakpoints": true
     }
   ]
 }
