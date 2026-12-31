@@ -4,8 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  BookmarkCheck,
-  BookmarkPlus,
   CheckCircle2,
   Coffee,
   Eye,
@@ -16,9 +14,9 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
-import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
+import { SaveWordButton } from "@/components/interactive-text/save-word-button";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,7 +31,8 @@ import type {
   CurriculumUnitDto,
   CurriculumVocabSeed,
 } from "@/lib/curriculum/types";
-import type { CaptureResponse, RegisterType } from "@/lib/types/domain";
+import type { NewWord } from "@/lib/query/saved-words";
+import type {  RegisterType } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
 type RegionFilter = "ALL" | "US" | "UK" | "Both";
@@ -125,6 +124,23 @@ function RegisterBadge({ register }: { register?: RegisterType }) {
   );
 }
 
+function wordToSave(unit: CurriculumUnitDto, item: CurriculumVocabSeed): NewWord {
+  return {
+    term: item.term,
+    type: "slang",
+    ipa: item.ipa,
+    primaryMeaningAr: item.meaningAr,
+    register: item.register ?? "work_safe",
+    region: item.region ?? "Both",
+    nuanceAr: item.formalContrastEn ? `مقارنة النيتف: ${item.formalContrastEn}` : undefined,
+    cefrLevel: unit.cefrLevel,
+    sourceType: "slang_hub",
+    contextSentence: item.exampleEn,
+    examples: [{ sentenceEn: item.exampleEn, meaningAr: item.exampleAr, contextTag: "slang" }],
+    tags: ["slang", (item.region ?? "Both").toLowerCase(), item.register ?? "work_safe"],
+  };
+}
+
 export function SlangHub() {
   const [units, setUnits] = React.useState<CurriculumUnitDto[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -138,14 +154,6 @@ export function SlangHub() {
   const [flippedCards, setFlippedCards] = React.useState<
     Record<string, boolean>
   >({});
-
-  // Save to FSRS state
-  const [savingTerms, setSavingTerms] = React.useState<Record<string, boolean>>(
-    {},
-  );
-  const [savedTerms, setSavedTerms] = React.useState<Record<string, boolean>>(
-    {},
-  );
 
   // Micro-quiz state
   const [quizIndex, setQuizIndex] = React.useState(0);
@@ -215,66 +223,6 @@ export function SlangHub() {
       })
       .filter((unit) => unit.vocab.length > 0);
   }, [registerFilter, regionFilter, units]);
-
-  const handleSaveSlang = async (
-    unit: CurriculumUnitDto,
-    item: CurriculumVocabSeed,
-  ) => {
-    const key = item.term.toLowerCase();
-    setSavingTerms((prev) => ({ ...prev, [key]: true }));
-    try {
-      const response = await fetch("/api/vocab", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          term: item.term,
-          type: "slang",
-          ipa: item.ipa,
-          primaryMeaningAr: item.meaningAr,
-          register: item.register ?? "work_safe",
-          region: item.region ?? "Both",
-          nuanceAr: item.formalContrastEn
-            ? `مقارنة النيتف: ${item.formalContrastEn}`
-            : undefined,
-          cefrLevel: unit.cefrLevel,
-          sourceType: "slang_hub",
-          contextSentence: item.exampleEn,
-          examples: [
-            {
-              sentenceEn: item.exampleEn,
-              meaningAr: item.exampleAr,
-              contextTag: "slang",
-            },
-          ],
-          tags: [
-            "slang",
-            (item.region ?? "Both").toLowerCase(),
-            item.register ?? "work_safe",
-          ],
-        }),
-      });
-
-      const body = (await response.json().catch(() => null)) as
-        | CaptureResponse
-        | { error?: string }
-        | null;
-
-      if (!response.ok || !body || !("item" in body)) {
-        toast.error(
-          (body && "error" in body && body.error) ||
-            "Could not save slang card.",
-        );
-        return;
-      }
-
-      setSavedTerms((prev) => ({ ...prev, [key]: true }));
-      toast.success(body.toastMessage);
-    } catch {
-      toast.error("Network error while saving slang card.");
-    } finally {
-      setSavingTerms((prev) => ({ ...prev, [key]: false }));
-    }
-  };
 
   if (isLoading) {
     return (
@@ -581,8 +529,6 @@ export function SlangHub() {
                   const cardFlipKey = `${unit.id}-${key}`;
                   const isFlipped = Boolean(flippedCards[cardFlipKey]);
                   const contrast = parseFormalContrast(item.formalContrastEn);
-                  const isSaving = Boolean(savingTerms[key]);
-                  const isSaved = Boolean(savedTerms[key]);
 
                   const showFormal =
                     viewMode === "compare" ||
@@ -711,36 +657,7 @@ export function SlangHub() {
                         </div>
                       </div>
 
-                      <Button
-                        variant={isSaved ? "soft" : "primary"}
-                        size="sm"
-                        disabled={isSaving}
-                        onClick={() => handleSaveSlang(unit, item)}
-                        className="w-full"
-                      >
-                        {isSaving ? (
-                          <Loader2
-                            className="size-3.5 animate-spin"
-                            aria-hidden="true"
-                          />
-                        ) : isSaved ? (
-                          <>
-                            <BookmarkCheck
-                              className="size-3.5"
-                              aria-hidden="true"
-                            />
-                            Saved to FSRS
-                          </>
-                        ) : (
-                          <>
-                            <BookmarkPlus
-                              className="size-3.5"
-                              aria-hidden="true"
-                            />
-                            Save to FSRS
-                          </>
-                        )}
-                      </Button>
+                      <SaveWordButton word={wordToSave(unit, item)} variant="primary" className="w-full" />
                     </div>
                   );
                 })}

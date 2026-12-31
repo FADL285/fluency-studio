@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fetchJson } from "@/lib/query/fetch-json";
 import { queryKeys } from "@/lib/query/keys";
+import { useStudyQuery } from "@/lib/query/use-study-query";
 import type { GrammarMiniQuizItem, GrammarNoteDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -133,7 +134,7 @@ export function GrammarVault() {
     () => (cefr === "All" ? {} : { cefr }) as Record<string, string>,
     [cefr],
   );
-  const grammarQuery = useQuery({
+  const grammarQuery = useStudyQuery({
     queryKey: queryKeys.grammar(filters),
     queryFn: async ({ signal }) => {
       const data = await fetchJson<{ notes?: GrammarNoteDto[] }>(

@@ -136,8 +136,11 @@ export async function POST(
     );
   }
 
-  const messageAr =
-    updated.status === "completed"
+  // Practicing a finished unit again never takes it back.
+  const stayedFinished = updated.status === "completed" && resolvedStatus === "in_progress";
+  const messageAr = stayedFinished
+    ? `${computedScore === null ? "" : `جبت ${computedScore}% المرة دي. `}الوحدة لسه محسوبة خلصانة، راجع الشرح وجرّب تاني.`
+    : updated.status === "completed"
       ? "عاش يا بطل! خلّصت الوحدة بنجاح واتسجلت في تقدمك."
       : "تم حفظ تقدمك في الوحدة — تقدر تكمل الاختبار أو تراجع الشرح في أي وقت.";
 

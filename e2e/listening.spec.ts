@@ -97,3 +97,95 @@ test.describe("listening in Media", () => {
     expect(heard).toBeLessThanOrEqual(1.4);
   });
 });
+
+/** A stand-in for YouTube's player that obeys play and pause, and says each second where it is. */
+const FAKE_VIDEO = `<script>
+  let state = -1, last = -1, time = 0, asked = false;
+  // The page shows every state the video went through: 1 is playing, 2 is paused.
+  const show = () => { if (state !== last) document.body.append(last = state); };
+  const tell = () => show() || parent.postMessage(JSON.stringify({ event: "infoDelivery", info: { playerState: state, currentTime: time, duration: 95 } }), "*");
+  // Like the real one, it takes a moment to obey.
+  addEventListener("message", ({ data }) => setTimeout(() => {
+    const { event, func, args } = JSON.parse(data);
+    if (event === "listening") asked = true;
+    if (func === "playVideo") state = 1;
+    if (func === "pauseVideo" && state === 1) state = 2;
+    if (func === "seekTo") time = args[0];
+    if (asked) tell();
+  }, 400));
+  setInterval(() => { if (state === 1) { time += 1; tell(); } }, 1000);
+</script>`;
+
+test("an imported video plays alone, and its own time moves the lesson", async ({ page }) => {
+  await page.addInitScript(() => {
+    let spoken: string[] = [];
+    Object.defineProperty(window, "spoken", { get: () => spoken });
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [],
+        cancel: () => (spoken = []),
+        speak: (utterance: SpeechSynthesisUtterance) => {
+          spoken.push(utterance.text);
+          utterance.onstart?.({} as SpeechSynthesisEvent);
+        },
+      },
+    });
+  });
+  const spoken = () => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+  await page.route("https://www.youtube-nocookie.com/embed/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: FAKE_VIDEO }),
+  );
+  const response = await page.request.post("/api/media", {
+    data: {
+      sourceType: "youtube",
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      title: "Ordering coffee",
+      transcriptText: "Good morning, what can I get you?\nCould I have a flat white, please?\nSure, anything to eat with that?",
+    },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  const { item } = await response.json();
+
+  await page.goto(`/media/${item.id}`);
+  await page.getByRole("button", { name: "Play media audio" }).click();
+  await expect(page.getByText("0:03 / 1:35")).toBeVisible();
+  expect(await spoken()).toEqual([]);
+
+  // One line by the voice: the video makes way for it and stays where it was.
+  await page.getByRole("button", { name: /^Clip 2/ }).click();
+  const video = page.frameLocator("iframe").locator("body");
+  await expect(video).toHaveText("12");
+  expect(await spoken()).toEqual(["Could I have a flat white, please?"]);
+  await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
+
+  // A line chosen before the video could start: the late start must not cut it off.
+  await page.getByRole("button", { name: "Play media audio" }).click();
+  await page.getByRole("button", { name: /^Clip 3/ }).click();
+  await expect(video).toHaveText("1212");
+  expect(await spoken()).toEqual(["Sure, anything to eat with that?"]);
+
+  // Sounds outside the player: the video makes way for them too, and they make way for it.
+  const play = page.getByRole("button", { name: "Play media audio" });
+  await play.click();
+  await expect(video).toHaveText("12121");
+  await page.getByRole("tab", { name: "Shadowing Studio" }).click();
+  await page.getByRole("button", { name: /^(Loop|Play) Native/ }).click();
+  await expect(video).toHaveText("121212");
+  expect(await spoken()).toEqual(["Good morning, what can I get you?"]);
+  await play.click();
+  await expect(video).toHaveText("1212121");
+  expect(await spoken()).toEqual([]);
+  await expect(page.getByRole("button", { name: /^(Loop|Play) Native/ })).toBeVisible();
+});
+
+test("a dictation sentence is read alone, without the lesson going on after it", async ({ page }) => {
+  await addVoice(page);
+  await page.goto("/media/media-bridge-b1-culips-cafe");
+  await page.getByRole("tab", { name: "Dictation Mode" }).click();
+  await page.getByRole("button", { name: "Play media audio" }).click();
+  await expect(page.getByRole("button", { name: "Pause playback" })).toBeVisible();
+  await page.getByRole("button", { name: /^Play Segment/ }).click();
+  await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
+  await page.waitForTimeout(4_000);
+  await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
+});

@@ -332,4 +332,51 @@ test.describe("speaking", () => {
       expect(await page.evaluate(() => (window as unknown as Mic).mic.recorders)).toBe(0);
     });
   }
+
+  test("a recording that didn't get through can be sent again", async ({ page }) => {
+    // The test browser has no microphone.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: { getUserMedia: async () => new AudioContext().createMediaStreamDestination().stream },
+      });
+      class Recorder {
+        static isTypeSupported = () => true;
+        state = "inactive";
+        mimeType = "audio/webm";
+        ondataavailable?: (event: { data: Blob }) => void;
+        onstop?: () => void;
+        start() {
+          this.state = "recording";
+        }
+        stop() {
+          this.state = "inactive";
+          this.ondataavailable?.({ data: new Blob(["what I said"]) });
+          this.onstop?.();
+        }
+      }
+      Object.assign(window, { MediaRecorder: Recorder });
+    });
+    let isOffline = true;
+    const sent: string[] = [];
+    await page.route("**/api/speaking/turn", (route) => {
+      sent.push(route.request().postDataJSON().audioBase64);
+      return isOffline ? route.abort() : route.continue();
+    });
+    await page.goto("/speak");
+    await page.getByRole("button", { name: "Tap to speak" }).click();
+    await page.getByRole("button", { name: /^Send \(/ }).click();
+    await expect(page.getByText("Your recording wasn't sent.")).toBeVisible();
+
+    // Another partner starts a new conversation: the learner is told it drops the recording.
+    await page.getByRole("button", { name: /^Talking to/ }).click();
+    await expect(page.getByRole("button", { name: /start over/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    isOffline = false;
+    await page.getByRole("button", { name: "Send again" }).click();
+    await expect(page.getByRole("button", { name: "Finish and see my corrections" })).toBeVisible();
+    await expect(page.getByText("Your recording wasn't sent.")).toHaveCount(0);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe(sent[0]);
+  });
 });

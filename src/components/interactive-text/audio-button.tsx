@@ -3,6 +3,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { Volume2 } from "lucide-react";
+import { takeSound } from "@/lib/media/one-sound";
 import { speak, stopSpeaking } from "@/lib/speech/device-voice";
 import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,7 @@ export function AudioButton({
     const cleanText = text.trim();
     if (!cleanText) return;
 
+    takeSound(stopSpeaking);
     const started = speak(cleanText, {
       accent,
       rate: 0.96,

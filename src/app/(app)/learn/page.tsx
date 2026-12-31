@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import {
   BookOpen,
   Briefcase,
@@ -11,6 +12,8 @@ import { BusinessTechHub } from "@/features/business-tech/business-tech-hub";
 import { CurriculumHub } from "@/features/curriculum/curriculum-hub";
 import { ExpressionsHub } from "@/features/curriculum/expressions-hub";
 import { SlangHub } from "@/features/slang/slang-hub";
+
+export const metadata: Metadata = { title: "Learn" };
 
 const TRACK_TABS = ["path", "expressions", "business-tech", "slang"] as const;
 type LearnTabKey = "course" | (typeof TRACK_TABS)[number];

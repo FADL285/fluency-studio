@@ -4,8 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  BookmarkCheck,
-  BookmarkPlus,
   Briefcase,
   Check,
   CheckCircle2,
@@ -20,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
+import { SaveWordButton } from "@/components/interactive-text/save-word-button";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,7 +34,8 @@ import type {
   BusinessWritingPrompt,
   CurriculumUnitDto,
 } from "@/lib/curriculum/types";
-import type { CaptureResponse } from "@/lib/types/domain";
+import type { NewWord } from "@/lib/query/saved-words";
+import type { CefrLevel } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
 interface CurriculumApiResponse {
@@ -72,6 +72,31 @@ const SAMPLE_DRAFTS: Record<BusinessWritingPrompt["category"], string> = {
     "Hi, we cannot add custom PDF export in 3 days before launch. If you want PDF now we must delay launch 4 days, or we do PDF next week.",
 };
 
+function wordToSave(phrase: {
+  term: string;
+  meaningAr: string;
+  exampleEn: string;
+  exampleAr?: string;
+  ipa?: string;
+  cefrLevel?: CefrLevel;
+  tags: string[];
+}): NewWord {
+  return {
+    term: phrase.term,
+    ipa: phrase.ipa,
+    primaryMeaningAr: phrase.meaningAr,
+    register: "work_safe",
+    region: "Both",
+    cefrLevel: phrase.cefrLevel ?? "C1",
+    sourceType: "business_tech",
+    contextSentence: phrase.exampleEn,
+    examples: [
+      { sentenceEn: phrase.exampleEn, meaningAr: phrase.exampleAr ?? phrase.meaningAr, contextTag: "tech" },
+    ],
+    tags: phrase.tags,
+  };
+}
+
 export function BusinessTechHub() {
   const [units, setUnits] = React.useState<CurriculumUnitDto[]>([]);
   const [prompts, setPrompts] = React.useState<BusinessWritingPrompt[]>([]);
@@ -89,14 +114,6 @@ export function BusinessTechHub() {
   const [rewriteResult, setRewriteResult] =
     React.useState<RewriteResultDto | null>(null);
   const [copiedRewrite, setCopiedRewrite] = React.useState(false);
-
-  // Save to FSRS state
-  const [savingTerms, setSavingTerms] = React.useState<Record<string, boolean>>(
-    {},
-  );
-  const [savedTerms, setSavedTerms] = React.useState<Record<string, boolean>>(
-    {},
-  );
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -152,63 +169,6 @@ export function BusinessTechHub() {
       prompts.find((p) => p.id === selectedPromptId) ?? prompts[0] ?? null
     );
   }, [prompts, selectedPromptId]);
-
-  const handleSaveToFsrs = async (params: {
-    term: string;
-    meaningAr: string;
-    exampleEn: string;
-    exampleAr?: string;
-    ipa?: string;
-    cefrLevel?: CurriculumUnitDto["cefrLevel"];
-    tags?: string[];
-  }) => {
-    const key = params.term.toLowerCase();
-    setSavingTerms((prev) => ({ ...prev, [key]: true }));
-    try {
-      const response = await fetch("/api/vocab", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          term: params.term,
-          ipa: params.ipa,
-          primaryMeaningAr: params.meaningAr,
-          register: "work_safe",
-          region: "Both",
-          cefrLevel: params.cefrLevel ?? "C1",
-          sourceType: "business_tech",
-          contextSentence: params.exampleEn,
-          examples: [
-            {
-              sentenceEn: params.exampleEn,
-              meaningAr: params.exampleAr ?? params.meaningAr,
-              contextTag: "tech",
-            },
-          ],
-          tags: params.tags ?? ["business-tech", "swe"],
-        }),
-      });
-
-      const body = (await response.json().catch(() => null)) as
-        | CaptureResponse
-        | { error?: string }
-        | null;
-
-      if (!response.ok || !body || !("item" in body)) {
-        toast.error(
-          (body && "error" in body && body.error) ||
-            "Could not save phrase to flashcards.",
-        );
-        return;
-      }
-
-      setSavedTerms((prev) => ({ ...prev, [key]: true }));
-      toast.success(body.toastMessage);
-    } catch {
-      toast.error("Network error while saving phrase.");
-    } finally {
-      setSavingTerms((prev) => ({ ...prev, [key]: false }));
-    }
-  };
 
   const handleRewriteSubmit = async (
     event: React.FormEvent<HTMLFormElement>,
@@ -525,9 +485,6 @@ export function BusinessTechHub() {
                 </p>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                   {rewriteResult.keyPhrases.map((kp) => {
-                    const key = kp.phrase.toLowerCase();
-                    const isSaving = Boolean(savingTerms[key]);
-                    const isSaved = Boolean(savedTerms[key]);
 
                     return (
                       <div
@@ -557,43 +514,16 @@ export function BusinessTechHub() {
                           />
                         </div>
 
-                        <Button
-                          variant={isSaved ? "soft" : "outline"}
-                          size="sm"
-                          disabled={isSaving}
-                          onClick={() =>
-                            handleSaveToFsrs({
-                              term: kp.phrase,
-                              meaningAr: kp.meaningAr,
-                              exampleEn: kp.exampleEn,
-                              tags: ["business-tech", activePrompt?.category ?? "swe"],
-                            })
-                          }
+                        <SaveWordButton
+                          word={wordToSave({
+                            term: kp.phrase,
+                            meaningAr: kp.meaningAr,
+                            exampleEn: kp.exampleEn,
+                            tags: ["business-tech", activePrompt?.category ?? "swe"],
+                          })}
+                          variant="outline"
                           className="w-full"
-                        >
-                          {isSaving ? (
-                            <Loader2
-                              className="size-3.5 animate-spin"
-                              aria-hidden="true"
-                            />
-                          ) : isSaved ? (
-                            <>
-                              <BookmarkCheck
-                                className="size-3.5"
-                                aria-hidden="true"
-                              />
-                              Saved
-                            </>
-                          ) : (
-                            <>
-                              <BookmarkPlus
-                                className="size-3.5"
-                                aria-hidden="true"
-                              />
-                              Save to FSRS
-                            </>
-                          )}
-                        </Button>
+                        />
                       </div>
                     );
                   })}
@@ -646,9 +576,6 @@ export function BusinessTechHub() {
 
               <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {unit.vocab.map((phrase) => {
-                  const key = phrase.term.toLowerCase();
-                  const isSaving = Boolean(savingTerms[key]);
-                  const isSaved = Boolean(savedTerms[key]);
 
                   return (
                     <div
@@ -699,46 +626,11 @@ export function BusinessTechHub() {
                         </ArText>
                       </div>
 
-                      <Button
-                        variant={isSaved ? "soft" : "outline"}
-                        size="sm"
-                        disabled={isSaving}
-                        onClick={() =>
-                          handleSaveToFsrs({
-                            term: phrase.term,
-                            meaningAr: phrase.meaningAr,
-                            exampleEn: phrase.exampleEn,
-                            exampleAr: phrase.exampleAr,
-                            ipa: phrase.ipa,
-                            cefrLevel: unit.cefrLevel,
-                            tags: ["business-tech", unit.slug],
-                          })
-                        }
+                      <SaveWordButton
+                        word={wordToSave({ ...phrase, cefrLevel: unit.cefrLevel, tags: ["business-tech", unit.slug] })}
+                        variant="outline"
                         className="w-full"
-                      >
-                        {isSaving ? (
-                          <Loader2
-                            className="size-3.5 animate-spin"
-                            aria-hidden="true"
-                          />
-                        ) : isSaved ? (
-                          <>
-                            <BookmarkCheck
-                              className="size-3.5"
-                              aria-hidden="true"
-                            />
-                            Saved to FSRS
-                          </>
-                        ) : (
-                          <>
-                            <BookmarkPlus
-                              className="size-3.5"
-                              aria-hidden="true"
-                            />
-                            Save to FSRS
-                          </>
-                        )}
-                      </Button>
+                      />
                     </div>
                   );
                 })}

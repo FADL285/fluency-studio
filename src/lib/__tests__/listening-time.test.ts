@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb, schema } from "@/lib/db";
 import { getProgressForUser } from "@/lib/progress/store";
-import { ListeningLog, MAX_LISTENING_SEC, youtubePlaying } from "@/lib/media/listening";
+import { ListeningLog, MAX_LISTENING_SEC } from "@/lib/media/listening";
 import { addDemoUser } from "./fixtures/demo-user";
 
 const auth = vi.hoisted(() => ({ user: null as { id: string } | null }));
@@ -54,18 +54,6 @@ describe("ListeningLog", () => {
     const parts = background.pending().map((row) => row.durationSec);
     expect(parts).toHaveLength(2);
     expect(Math.abs(parts[0] - parts[1])).toBeLessThanOrEqual(2);
-  });
-});
-
-describe("youtubePlaying", () => {
-  it("reads the state from each message shape and ignores the rest", () => {
-    expect(youtubePlaying(JSON.stringify({ event: "onStateChange", info: 1 }))).toBe(true);
-    expect(youtubePlaying(JSON.stringify({ event: "infoDelivery", info: { playerState: 2 } }))).toBe(false);
-    expect(youtubePlaying(JSON.stringify({ event: "initialDelivery", info: { playerState: 1 } }))).toBe(true);
-    expect(youtubePlaying(JSON.stringify({ event: "infoDelivery", info: { currentTime: 4 } }))).toBeNull();
-    expect(youtubePlaying(JSON.stringify({ event: "onReady", info: null }))).toBeNull();
-    expect(youtubePlaying("not json")).toBeNull();
-    expect(youtubePlaying("null")).toBeNull();
   });
 });
 
