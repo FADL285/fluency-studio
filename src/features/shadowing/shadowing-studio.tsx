@@ -576,7 +576,7 @@ export function ShadowingStudio({
   const handleSelectSegment = (nextIndex: number) => {
     if (nextIndex < 0 || nextIndex >= segments.length) return;
     stopAllPlayback();
-    recordingEpochRef.current += 1;
+    if (nextIndex !== activeIndex) recordingEpochRef.current += 1;
     if (isRecording) {
       stopRecording();
     }

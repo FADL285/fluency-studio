@@ -1223,7 +1223,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
           <Button
             variant="soft"
             className="w-full"
-            disabled={submittingTurn || finalizingSession}
+            disabled={submittingTurn || finalizingSession || unsentRecording !== null}
             onClick={handleFinalizeSession}
           >
             {finalizingSession ? (
@@ -1247,7 +1247,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
         onAccentChange={setAccent}
         showText={showText}
         onShowTextChange={setShowText}
-        started={started}
+        started={started || unsentRecording !== null}
         onStartOver={() => startConversation(partner)}
       />
     </section>

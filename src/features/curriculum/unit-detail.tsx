@@ -797,7 +797,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
               ) : quizSubmitted ? (
                 <>
                   <CheckCircle2 className="size-4" aria-hidden="true" />
-                  Saved ({currentQuizPercent}%)
+                  Score: {currentQuizPercent}%
                 </>
               ) : (
                 "Submit Mastery Quiz"

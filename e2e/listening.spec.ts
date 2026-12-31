@@ -100,27 +100,30 @@ test.describe("listening in Media", () => {
 
 /** A stand-in for YouTube's player that obeys play and pause, and says each second where it is. */
 const FAKE_VIDEO = `<script>
-  let state = -1, time = 0, asked = false;
-  const tell = () => parent.postMessage(JSON.stringify({ event: "infoDelivery", info: { playerState: state, currentTime: time, duration: 95 } }), "*");
-  addEventListener("message", ({ data }) => {
+  let state = -1, last = -1, time = 0, asked = false;
+  // The page shows every state the video went through: 1 is playing, 2 is paused.
+  const show = () => { if (state !== last) document.body.append(last = state); };
+  const tell = () => show() || parent.postMessage(JSON.stringify({ event: "infoDelivery", info: { playerState: state, currentTime: time, duration: 95 } }), "*");
+  // Like the real one, it takes a moment to obey.
+  addEventListener("message", ({ data }) => setTimeout(() => {
     const { event, func, args } = JSON.parse(data);
     if (event === "listening") asked = true;
     if (func === "playVideo") state = 1;
     if (func === "pauseVideo" && state === 1) state = 2;
     if (func === "seekTo") time = args[0];
     if (asked) tell();
-  });
+  }, 400));
   setInterval(() => { if (state === 1) { time += 1; tell(); } }, 1000);
 </script>`;
 
 test("an imported video plays alone, and its own time moves the lesson", async ({ page }) => {
   await page.addInitScript(() => {
-    const spoken: string[] = [];
-    Object.assign(window, { spoken });
+    let spoken: string[] = [];
+    Object.defineProperty(window, "spoken", { get: () => spoken });
     Object.defineProperty(window, "speechSynthesis", {
       value: {
         getVoices: () => [],
-        cancel: () => {},
+        cancel: () => (spoken = []),
         speak: (utterance: SpeechSynthesisUtterance) => {
           spoken.push(utterance.text);
           utterance.onstart?.({} as SpeechSynthesisEvent);
@@ -150,6 +153,14 @@ test("an imported video plays alone, and its own time moves the lesson", async (
 
   // One line by the voice: the video makes way for it and stays where it was.
   await page.getByRole("button", { name: /^Clip 2/ }).click();
-  await expect.poll(spoken).toEqual(["Could I have a flat white, please?"]);
+  const video = page.frameLocator("iframe").locator("body");
+  await expect(video).toHaveText("12");
+  expect(await spoken()).toEqual(["Could I have a flat white, please?"]);
   await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
+
+  // A line chosen before the video could start: the late start must not cut it off.
+  await page.getByRole("button", { name: "Play media audio" }).click();
+  await page.getByRole("button", { name: /^Clip 3/ }).click();
+  await expect(video).toHaveText("1212");
+  expect(await spoken()).toEqual(["Sure, anything to eat with that?"]);
 });

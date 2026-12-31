@@ -184,6 +184,11 @@ test.describe("speaking", () => {
     await page.getByRole("button", { name: /^Send \(/ }).click();
     await expect(page.getByText("Your recording wasn't sent.")).toBeVisible();
 
+    // Another partner starts a new conversation: the learner is told it drops the recording.
+    await page.getByRole("button", { name: /^Talking to/ }).click();
+    await expect(page.getByRole("button", { name: /start over/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+
     isOffline = false;
     await page.getByRole("button", { name: "Send again" }).click();
     await expect(page.getByRole("button", { name: "Finish and see my corrections" })).toBeVisible();

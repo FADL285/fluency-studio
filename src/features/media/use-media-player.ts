@@ -54,6 +54,9 @@ export function useMediaPlayer(item: MediaItemDto) {
   /** Play was pressed and the video hasn't started yet. */
   const videoStartRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  /** Until then, a video that starts was asked to before the learner chose something else. */
+  const ignoreStartUntilRef = React.useRef(0);
+
   const totalDurationSec = Math.max(
     recordingSec ?? Math.max(segments.at(-1)?.endSec ?? 0, item.durationSec ?? 0),
     30,
@@ -73,24 +76,27 @@ export function useMediaPlayer(item: MediaItemDto) {
     videoStartRef.current = null;
   }, []);
 
-  const stop = React.useCallback(() => {
+  const pauseRecording = React.useCallback(() => {
+    if (videoStartRef.current) ignoreStartUntilRef.current = Date.now() + VIDEO_START_MS;
     cancelVideoStart();
     audioRef.current?.pause();
     commandVideo("pauseVideo");
+  }, [cancelVideoStart, commandVideo]);
+
+  const stop = React.useCallback(() => {
+    pauseRecording();
     stopSpeaking();
     spokenLineRef.current = null;
     setLessonHeard(false);
     setIsPlaying(false);
-  }, [cancelVideoStart, commandVideo]);
+  }, [pauseRecording]);
 
   React.useEffect(() => stop, [stop]);
 
   /** Reads one line aloud. Anything recorded is paused first. */
   const readLine = React.useCallback(
     (text: string) => {
-      cancelVideoStart();
-      audioRef.current?.pause();
-      commandVideo("pauseVideo");
+      pauseRecording();
       if (source !== "voice") setIsPlaying(false);
       const line = text.trim();
       if (!line) {
@@ -118,7 +124,7 @@ export function useMediaPlayer(item: MediaItemDto) {
       speakingRef.current = started;
       if (!started) onFailure();
     },
-    [accent, cancelVideoStart, commandVideo, source, speed, stop],
+    [accent, pauseRecording, source, speed, stop],
   );
 
   // The embedded player reports its state only after it is asked to, once it has loaded.
@@ -142,12 +148,17 @@ export function useMediaPlayer(item: MediaItemDto) {
       if (playerState !== null) {
         // Only a start counts: a message sent just before a pause still says "playing".
         const started = playerState === YT_PLAYING && !videoPlayingRef.current;
+        // It started and was paused again: the next start is a new one.
+        if (videoPlayingRef.current && playerState === YT_PAUSED) ignoreStartUntilRef.current = 0;
         videoPlayingRef.current = playerState === YT_PLAYING;
         setVideoOn(videoPlayingRef.current);
-        if (started) {
+        if (started && Date.now() < ignoreStartUntilRef.current) {
+          commandVideo("pauseVideo");
+        } else if (started) {
           cancelVideoStart();
           // It may be the video's own button, while the voice was reading.
           stopSpeaking();
+          spokenLineRef.current = null;
           setIsPlaying(source === "video");
         }
       }
@@ -190,6 +201,11 @@ export function useMediaPlayer(item: MediaItemDto) {
     return () => clearInterval(timer);
   }, [isPlaying, moveClock, readLine, segments, source, speed, stop, totalDurationSec]);
 
+  const failEpisode = () => {
+    stop();
+    toast.error("This episode didn't load. Tap a line to hear it instead.", { id: "segment-audio" });
+  };
+
   const play = () => {
     stopSpeaking();
     setIsPlaying(true);
@@ -198,12 +214,12 @@ export function useMediaPlayer(item: MediaItemDto) {
       audioRef.current.play().catch((error: unknown) => {
         // Paused again before it could start: not a failure.
         if (error instanceof DOMException && error.name === "AbortError") return;
-        stop();
-        toast.error("This episode didn't load. Tap a line to hear it instead.", { id: "segment-audio" });
+        failEpisode();
       });
     }
     if (source === "video") {
       cancelVideoStart();
+      ignoreStartUntilRef.current = 0;
       videoStartRef.current = setTimeout(() => {
         videoStartRef.current = null;
         setIsPlaying(false);
@@ -261,7 +277,11 @@ export function useMediaPlayer(item: MediaItemDto) {
       onPlaying: () => setAudioOn(true),
       onPause: () => setAudioOn(false),
       onWaiting: () => setAudioOn(false),
-      onError: () => setAudioOn(false),
+      onError: () => {
+        setAudioOn(false);
+        // Before Play it is only a preload that failed: nothing to tell yet.
+        if (isPlaying) failEpisode();
+      },
       onTimeUpdate: (event: React.SyntheticEvent<HTMLAudioElement>) => moveClock(event.currentTarget.currentTime),
       onLoadedMetadata: ({ currentTarget }: React.SyntheticEvent<HTMLAudioElement>) => {
         if (Number.isFinite(currentTarget.duration)) setRecordingSec(currentTarget.duration);
