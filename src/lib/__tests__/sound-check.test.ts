@@ -62,13 +62,14 @@ it("does not tell the AI which word of a pair the learner was asked to say", asy
   expect(request).not.toContain("TH");
 });
 
-it("judges a sentence only by words that are in it", async () => {
+it("judges a sentence only by words that are in it, each as often as it is there", async () => {
   const sound = await th();
   const sentence = sound.drillSentences[0];
   aiSays({
     spoke: true,
     words: [
       { word: "Think", heardAs: "sink", right: false },
+      { word: "think", heardAs: "sink", right: false },
       { word: "Thursday", heardAs: "Thursday", right: true },
       { word: "bath", heardAs: "bas", right: false },
     ],

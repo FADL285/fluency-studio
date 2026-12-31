@@ -42,6 +42,8 @@ export function WeakSoundsTracker() {
   const [error, setError] = React.useState<string | null>(null);
 
   const [activeDrillId, setActiveDrillId] = React.useState<string | null>(null);
+  /** The open drill when a late answer arrives, not when it was asked for. */
+  const openDrillRef = React.useRef<string | null>(null);
 
   const fetchWeakSounds = React.useCallback(async () => {
     const response = await fetch("/api/speaking/weak-sounds", {
@@ -97,20 +99,33 @@ export function WeakSoundsTracker() {
 
   /** Closing a drill is when the list may move: the weakest comes first again. */
   const closeDrill = () => {
+    openDrillRef.current = null;
     setActiveDrillId(null);
     setWeakSounds(byMastery);
   };
 
   const handleToggleDrill = (id: string) => {
-    if (activeDrillId === id) closeDrill();
-    else setActiveDrillId(id);
+    if (activeDrillId === id) {
+      closeDrill();
+      return;
+    }
+    openDrillRef.current = id;
+    setActiveDrillId(id);
   };
 
   /** New numbers in the old order, so the open drill stays under the learner's finger. */
   const handleSaved = (id: string, saved: WeakSoundRecordDto[]) => {
     // Only the practiced sound: a late answer holds older numbers for the others.
     const fresh = saved.find((sound) => sound.id === id);
-    if (fresh) setWeakSounds((current) => current.map((sound) => (sound.id === id ? fresh : sound)));
+    if (!fresh) return;
+    setWeakSounds((current) =>
+      current.map((sound) => {
+        // Answers can arrive out of order: the latest practice wins.
+        const isNewer = (fresh.lastPracticedAt ?? "") >= (sound.lastPracticedAt ?? "");
+        return sound.id === id && isNewer ? fresh : sound;
+      }),
+    );
+    if (!openDrillRef.current) setWeakSounds(byMastery);
   };
 
   const handleRated = (id: string, saved: WeakSoundRecordDto[]) => {

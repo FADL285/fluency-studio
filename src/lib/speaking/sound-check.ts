@@ -85,13 +85,17 @@ async function checkWords(
 
 const plain = (text: string) => ` ${text.toLowerCase().replace(/[^a-z']+/g, " ").trim()} `;
 
+/** How many times `sentence` says `word`; both are `plain`. */
+const countIn = (sentence: string, word: string) =>
+  word.trim() === "" ? 0 : [...sentence].filter((_, i) => sentence.startsWith(word, i)).length;
+
 async function checkSentence(
   userId: string,
   sound: WeakSoundRecordDto,
   sentence: string,
   audio: AiAttachment,
 ): Promise<SoundCheck> {
-  const inSentence = ({ word }: { word: string }) => plain(word).trim() !== "" && plain(sentence).includes(plain(word));
+  const inSentence = ({ word }: { word: string }) => countIn(plain(sentence), plain(word)) > 0;
   const answer = await askAi({
     task: "sound_check",
     userId,
@@ -120,8 +124,13 @@ async function checkSentence(
 
   const { spoke, words, tipAr } = answer.data;
   if (!spoke) return { ok: false, reason: "silent" };
+  // The AI can list one word twice, which would count its mistake twice.
+  const judged = words.filter(({ word }, i) => {
+    const before = words.slice(0, i).filter((other) => plain(other.word) === plain(word)).length;
+    return before < countIn(plain(sentence), plain(word));
+  });
   return toResult(
-    words.filter(inSentence).map(({ word, heardAs, right }) => ({
+    judged.map(({ word, heardAs, right }) => ({
       word,
       right,
       heardAs: right || plain(heardAs) === plain(word) ? null : heardAs || null,

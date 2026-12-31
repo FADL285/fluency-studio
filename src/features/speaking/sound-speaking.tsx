@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { useVoiceRecorder, type Recording, type RecorderProblem } from "@/features/speaking/use-voice-recorder";
 import { sayPrompt } from "@/lib/speaking/sound-rounds";
 import type { SoundCheckDto, WeakSoundRecordDto } from "@/lib/speaking/types";
+import { stopSpeaking } from "@/lib/speech/device-voice";
+import { cn } from "@/lib/utils";
 
 /** Enough for the longest drill sentence, and small enough to send. */
 const MAX_SECONDS = 20;
@@ -48,14 +50,16 @@ function toBase64(blob: Blob): Promise<string> {
   });
 }
 
-async function post(url: string, body: object, signal?: AbortSignal): Promise<Answer> {
+/** Throws when the server gave no answer of its own. Then, and only then, the try may be saved. */
+async function post(url: string, body: object): Promise<Answer> {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal,
   });
-  return ((await response.json().catch(() => null)) ?? {}) as Answer;
+  const answer = ((await response.json().catch(() => null)) ?? {}) as Answer;
+  if (!answer.weakSounds && typeof answer.error !== "string") throw new Error("No answer from the server.");
+  return answer;
 }
 
 function CheckResult({ check }: { check: SoundCheckDto }) {
@@ -103,7 +107,7 @@ function CheckResult({ check }: { check: SoundCheckDto }) {
 
 export interface SoundSpeakingProps {
   sound: WeakSoundRecordDto;
-  /** The sounds after a saved try. */
+  /** The sounds after a saved try, also when the drill was closed before the answer came. */
   onSaved: (sounds: WeakSoundRecordDto[]) => void;
   /** The learner judged the try, which ends the drill. */
   onRated: (sounds: WeakSoundRecordDto[]) => void;
@@ -115,8 +119,11 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
   const [prompt, setPrompt] = React.useState(() => sayPrompt(sound, 0));
   const [state, setState] = React.useState<CheckState>({ status: "idle" });
   const [rating, setRating] = React.useState(false);
-  const [ratingFailed, setRatingFailed] = React.useState(false);
-  const requestRef = React.useRef<AbortController | null>(null);
+  /**
+   * Set when the answer to this try got lost: the practice date the page knew then. The try may be
+   * saved, so sending it again says this date and does not count twice. A refusal saves nothing.
+   */
+  const [retryAfter, setRetryAfter] = React.useState<string | null | undefined>();
 
   /** The drill is still open: a rating that arrives later must not close another one. */
   const openRef = React.useRef(true);
@@ -125,21 +132,16 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
     openRef.current = true;
     return () => {
       openRef.current = false;
-      requestRef.current?.abort();
     };
   }, []);
 
-  /** A failed try may have been saved before its answer got lost, so it must not count twice. */
-  const retryAfter = ratingFailed || state.status === "failed" ? sound.lastPracticedAt : undefined;
+  const answerLost = () => setRetryAfter((known) => (known === undefined ? sound.lastPracticedAt : known));
 
   const check = async ({ blob }: Recording, again?: string | null) => {
-    const request = new AbortController();
-    requestRef.current = request;
     setState({ status: "checking" });
     try {
       const body = { id: sound.id, said: prompt, audioBase64: await toBase64(blob), mimeType: blob.type, retryAfter: again };
-      const answer = await post("/api/speaking/sound-check", body, request.signal);
-      if (request.signal.aborted) return;
+      const answer = await post("/api/speaking/sound-check", body);
       if (answer.check && answer.weakSounds) {
         setState({ status: "done", check: answer.check });
         onSaved(answer.weakSounds);
@@ -151,25 +153,28 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
         });
       }
     } catch {
-      if (request.signal.aborted) return;
+      answerLost();
       setState({ status: "failed", error: "Could not send your recording. Check your connection.", silent: false });
     }
   };
 
   const recorder = useVoiceRecorder(MAX_SECONDS, (recording) => void check(recording));
   const { recording, isRecording, problem } = recorder;
+  const listenClass = cn("shrink-0", isRecording && "invisible");
   const checking = state.status === "checking";
   const allClear = state.status === "done" && state.check.score === 100;
   const cannotCheck = problem === "unsupported" || problem === "blocked" || (state.status === "failed" && !state.silent);
 
   const record = () => {
-    setRatingFailed(false);
+    // The microphone must hear the learner, not the device reading the word.
+    stopSpeaking();
+    setRetryAfter(undefined);
     setState({ status: "idle" });
     void recorder.start();
   };
 
   const next = () => {
-    setRatingFailed(false);
+    setRetryAfter(undefined);
     recorder.discard();
     setState({ status: "idle" });
     setTurn(turn + 1);
@@ -179,15 +184,18 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
   const rate = async (score: number) => {
     setRating(true);
     try {
-      const answer = await post("/api/speaking/weak-sounds", { id: sound.id, score, retryAfter });
-      if (!answer.weakSounds) throw new Error(answer.error ?? "Could not save this drill.");
-      if (openRef.current) onRated(answer.weakSounds);
-      else onSaved(answer.weakSounds);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save this drill.");
-      setRating(false);
-      setRatingFailed(true);
+      const { weakSounds, error } = await post("/api/speaking/weak-sounds", { id: sound.id, score, retryAfter });
+      if (weakSounds) {
+        if (openRef.current) onRated(weakSounds);
+        else onSaved(weakSounds);
+        return;
+      }
+      toast.error(error);
+    } catch {
+      answerLost();
+      toast.error("Could not save this drill. Check your connection.");
     }
+    setRating(false);
   };
 
   return (
@@ -211,7 +219,7 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
                 <span className="mr-1.5 text-xs font-normal text-ink-muted">{i + 1}</span>
                 <EnText>{word}</EnText>
               </span>
-              <AudioButton text={word} size="sm" label="" className="shrink-0" />
+              <AudioButton text={word} size="sm" label="" className={listenClass} />
             </li>
           ))}
         </ol>
@@ -222,7 +230,7 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
             sourceType="weak_sound_drill"
             className="min-w-0 text-lg leading-relaxed text-ink [&_p]:m-0"
           />
-          <AudioButton text={prompt.sentence} size="sm" label="" className="shrink-0" />
+          <AudioButton text={prompt.sentence} size="sm" label="" className={listenClass} />
         </div>
       )}
 

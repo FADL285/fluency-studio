@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /** Opens the first sound that has pairs of words to tell apart. */
 async function openSound(page: Page) {
@@ -6,6 +6,51 @@ async function openSound(page: Page) {
   const sound = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /Voiceless TH/ }) });
   await sound.getByRole("button", { name: /Voiceless TH/ }).click();
   return sound;
+}
+
+/** The test browser has no voices and no microphone: this one remembers each word it reads. */
+async function fakeVoiceAndMicrophone(page: Page) {
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    Object.assign(window, { spoken });
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [],
+        cancel: () => {},
+        speak: (utterance: SpeechSynthesisUtterance) => {
+          spoken.push(utterance.text);
+          utterance.onstart?.({} as SpeechSynthesisEvent);
+          utterance.onend?.({} as SpeechSynthesisEvent);
+        },
+      },
+    });
+    window.MediaRecorder = class {
+      static isTypeSupported = () => true;
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: (event: { data: Blob }) => void = () => {};
+      onstop = () => {};
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable({ data: new Blob(["words"]) });
+        this.onstop();
+      }
+    } as unknown as typeof MediaRecorder;
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => {} }] }) },
+    });
+  });
+}
+
+async function record(page: Page, sound: Locator) {
+  await sound.getByRole("button", { name: /^Record/ }).click();
+  // The device must not say the word into the microphone.
+  await expect(sound.getByRole("button", { name: /pronunciation for/ })).toHaveCount(0);
+  await page.waitForTimeout(800);
+  await sound.getByRole("button", { name: /^Stop/ }).click();
 }
 
 // Runs after today.spec.ts (files run in name order), which needs a day without any speaking yet.
@@ -87,40 +132,7 @@ test.describe("speaking", () => {
   });
 
   test("a sound drill asks which word was read, then checks what the learner says", async ({ page }) => {
-    // The test browser has no voices and no microphone: this one remembers each word it reads.
-    await page.addInitScript(() => {
-      const spoken: string[] = [];
-      Object.assign(window, { spoken });
-      Object.defineProperty(window, "speechSynthesis", {
-        value: {
-          getVoices: () => [],
-          cancel: () => {},
-          speak: (utterance: SpeechSynthesisUtterance) => {
-            spoken.push(utterance.text);
-            utterance.onstart?.({} as SpeechSynthesisEvent);
-            utterance.onend?.({} as SpeechSynthesisEvent);
-          },
-        },
-      });
-      window.MediaRecorder = class {
-        static isTypeSupported = () => true;
-        state = "inactive";
-        mimeType = "audio/webm";
-        ondataavailable: (event: { data: Blob }) => void = () => {};
-        onstop = () => {};
-        start() {
-          this.state = "recording";
-        }
-        stop() {
-          this.state = "inactive";
-          this.ondataavailable({ data: new Blob(["words"]) });
-          this.onstop();
-        }
-      } as unknown as typeof MediaRecorder;
-      Object.defineProperty(navigator, "mediaDevices", {
-        value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => {} }] }) },
-      });
-    });
+    await fakeVoiceAndMicrophone(page);
     const sound = await openSound(page);
     await sound.getByRole("button", { name: "Play the word" }).click();
     for (let n = 1; n <= 6; n += 1) {
@@ -133,14 +145,9 @@ test.describe("speaking", () => {
     await expect(sound.getByText("6 of 6 right")).toBeVisible();
     await sound.getByRole("button", { name: "Now say them" }).click();
 
-    const record = async () => {
-      await sound.getByRole("button", { name: /^Record/ }).click();
-      await page.waitForTimeout(800);
-      await sound.getByRole("button", { name: /^Stop/ }).click();
-    };
     // Demo Mode has no AI, so nobody heard this: no score is made up and the learner decides.
     const refused = page.waitForResponse((response) => response.url().endsWith("/api/speaking/sound-check"));
-    await record();
+    await record(page, sound);
     expect((await refused).status()).toBe(503);
     await expect(sound.getByText("How did it sound?")).toBeVisible();
 
@@ -155,7 +162,7 @@ test.describe("speaking", () => {
         },
       });
     });
-    await record();
+    await record(page, sound);
     await expect(sound.getByText("3 of 4 clear")).toBeVisible();
     await expect(sound.getByText("sounded like sink")).toBeVisible();
     await expect(sound.getByText("How did it sound?")).toBeHidden();
@@ -184,6 +191,61 @@ test.describe("speaking", () => {
     expect(sent[0]).not.toHaveProperty("retryAfter");
     expect(sent[1]).toHaveProperty("retryAfter");
     await expect(page.getByText("How did it sound?")).toBeHidden();
+  });
+
+  test("only a try whose answer got lost is sent again as the same try", async ({ page }) => {
+    await fakeVoiceAndMicrophone(page);
+    const sound = await openSound(page);
+    await sound.getByRole("button", { name: "Skip to speaking" }).click();
+    const sent: object[] = [];
+    await page.route("**/api/speaking/weak-sounds", (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 404, json: { error: "This sound was updated." } });
+    });
+    const rate = async () => {
+      const count = sent.length;
+      await sound.getByRole("button", { name: /^Clear/ }).click();
+      await expect.poll(() => sent.length).toBe(count + 1);
+      await expect(sound.getByRole("button", { name: /^Clear/ })).toBeEnabled();
+      return sent[count];
+    };
+
+    // Demo Mode refuses the check, so nothing is saved and the rating is the first one of this try.
+    await record(page, sound);
+    expect(await rate()).not.toHaveProperty("retryAfter");
+    expect(await rate()).not.toHaveProperty("retryAfter");
+    // No answer: the check may be saved.
+    await page.route("**/api/speaking/sound-check", (route) => route.abort());
+    await record(page, sound);
+    expect(await rate()).toHaveProperty("retryAfter");
+    expect(await rate()).toHaveProperty("retryAfter");
+  });
+
+  test("a check that ends after its drill was closed still shows in the list", async ({ page }) => {
+    await fakeVoiceAndMicrophone(page);
+    let answer = () => {};
+    await page.route("**/api/speaking/sound-check", async (route) => {
+      const { id, said } = route.request().postDataJSON();
+      await new Promise<void>((resolve) => (answer = resolve));
+      const { weakSounds } = await (await page.request.get("/api/speaking/weak-sounds")).json();
+      return route.fulfill({
+        json: {
+          check: { words: said.words.map((word: string) => ({ word, right: true, heardAs: null })), score: 100, tipAr: null },
+          weakSounds: weakSounds.map((item: { id: string }) => (item.id === id ? { ...item, masteryScore: 99 } : item)),
+        },
+      });
+    });
+    const sound = await openSound(page);
+    await sound.getByRole("button", { name: "Skip to speaking" }).click();
+    const asked = page.waitForRequest((request) => request.url().endsWith("/api/speaking/sound-check"));
+    await record(page, sound);
+    await asked;
+    await sound.getByRole("button", { name: /Voiceless TH/ }).click();
+    answer();
+    await expect(sound.getByText("99%")).toBeVisible();
+    // The list is sorted again: the strongest sound goes last.
+    await expect(page.getByRole("region", { name: "Sounds to practice" }).getByRole("listitem").last()).toContainText("99%");
   });
 
   test("a rating that is saved late does not close the sound opened after it", async ({ page }) => {
