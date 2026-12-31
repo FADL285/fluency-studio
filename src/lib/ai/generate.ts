@@ -26,6 +26,7 @@ const AI_TASK_THINKING = {
   media_auto_quiz: ThinkingLevel.LOW,
   media_dictation_coach: ThinkingLevel.LOW,
   shadowing_evaluate: ThinkingLevel.MEDIUM,
+  sound_check: ThinkingLevel.MEDIUM,
   speaking_session_report: ThinkingLevel.MEDIUM,
   ielts_writing_grade: ThinkingLevel.MEDIUM,
   ielts_speaking_grade: ThinkingLevel.MEDIUM,

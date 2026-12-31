@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
-import type { WeakSoundRecordDto } from "@/lib/speaking/types";
+import type { SoundPair, WeakSoundRecordDto } from "@/lib/speaking/types";
 
 /**
  * The sounds a learner gets wrong: what each one is called, how errors are counted and how
@@ -15,6 +15,8 @@ interface KnownSound {
   /** Other names for it, as the AI and the pronunciation rules write them (lower case). */
   matches: RegExp;
   label: string;
+  /** Common words the device voice reads differently. At least four, or none. */
+  pairs?: SoundPair[];
   drillSentences: string[];
   /** Mastery to start estimating from when no saved value is found. */
   mastery: number;
@@ -37,6 +39,10 @@ const KNOWN_SOUNDS: KnownSound[] = [
     name: "/θ/ vs /s/",
     matches: /θ|voiceless th/,
     label: "Voiceless TH (/θ/) vs /s/",
+    pairs: [
+      ["think", "sink"], ["thank", "sank"], ["thick", "sick"], ["thumb", "some"],
+      ["thing", "sing"], ["path", "pass"], ["mouth", "mouse"], ["worth", "worse"],
+    ],
     drillSentences: [
       "I think we should rethink all three options before Thursday.",
       "Thanks for walking through everything so thoroughly.",
@@ -54,6 +60,10 @@ const KNOWN_SOUNDS: KnownSound[] = [
     name: "/p/ vs /b/",
     matches: new RegExp(`${contrast("pʰ?", "b").source}|aspirated p`),
     label: "Aspirated P (/pʰ/) vs /b/",
+    pairs: [
+      ["park", "bark"], ["pack", "back"], ["pig", "big"], ["pear", "bear"],
+      ["pie", "buy"], ["pay", "bay"], ["cap", "cab"], ["rope", "robe"],
+    ],
     drillSentences: [
       "Please prepare the deployment plan and put the paper on the desk.",
       "Our pipeline processes public payloads properly.",
@@ -105,6 +115,10 @@ const KNOWN_SOUNDS: KnownSound[] = [
     name: "/v/ vs /f/",
     matches: contrast("v", "f"),
     label: "Voiced Labiodental V (/v/) vs /f/",
+    pairs: [
+      ["van", "fan"], ["vine", "fine"], ["very", "ferry"], ["view", "few"],
+      ["save", "safe"], ["leave", "leaf"], ["prove", "proof"], ["vast", "fast"],
+    ],
     drillSentences: [
       "We verify every server invoice before we leave the office.",
       "Very few visitors noticed five subtle visual improvements.",
@@ -122,6 +136,10 @@ const KNOWN_SOUNDS: KnownSound[] = [
     name: "/æ/ vs /e/",
     matches: contrast("æ", "[eɛ]"),
     label: "Open-Mid Front Vowel (/æ/) vs /e/",
+    pairs: [
+      ["bad", "bed"], ["man", "men"], ["pan", "pen"], ["sat", "set"],
+      ["bag", "beg"], ["had", "head"], ["dad", "dead"], ["sad", "said"],
+    ],
     drillSentences: [
       "Dan plans to send back a compact crash track sample.",
       "Ten talented managers sat and chatted about exact test metrics.",
@@ -139,6 +157,9 @@ const KNOWN_SOUNDS: KnownSound[] = [
     name: "/ð/ vs /z/",
     matches: /ð|voiced th/,
     label: "Voiced TH (/ð/) vs /z/",
+    pairs: [
+      ["then", "zen"], ["breathe", "breeze"], ["clothing", "closing"], ["seethe", "seize"],
+    ],
     drillSentences: [
       "They gathered together with their mother and father.",
       "This is the other weather report that I mentioned.",
@@ -159,6 +180,10 @@ const KNOWN_SOUNDS: KnownSound[] = [
     name: "-ed ending",
     matches: /-ed\b/,
     label: "Past -ed Endings (/t/, /d/, /ɪd/)",
+    pairs: [
+      ["walked", "walk"], ["worked", "work"], ["planned", "plan"], ["asked", "ask"],
+      ["needed", "need"], ["wanted", "want"], ["called", "call"], ["started", "start"],
+    ],
     drillSentences: [
       "We planned it, tested it and shipped it on Friday.",
       "She asked why they decided to change what worked.",
@@ -185,7 +210,7 @@ export function weakSoundKey(reported: string): string {
 function createStarterSounds() {
   return KNOWN_SOUNDS.flatMap((sound) =>
     sound.starter
-      ? [{ ...sound.starter, phonemeOrPattern: sound.name, label: sound.label, drillSentences: sound.drillSentences }]
+      ? [{ ...sound.starter, phonemeOrPattern: sound.name, label: sound.label, pairs: sound.pairs ?? [], drillSentences: sound.drillSentences }]
       : [],
   );
 }
@@ -211,10 +236,9 @@ function mapWeaknessRowToDto(
       row.errorCount === 0 && row.lastPracticedAt === null
         ? 0
         : (row.masteryScore ?? fallbackMastery),
-    drillSentences: known?.drillSentences ?? [
-      `Try saying "${row.exampleWord}" clearly in a natural full sentence.`,
-      `Practice linking "${row.exampleWord}" smoothly with the words around it.`,
-    ],
+    pairs: known?.pairs ?? [],
+    // The app has no sentences for a sound it does not know: the word itself is the drill.
+    drillSentences: known?.drillSentences ?? [row.exampleWord],
     lastPracticedAt: row.lastPracticedAt
       ? row.lastPracticedAt.toISOString()
       : null,
@@ -318,6 +342,7 @@ export async function getWeakSoundsForUser(
           label: seed.label,
           exampleWord: seed.exampleWord,
           tipAr: seed.tipAr,
+          pairs: seed.pairs,
           drillSentences: seed.drillSentences,
           errorCount: 0,
           masteryScore: 0,

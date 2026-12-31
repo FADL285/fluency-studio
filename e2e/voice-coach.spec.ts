@@ -1,4 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** Opens the first sound that has pairs of words to tell apart. */
+async function openSound(page: Page) {
+  await page.goto("/speak?tab=sounds");
+  const sound = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /Voiceless TH/ }) });
+  await sound.getByRole("button", { name: /Voiceless TH/ }).click();
+  return sound;
+}
 
 // Runs after today.spec.ts (files run in name order), which needs a day without any speaking yet.
 test.describe("speaking", () => {
@@ -78,10 +86,89 @@ test.describe("speaking", () => {
     expect(await say("I also like my team.")).toMatchObject({ conversationId });
   });
 
-  test("a sound drill is saved with one tap on how it went", async ({ page }) => {
-    await page.goto("/speak?tab=sounds");
-    const sound = page.getByRole("region", { name: "Sounds to practice" }).getByRole("listitem").first();
-    await sound.getByRole("button").first().click();
+  test("a sound drill asks which word was read, then checks what the learner says", async ({ page }) => {
+    // The test browser has no voices and no microphone: this one remembers each word it reads.
+    await page.addInitScript(() => {
+      const spoken: string[] = [];
+      Object.assign(window, { spoken });
+      Object.defineProperty(window, "speechSynthesis", {
+        value: {
+          getVoices: () => [],
+          cancel: () => {},
+          speak: (utterance: SpeechSynthesisUtterance) => {
+            spoken.push(utterance.text);
+            utterance.onstart?.({} as SpeechSynthesisEvent);
+            utterance.onend?.({} as SpeechSynthesisEvent);
+          },
+        },
+      });
+      window.MediaRecorder = class {
+        static isTypeSupported = () => true;
+        state = "inactive";
+        mimeType = "audio/webm";
+        ondataavailable: (event: { data: Blob }) => void = () => {};
+        onstop = () => {};
+        start() {
+          this.state = "recording";
+        }
+        stop() {
+          this.state = "inactive";
+          this.ondataavailable({ data: new Blob(["words"]) });
+          this.onstop();
+        }
+      } as unknown as typeof MediaRecorder;
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => {} }] }) },
+      });
+    });
+    const sound = await openSound(page);
+    await sound.getByRole("button", { name: "Play the word" }).click();
+    for (let n = 1; n <= 6; n += 1) {
+      await expect(sound.getByText(`${n} / 6`)).toBeVisible();
+      const word = await page.evaluate(() => (window as unknown as { spoken: string[] }).spoken.at(-1)!);
+      await sound.getByRole("button", { name: word, exact: true }).click();
+      await expect(sound.getByText("Right!")).toBeVisible();
+      await sound.getByRole("button", { name: n < 6 ? "Next" : "See the result" }).click();
+    }
+    await expect(sound.getByText("6 of 6 right")).toBeVisible();
+    await sound.getByRole("button", { name: "Now say them" }).click();
+
+    const record = async () => {
+      await sound.getByRole("button", { name: /^Record/ }).click();
+      await page.waitForTimeout(800);
+      await sound.getByRole("button", { name: /^Stop/ }).click();
+    };
+    // Demo Mode has no AI, so nobody heard this: no score is made up and the learner decides.
+    const refused = page.waitForResponse((response) => response.url().endsWith("/api/speaking/sound-check"));
+    await record();
+    expect((await refused).status()).toBe(503);
+    await expect(sound.getByText("How did it sound?")).toBeVisible();
+
+    await page.route("**/api/speaking/sound-check", async (route) => {
+      const { id, said } = route.request().postDataJSON();
+      const { weakSounds } = await (await page.request.get("/api/speaking/weak-sounds")).json();
+      const words = said.words.map((word: string, i: number) => ({ word, right: i > 0, heardAs: i > 0 ? null : "sink" }));
+      return route.fulfill({
+        json: {
+          check: { words, score: 75, tipAr: null },
+          weakSounds: weakSounds.map((item: { id: string }) => (item.id === id ? { ...item, masteryScore: 91 } : item)),
+        },
+      });
+    });
+    await record();
+    await expect(sound.getByText("3 of 4 clear")).toBeVisible();
+    await expect(sound.getByText("sounded like sink")).toBeVisible();
+    await expect(sound.getByText("How did it sound?")).toBeHidden();
+    await expect(sound.getByText("91%")).toBeVisible();
+    await sound.getByRole("button", { name: "Next" }).click();
+    await expect(sound.getByText("Read this sentence")).toBeVisible();
+  });
+
+  test("without a microphone, a sound drill is saved with one tap on how it went", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, "mediaDevices", { value: undefined }));
+    const sound = await openSound(page);
+    await sound.getByRole("button", { name: "Skip to speaking" }).click();
+    await sound.getByRole("button", { name: "Record yourself" }).click();
     const drill = page.waitForResponse((response) => response.url().endsWith("/api/speaking/weak-sounds") && response.request().method() === "POST");
     await sound.getByRole("button", { name: /^Perfect/ }).click();
     expect((await drill).ok()).toBe(true);
@@ -137,10 +224,8 @@ test.describe("speaking", () => {
         });
       });
       type Mic = { mic: { asked: boolean; allow: () => void; track: { stopped: boolean }; recorders: number } };
-      await page.goto(`/speak?tab=${tab}`);
-      if (tab === "sounds") {
-        await page.getByRole("region", { name: "Sounds to practice" }).getByRole("listitem").first().getByRole("button").first().click();
-      }
+      if (tab === "sounds") await (await openSound(page)).getByRole("button", { name: "Skip to speaking" }).click();
+      else await page.goto(`/speak?tab=${tab}`);
       await page.getByRole("button", { name: /^(Speak for one minute|Record yourself)/ }).first().click();
       await expect.poll(() => page.evaluate(() => (window as unknown as Mic).mic.asked)).toBe(true);
       await page.getByRole("tab", { name: "Talk" }).click();

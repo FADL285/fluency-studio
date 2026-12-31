@@ -3,6 +3,7 @@ import type { LessonDetailDto, QuizItem } from "@/lib/courses/types";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import { letterHint, maskTermInSentence } from "@/lib/fsrs/recall-prompts";
 import { gapForRule } from "@/lib/grammar/sentence-gap";
+import { shuffled, type Random } from "@/lib/shuffled";
 import type { GrammarNoteDto, VocabItemDto } from "@/lib/types/domain";
 
 interface QuestionBase {
@@ -49,17 +50,6 @@ const MAX_RULES = 3;
 export const MIN_QUIZ_QUESTIONS = 3;
 const MAX_OPTIONS = 4;
 const ORDER_WORDS = { min: 4, max: 10 };
-
-type Random = () => number;
-
-function shuffled<T>(items: readonly T[], random: Random): T[] {
-  const result = [...items];
-  for (let i = result.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
-}
 
 function wordQuestion(word: VocabItemDto, kind: "type" | "choose", others: string[], random: Random): QuizQuestion {
   const sentences = [...word.sourceContexts.map(({ sentence }) => sentence), ...word.examples.map((e) => e.sentenceEn)];
