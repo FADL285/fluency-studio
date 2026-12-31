@@ -192,16 +192,17 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
         return;
       }
 
-      const finalScore = body.unit.quizScore ?? score;
       setUnit(body.unit);
       setQuizSubmitted(true);
       setQuizFeedbackAr(body.messageAr ?? null);
 
-      if (body.unit.status === "completed") {
-        toast.success(`Unit completed! Mastery score: ${finalScore}%`);
+      if (score >= 60) {
+        toast.success(`Unit completed! Mastery score: ${score}%`);
+      } else if (body.unit.status === "completed") {
+        toast.info(`Score: ${score}%. This unit still counts as completed.`);
       } else {
         toast.info(
-          `Score: ${finalScore}%. Score 60%+ to mark this unit completed.`,
+          `Score: ${score}%. Score 60%+ to mark this unit completed.`,
         );
       }
     } catch {

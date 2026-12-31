@@ -106,6 +106,13 @@ export async function POST(
       }, 0);
       computedScore = Math.round((correctCount / existingUnit.quiz.length) * 100);
       resolvedStatus = computedScore >= 60 ? "completed" : "in_progress";
+      // Practicing a finished unit again never takes it back.
+      if (resolvedStatus !== "completed" && existingUnit.status === "completed") {
+        return NextResponse.json({
+          unit: existingUnit,
+          messageAr: `جبت ${computedScore}% المرة دي. الوحدة لسه محسوبة خلصانة، راجع الشرح وجرّب تاني.`,
+        });
+      }
     } else if (parsed.data.status === "completed") {
       return NextResponse.json(
         {
