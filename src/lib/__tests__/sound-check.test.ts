@@ -18,11 +18,11 @@ const WORDS = ["think", "sank", "thick", "path"];
 const sounds = () => getWeakSoundsForUser(USER);
 const th = async () => (await sounds()).find((item) => item.phonemeOrPattern === "/θ/ vs /s/")!;
 const aiSays = (answer: object) => holder.generateForTask.mockResolvedValue({ text: JSON.stringify(answer) });
-const send = (id: string, said: SayPrompt | object) =>
+const send = (id: string, said: SayPrompt | object, retryAfter?: string | null) =>
   POST(
     new Request("http://localhost/api", {
       method: "POST",
-      body: JSON.stringify({ id, said, audioBase64: "UklGRiQAAABXQVZF", mimeType: "audio/webm;codecs=opus" }),
+      body: JSON.stringify({ id, said, audioBase64: "UklGRiQAAABXQVZF", mimeType: "audio/webm;codecs=opus", retryAfter }),
     }),
   );
 const sendWords = async () => send((await th()).id, { kind: "words", words: WORDS });
@@ -81,18 +81,35 @@ it("judges a sentence only by words that are in it", async () => {
 
 it("saves nothing and gives no score when nobody was heard or the AI is down", async () => {
   expect((await sendWords()).status).toBe(503);
-  aiSays({ spoke: true, heard: ["think"] });
-  expect((await sendWords()).status).toBe(503);
-  for (const answer of [
-    { spoke: false, heard: WORDS },
-    { spoke: true, heard: WORDS.map(() => "unclear") },
-  ]) {
+  // Too few words, and a word that is not a choice in its place.
+  for (const heard of [["think"], ["path", "sank", "thick", "path"]]) {
+    aiSays({ spoke: true, heard });
+    expect((await sendWords()).status).toBe(503);
+  }
+  for (const [answer, silent] of [
+    [{ spoke: false, heard: WORDS }, true],
+    [{ spoke: true, heard: WORDS.map(() => "unclear") }, false],
+  ] as const) {
     aiSays(answer);
     const response = await sendWords();
     expect(response.status).toBe(422);
-    expect(await response.json()).not.toHaveProperty("check");
+    expect(await response.json()).toEqual({ error: expect.any(String), silent });
   }
   expect((await th()).lastPracticedAt).toBeNull();
+});
+
+it("counts a try once when it is sent again after its answer got lost", async () => {
+  aiSays({ spoke: true, heard: WORDS });
+  const { id, lastPracticedAt } = await th();
+  const said = { kind: "words", words: WORDS };
+  await send(id, said);
+  expect((await th()).masteryScore).toBe(45);
+  const again = await send(id, said, lastPracticedAt);
+  expect((await again.json()).check.score).toBe(100);
+  expect((await th()).masteryScore).toBe(45);
+  // A failed try that was not saved does count when it is sent again.
+  await send(id, said, (await th()).lastPracticedAt);
+  expect((await th()).masteryScore).toBe(70);
 });
 
 it("refuses text that is not from the drill, before any AI call", async () => {

@@ -13,6 +13,7 @@ const weakSoundPracticeSchema = z.object({
     .finite()
     .min(0, "Score must be between 0 and 100.")
     .max(100, "Score must be between 0 and 100."),
+  retryAfter: z.string().nullish(),
 });
 
 /**
@@ -68,6 +69,7 @@ export async function POST(request: Request) {
     user.id,
     parsed.data.id,
     parsed.data.score,
+    parsed.data.retryAfter,
   );
 
   if (!weakSounds) {

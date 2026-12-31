@@ -175,6 +175,27 @@ test.describe("speaking", () => {
     await expect(page.getByText("How did it sound?")).toBeHidden();
   });
 
+  test("a rating that is saved late does not close the sound opened after it", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, "mediaDevices", { value: undefined }));
+    let answer = () => {};
+    await page.route("**/api/speaking/weak-sounds", async (route) => {
+      if (route.request().method() === "POST") await new Promise<void>((resolve) => (answer = resolve));
+      await route.continue();
+    });
+    const sound = await openSound(page);
+    await sound.getByRole("button", { name: "Skip to speaking" }).click();
+    await sound.getByRole("button", { name: "Record yourself" }).click();
+    const rated = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/weak-sounds"));
+    await sound.getByRole("button", { name: /^Clear/ }).click();
+    await rated;
+    const other = page.getByRole("button", { name: /Voiced Labiodental V/ });
+    await other.click();
+    answer();
+    // The first rating is only shown once its answer was handled.
+    await expect(sound.getByText("0%", { exact: true })).toBeHidden();
+    await expect(other).toHaveAttribute("aria-expanded", "true");
+  });
+
   test("a journal answer comes back corrected", async ({ page }) => {
     await page.goto("/speak?tab=journal");
     await page.getByLabel("Your answer in English").fill("Today I am agree with the new plan.");

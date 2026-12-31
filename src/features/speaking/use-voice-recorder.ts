@@ -92,8 +92,10 @@ export function useVoiceRecorder(maxSeconds: number, onRecorded: (recording: Rec
       };
       // Also runs when the microphone is unplugged or taken by a call.
       recorder.onstop = () => {
+        // A late event of an old take must not touch the one that replaced it.
+        if (takeRef.current !== take) return;
         if (endTakeRef.current) close();
-        if (!wanted || takeRef.current !== take) return;
+        if (!wanted) return;
         const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || "audio/webm" });
         if (blob.size === 0 || Date.now() - startedAt < MIN_MS) {
           setProblem("short");
@@ -113,9 +115,10 @@ export function useVoiceRecorder(maxSeconds: number, onRecorded: (recording: Rec
       setSeconds(0);
       setIsRecording(true);
     } catch {
-      if (endTakeRef.current) endTakeRef.current(false);
-      else if (stream) stopTracks(stream);
-      if (takeRef.current === take) setProblem("blocked");
+      if (stream) stopTracks(stream);
+      if (takeRef.current !== take) return;
+      endTakeRef.current?.(false);
+      setProblem("blocked");
     }
   };
 

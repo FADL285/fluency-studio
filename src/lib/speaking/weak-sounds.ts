@@ -458,17 +458,24 @@ function recordWeakSoundPractice(
 
 /**
  * Records a completed pronunciation drill for a weak sound and updates mastery score & timestamp.
+ *
+ * A try is sent again when its answer got lost, and it may have been saved the first time. For
+ * that, `retryAfter` is the last practice date the learner's page knew (null for none): a newer
+ * date in the database means the try already counted, and nothing changes.
  */
 export async function practiceWeakSoundForUser(
   userId: string,
   id: string,
   score: number,
+  retryAfter?: string | null,
 ): Promise<WeakSoundRecordDto[] | null> {
   const db = getDb();
   const current = await getWeakSoundsForUser(userId);
   // An unknown id (for example a copy merged away by migration 0003 while the page was open):
   // report it instead of a silent success, so the page keeps the attempt.
-  if (!current.some((item) => item.id === id)) return null;
+  const before = current.find((item) => item.id === id);
+  if (!before) return null;
+  if (retryAfter !== undefined && before.lastPracticedAt !== retryAfter) return current;
   const updated = recordWeakSoundPractice(current, id, score);
   const target = updated.find((item) => item.id === id);
 

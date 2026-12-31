@@ -107,15 +107,16 @@ export function WeakSoundsTracker() {
   };
 
   /** New numbers in the old order, so the open drill stays under the learner's finger. */
-  const handleSaved = (saved: WeakSoundRecordDto[]) => {
-    const fresh = new Map(saved.map((sound) => [sound.id, sound]));
-    setWeakSounds((current) => current.map((sound) => fresh.get(sound.id) ?? sound));
+  const handleSaved = (id: string, saved: WeakSoundRecordDto[]) => {
+    // Only the practiced sound: a late answer holds older numbers for the others.
+    const fresh = saved.find((sound) => sound.id === id);
+    if (fresh) setWeakSounds((current) => current.map((sound) => (sound.id === id ? fresh : sound)));
   };
 
-  const handleRated = (saved: WeakSoundRecordDto[]) => {
-    const rated = saved.find((sound) => sound.id === activeDrillId);
+  const handleRated = (id: string, saved: WeakSoundRecordDto[]) => {
+    const rated = saved.find((sound) => sound.id === id);
     if (rated) toast.success(`عاش! ${rated.label}: ${rated.masteryScore}%`);
-    handleSaved(saved);
+    handleSaved(id, saved);
     closeDrill();
   };
 
@@ -198,7 +199,11 @@ export function WeakSoundsTracker() {
                     {item.tipAr}
                   </ArText>
 
-                  <SoundDrill sound={item} onSaved={handleSaved} onRated={handleRated} />
+                  <SoundDrill
+                    sound={item}
+                    onSaved={(saved) => handleSaved(item.id, saved)}
+                    onRated={(saved) => handleRated(item.id, saved)}
+                  />
                 </div>
               ) : null}
             </li>

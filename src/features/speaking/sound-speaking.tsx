@@ -26,16 +26,17 @@ const PROBLEMS: Record<RecorderProblem, string> = {
   short: "That was too short. Tap once, say it, then tap again.",
 };
 
-/** `heard: false` is a recording without words: only a new one helps. */
+/** `silent` is a recording without words: only a new one helps. */
 type CheckState =
   | { status: "idle" | "checking" }
   | { status: "done"; check: SoundCheckDto }
-  | { status: "failed"; error: string; heard: boolean };
+  | { status: "failed"; error: string; silent: boolean };
 
 interface Answer {
   check?: SoundCheckDto;
   weakSounds?: WeakSoundRecordDto[];
   error?: string;
+  silent?: boolean;
 }
 
 function toBase64(blob: Blob): Promise<string> {
@@ -47,14 +48,14 @@ function toBase64(blob: Blob): Promise<string> {
   });
 }
 
-async function post(url: string, body: object, signal?: AbortSignal): Promise<{ status: number; answer: Answer }> {
+async function post(url: string, body: object, signal?: AbortSignal): Promise<Answer> {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal,
   });
-  return { status: response.status, answer: ((await response.json().catch(() => null)) ?? {}) as Answer };
+  return ((await response.json().catch(() => null)) ?? {}) as Answer;
 }
 
 function CheckResult({ check }: { check: SoundCheckDto }) {
@@ -116,15 +117,27 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
   const [rating, setRating] = React.useState(false);
   const requestRef = React.useRef<AbortController | null>(null);
 
-  React.useEffect(() => () => requestRef.current?.abort(), []);
+  /** The drill is still open: a rating that arrives later must not close another one. */
+  const openRef = React.useRef(true);
 
-  const check = async ({ blob }: Recording) => {
+  React.useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+      requestRef.current?.abort();
+    };
+  }, []);
+
+  /** A failed try may have been saved before its answer got lost, so it must not count twice. */
+  const retryAfter = state.status === "failed" ? sound.lastPracticedAt : undefined;
+
+  const check = async ({ blob }: Recording, again?: string | null) => {
     const request = new AbortController();
     requestRef.current = request;
     setState({ status: "checking" });
     try {
-      const body = { id: sound.id, said: prompt, audioBase64: await toBase64(blob), mimeType: blob.type };
-      const { status, answer } = await post("/api/speaking/sound-check", body, request.signal);
+      const body = { id: sound.id, said: prompt, audioBase64: await toBase64(blob), mimeType: blob.type, retryAfter: again };
+      const answer = await post("/api/speaking/sound-check", body, request.signal);
       if (request.signal.aborted) return;
       if (answer.check && answer.weakSounds) {
         setState({ status: "done", check: answer.check });
@@ -133,12 +146,12 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
         setState({
           status: "failed",
           error: answer.error ?? "Could not check your recording. Try again.",
-          heard: status !== 422,
+          silent: answer.silent ?? false,
         });
       }
     } catch {
       if (request.signal.aborted) return;
-      setState({ status: "failed", error: "Could not send your recording. Check your connection.", heard: true });
+      setState({ status: "failed", error: "Could not send your recording. Check your connection.", silent: false });
     }
   };
 
@@ -146,7 +159,7 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
   const { recording, isRecording, problem } = recorder;
   const checking = state.status === "checking";
   const allClear = state.status === "done" && state.check.score === 100;
-  const cannotCheck = problem === "unsupported" || problem === "blocked" || (state.status === "failed" && state.heard);
+  const cannotCheck = problem === "unsupported" || problem === "blocked" || (state.status === "failed" && !state.silent);
 
   const record = () => {
     setState({ status: "idle" });
@@ -163,9 +176,10 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
   const rate = async (score: number) => {
     setRating(true);
     try {
-      const { answer } = await post("/api/speaking/weak-sounds", { id: sound.id, score });
+      const answer = await post("/api/speaking/weak-sounds", { id: sound.id, score, retryAfter });
       if (!answer.weakSounds) throw new Error(answer.error ?? "Could not save this drill.");
-      onRated(answer.weakSounds);
+      if (openRef.current) onRated(answer.weakSounds);
+      else onSaved(answer.weakSounds);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save this drill.");
       setRating(false);
@@ -246,8 +260,8 @@ export function SoundSpeaking({ sound, onSaved, onRated }: SoundSpeakingProps) {
             {recorder.isPlaying ? "Stop" : "Hear yourself"}
           </Button>
         ) : null}
-        {recording && state.status === "failed" && state.heard ? (
-          <Button variant="outline" size="lg" disabled={rating} onClick={() => void check(recording)}>
+        {recording && state.status === "failed" && !state.silent ? (
+          <Button variant="outline" size="lg" disabled={rating} onClick={() => void check(recording, retryAfter)}>
             <RotateCcw className="size-4" aria-hidden="true" />
             Check again
           </Button>

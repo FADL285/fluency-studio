@@ -16,6 +16,7 @@ const soundCheckSchema = z.object({
   ]),
   audioBase64: z.string().min(1).max(4_000_000),
   mimeType: z.string().trim().max(120).optional(),
+  retryAfter: z.string().nullish(),
 });
 
 const SOUND_GONE = "This sound was updated. Refresh the page, then try again.";
@@ -42,14 +43,18 @@ export async function POST(request: Request) {
 
   const check = await checkSound(user.id, sound, said, audio);
   if (!check.ok) {
-    if (check.reason === "silent") {
-      return NextResponse.json({ error: "I couldn't hear the words. Move closer and record again." }, { status: 422 });
+    if (check.reason === "silent" || check.reason === "unclear") {
+      const silent = check.reason === "silent";
+      const error = silent
+        ? "I couldn't hear the words. Move closer and record again."
+        : "I heard you, but not clearly enough to judge. Record again, or choose how it sounded.";
+      return NextResponse.json({ error, silent }, { status: 422 });
     }
     const { status, error } = refusalFor(check);
     return NextResponse.json({ error }, { status });
   }
 
-  const weakSounds = await practiceWeakSoundForUser(user.id, id, check.data.score);
+  const weakSounds = await practiceWeakSoundForUser(user.id, id, check.data.score, parsed.data.retryAfter);
   if (!weakSounds) return NextResponse.json({ error: SOUND_GONE }, { status: 404 });
   return NextResponse.json({ check: check.data, weakSounds });
 }

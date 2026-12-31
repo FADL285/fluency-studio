@@ -11,10 +11,13 @@ import type { CheckedWord, SoundCheckDto, WeakSoundRecordDto } from "@/lib/speak
  * happens here.
  */
 
-/** `silent`: the AI listened and heard no words, so there is nothing to judge. */
-export type SoundCheck = { ok: true; data: SoundCheckDto } | { ok: false; reason: "silent" } | NoAiAnswer;
+/** `silent`: the AI heard no words. `unclear`: it heard some and could not judge any. */
+export type SoundCheck =
+  | { ok: true; data: SoundCheckDto }
+  | { ok: false; reason: "silent" }
+  | { ok: false; reason: "unclear" }
+  | NoAiAnswer;
 
-const SILENT = { ok: false, reason: "silent" } as const;
 const UNCLEAR = "unclear";
 
 /** Whether this is something the drill for `sound` asks for. */
@@ -56,7 +59,11 @@ async function checkWords(
     attachment: audio,
     shape: z.object({
       spoke: z.boolean(),
-      heard: z.array(z.enum([UNCLEAR, ...new Set(options.flat())])).length(words.length),
+      heard: z
+        .array(z.enum([UNCLEAR, ...new Set(options.flat())]))
+        .length(words.length)
+        // A word from another position means the answer is out of step with the list.
+        .refine((heard) => heard.every((word, i) => word === UNCLEAR || options[i].includes(word))),
     }),
     temperature: 0,
     uncached: true,
@@ -64,12 +71,13 @@ async function checkWords(
   if (!answer.ok) return answer;
 
   const { spoke, heard } = answer.data;
-  if (!spoke || heard.every((word) => word === UNCLEAR)) return SILENT;
+  if (!spoke) return { ok: false, reason: "silent" };
+  if (heard.every((word) => word === UNCLEAR)) return { ok: false, reason: "unclear" };
   return toResult(
     words.map((word, i) => ({
       word,
       right: heard[i] === word,
-      heardAs: heard[i] !== word && options[i].includes(heard[i]) ? heard[i] : null,
+      heardAs: heard[i] === word || heard[i] === UNCLEAR ? null : heard[i],
     })),
     null,
   );
@@ -111,7 +119,7 @@ async function checkSentence(
   if (!answer.ok) return answer;
 
   const { spoke, words, tipAr } = answer.data;
-  if (!spoke) return SILENT;
+  if (!spoke) return { ok: false, reason: "silent" };
   return toResult(
     words.filter(inSentence).map(({ word, heardAs, right }) => ({
       word,
