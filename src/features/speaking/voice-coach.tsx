@@ -35,6 +35,7 @@ import {
   type SpeakingTurnMessage,
   type WeakSoundRecordDto,
 } from "@/lib/speaking/types";
+import { hearLearner, LiveTranscript } from "@/lib/speaking/live-transcript";
 import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 import { isLiveIdle } from "@/features/speaking/live-idle";
@@ -46,6 +47,13 @@ interface CoachMessage extends SpeakingTurnMessage {
   tipAr?: string;
   /** How the learner said it. Only what was spoken aloud can show a weak sound. */
   via?: "live" | "recording" | "typing";
+}
+
+/** What one turn sends: typed words, or a recording with the words the browser heard, if any. */
+interface TurnPayload {
+  userText?: string;
+  audioBase64?: string;
+  mimeType?: string;
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -230,6 +238,8 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
 
   const [draftText, setDraftText] = React.useState("");
   const [submittingTurn, setSubmittingTurn] = React.useState(false);
+  /** A recording that didn't get through, kept so the learner doesn't have to say it all again. */
+  const [unsentRecording, setUnsentRecording] = React.useState<TurnPayload | null>(null);
 
   // Push-to-Talk MediaRecorder state
   const [isRecording, setIsRecording] = React.useState(false);
@@ -280,8 +290,8 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
   const activeOutputSourcesRef = React.useRef<Set<AudioBufferSourceNode>>(
     new Set(),
   );
-  const liveUserDraftRef = React.useRef<string>("");
-  const liveCoachDraftRef = React.useRef<string>("");
+  const [liveUser] = React.useState(() => new LiveTranscript());
+  const [liveCoach] = React.useState(() => new LiveTranscript());
   const messagesEndRef = React.useRef<HTMLDivElement | null>(null);
 
   const userTurnsCount = React.useMemo(
@@ -377,8 +387,8 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
     }
 
     // Commit any lingering live transcription drafts cleanly
-    const pendingUser = liveUserDraftRef.current.trim();
-    const pendingCoach = liveCoachDraftRef.current.trim();
+    const pendingUser = liveUser.text;
+    const pendingCoach = liveCoach.text;
     const cutOff: CoachMessage[] = [];
     if (pendingUser) {
       cutOff.push({
@@ -398,14 +408,14 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
       });
     }
     if (cutOff.length > 0) setMessages((prev) => [...prev, ...cutOff]);
-    liveUserDraftRef.current = "";
-    liveCoachDraftRef.current = "";
+    liveUser.clear();
+    liveCoach.clear();
     setLiveUserDraft("");
     setLiveCoachDraft("");
     setWaveformLevels(IDLE_WAVE_HEIGHTS);
     setLiveState("idle");
     return cutOff;
-  }, [stopLiveAudioPlayback]);
+  }, [liveCoach, liveUser, stopLiveAudioPlayback]);
 
   React.useEffect(() => {
     return () => {
@@ -435,6 +445,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
     setSavedConversationId(undefined);
     setLiveNoticeAr(null);
     setMicWarning(null);
+    setUnsentRecording(null);
     setDraftText("");
     sessionStartRef.current = null;
     setMessages([greetingFrom(nextPartner)]);
@@ -451,11 +462,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
   };
 
   const submitSpeakingTurn = React.useCallback(
-    async (payload: {
-      userText?: string;
-      audioBase64?: string;
-      mimeType?: string;
-    }): Promise<boolean> => {
+    async (payload: TurnPayload): Promise<boolean> => {
       setSubmittingTurn(true);
       setMicWarning(null);
       try {
@@ -514,7 +521,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
         ]);
         return true;
       } catch {
-        toast.error("Network error while sending speaking turn.");
+        toast.error("No connection. Try again.");
         return false;
       } finally {
         setSubmittingTurn(false);
@@ -531,6 +538,11 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
     setDraftText("");
     // Not sent: give the learner their words back, unless they wrote something new meanwhile.
     if (!(await submitSpeakingTurn({ userText: clean }))) setDraftText((current) => current || clean);
+  };
+
+  const sendRecording = async (recording: TurnPayload) => {
+    setUnsentRecording(null);
+    if (!(await submitSpeakingTurn(recording))) setUnsentRecording(recording);
   };
 
   const startPttRecording = async () => {
@@ -589,7 +601,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
         void (async () => {
           try {
             const base64 = blob.size > 0 ? await blobToBase64(blob) : undefined;
-            await submitSpeakingTurn({
+            await sendRecording({
               userText: capturedText || undefined,
               audioBase64: base64,
               mimeType: blobMime,
@@ -836,23 +848,14 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
               stopLiveAudioPlayback();
             }
 
-            const inputChunk =
-              serverContent.inputTranscription?.text ??
-              serverContent.interimInputTranscription?.text;
-            if (inputChunk) {
+            if (hearLearner(liveUser, serverContent)) {
               liveLastActivityRef.current = Date.now();
-              liveUserDraftRef.current = `${liveUserDraftRef.current} ${inputChunk}`
-                .replace(/\s+/g, " ")
-                .trim();
-              setLiveUserDraft(liveUserDraftRef.current);
+              setLiveUserDraft(liveUser.text);
             }
 
-            const outputChunk = serverContent.outputTranscription?.text;
-            if (outputChunk) {
-              liveCoachDraftRef.current = `${liveCoachDraftRef.current} ${outputChunk}`
-                .replace(/\s+/g, " ")
-                .trim();
-              setLiveCoachDraft(liveCoachDraftRef.current);
+            if (serverContent.outputTranscription?.text) {
+              liveCoach.addFinished(serverContent.outputTranscription.text);
+              setLiveCoachDraft(liveCoach.text);
             }
 
             const parts = serverContent.modelTurn?.parts ?? [];
@@ -866,8 +869,8 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
             }
 
             if (serverContent.turnComplete) {
-              const userLine = liveUserDraftRef.current.trim();
-              const coachLine = liveCoachDraftRef.current.trim();
+              const userLine = liveUser.text;
+              const coachLine = liveCoach.text;
               if (userLine || coachLine) {
                 const nowIso = new Date().toISOString();
                 setMessages((prev) => {
@@ -892,8 +895,8 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
                   return next;
                 });
               }
-              liveUserDraftRef.current = "";
-              liveCoachDraftRef.current = "";
+              liveUser.clear();
+              liveCoach.clear();
               setLiveUserDraft("");
               setLiveCoachDraft("");
             }
@@ -1061,7 +1064,7 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
   const inCall = liveState === "connected";
   // Talking, or waiting for an answer: nothing here may change the conversation meanwhile.
   const occupied = isRecording || submittingTurn || finalizingSession || liveState !== "idle";
-  const busy = !report && (started || occupied);
+  const busy = !report && (started || occupied || unsentRecording !== null);
 
   React.useEffect(() => {
     onBusyChange(busy);
@@ -1159,6 +1162,21 @@ export function VoiceCoach({ initialPartnerId, onBusyChange, onPracticeSounds }:
             )}
             {inCall ? "End call" : "Connecting… Cancel"}
           </Button>
+        ) : unsentRecording ? (
+          <div className="space-y-2">
+            <p role="status" className="text-center text-sm text-ink">
+              Your recording wasn&apos;t sent. It&apos;s still here.
+            </p>
+            <div className="grid grid-cols-[auto_1fr] gap-2">
+              <Button variant="outline" size="lg" onClick={() => setUnsentRecording(null)}>
+                Delete it
+              </Button>
+              <Button size="lg" onClick={() => void sendRecording(unsentRecording)}>
+                <Send className="size-4" aria-hidden="true" />
+                Send again
+              </Button>
+            </div>
+          </div>
         ) : typing ? (
           <form onSubmit={handleSendTextTurn} className="flex items-center gap-2">
             <Button

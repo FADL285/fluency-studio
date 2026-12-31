@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -30,18 +31,12 @@ import { signIn } from "@/lib/auth/client";
 
 import type { authMode } from "@/lib/auth/mode";
 
-const emptySubscribe = () => () => {};
-
 export default function LoginClient({
   isDemoMode, inviteOnlyMode, googleEnabled, nextPath,
 }: ReturnType<typeof authMode> & { nextPath: string }) {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
-  const mounted = React.useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
+  const mounted = useHydrated();
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");

@@ -24,14 +24,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { TodayGoalCard } from "@/features/progress/today-goal-card";
 import { TodayPath } from "@/features/progress/today-path";
 import { resolveNextStep } from "@/lib/daily-plan/next-step";
+import { useHydrated } from "@/lib/use-hydrated";
 import { knownLevel } from "@/lib/levels";
 import { useDailyPlan } from "@/lib/query/study-queries";
 
 const INTERACTIVE_PASSAGE = `Before our afternoon architecture sync, the team was completely swamped with last-minute release tickets. Instead of rambling through twenty Jira items, Sara decided to cut to the chase and isolate the real bottleneck in our API hydration layer.
 
 Once we figure out why the cold-start cache misses happen under load, we can keep the rollout plan flexible and play it by ear for Friday's deployment window. Honestly, shipping clean code calmly beats rushing a fragile hotfix every single time.`;
-
-const emptySubscribe = () => () => {};
 
 function getEditorialGreeting(): string {
   const hour = new Date().getHours();
@@ -70,11 +69,7 @@ const MORE_PRACTICE = [
 export default function TodayHomePage() {
   const prefersReducedMotion = useReducedMotion();
   const { profile, openQuickCapture } = useStudioSession();
-  const mounted = React.useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
+  const mounted = useHydrated();
 
   // Same cached query as the app shell: no second request, and cached data draws immediately.
   const plan = useDailyPlan();

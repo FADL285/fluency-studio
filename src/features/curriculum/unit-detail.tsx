@@ -5,8 +5,6 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
-  BookmarkCheck,
-  BookmarkPlus,
   BookOpenText,
   CheckCircle2,
   Clock3,
@@ -20,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
+import { SaveWordButton } from "@/components/interactive-text/save-word-button";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,7 +36,8 @@ import type {
   ExpressionKind,
   LearningTrackId,
 } from "@/lib/curriculum/types";
-import type { CaptureResponse, VocabType } from "@/lib/types/domain";
+import type { NewWord } from "@/lib/query/saved-words";
+import type { VocabType } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
 export interface UnitDetailProps {
@@ -76,19 +76,34 @@ const EXPRESSION_VOCAB_TYPE: Record<ExpressionKind, VocabType> = {
   binomial: "phrase",
 };
 
+function wordToSave(unit: CurriculumUnitDto, item: CurriculumVocabSeed): NewWord {
+  return {
+    term: item.term,
+    type: unit.expressionKind ? EXPRESSION_VOCAB_TYPE[unit.expressionKind] : undefined,
+    ipa: item.ipa,
+    primaryMeaningAr: item.meaningAr,
+    register: item.register ?? "work_safe",
+    region: item.region ?? "Both",
+    nuanceAr: item.formalContrastEn ? `المقارنة: ${item.formalContrastEn}` : item.whenAr,
+    cefrLevel: unit.cefrLevel,
+    sourceType: "curriculum",
+    contextSentence: item.exampleEn,
+    examples: [
+      {
+        sentenceEn: item.exampleEn,
+        meaningAr: item.exampleAr,
+        contextTag: unit.track === "business_tech" ? "tech" : unit.track === "slang" ? "slang" : "everyday",
+      },
+    ],
+    tags: [unit.expressionKind ?? unit.track, unit.cefrLevel.toLowerCase(), unit.slug],
+  };
+}
+
 export function UnitDetail({ unitId }: UnitDetailProps) {
   const [unit, setUnit] = React.useState<CurriculumUnitDto | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [reloadToken, setReloadToken] = React.useState(0);
-
-  // Flashcard save state keyed by vocab term
-  const [savingTerms, setSavingTerms] = React.useState<Record<string, boolean>>(
-    {},
-  );
-  const [savedTerms, setSavedTerms] = React.useState<Record<string, boolean>>(
-    {},
-  );
 
   // End-of-unit mastery quiz state
   const [selectedAnswers, setSelectedAnswers] = React.useState<
@@ -136,74 +151,6 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
     void loadUnit();
     return () => controller.abort();
   }, [unitId, reloadToken]);
-
-  const handleSaveVocab = async (vocabItem: CurriculumVocabSeed) => {
-    if (!unit) return;
-    const key = vocabItem.term.toLowerCase();
-    setSavingTerms((prev) => ({ ...prev, [key]: true }));
-
-    try {
-      const contextTag =
-        unit.track === "business_tech"
-          ? "tech"
-          : unit.track === "slang"
-            ? "slang"
-            : "everyday";
-
-      const response = await fetch("/api/vocab", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          term: vocabItem.term,
-          type: unit.expressionKind
-            ? EXPRESSION_VOCAB_TYPE[unit.expressionKind]
-            : undefined,
-          ipa: vocabItem.ipa,
-          primaryMeaningAr: vocabItem.meaningAr,
-          register: vocabItem.register ?? "work_safe",
-          region: vocabItem.region ?? "Both",
-          nuanceAr: vocabItem.formalContrastEn
-            ? `المقارنة: ${vocabItem.formalContrastEn}`
-            : vocabItem.whenAr,
-          cefrLevel: unit.cefrLevel,
-          sourceType: "curriculum",
-          contextSentence: vocabItem.exampleEn,
-          examples: [
-            {
-              sentenceEn: vocabItem.exampleEn,
-              meaningAr: vocabItem.exampleAr,
-              contextTag,
-            },
-          ],
-          tags: [
-            unit.expressionKind ?? unit.track,
-            unit.cefrLevel.toLowerCase(),
-            unit.slug,
-          ],
-        }),
-      });
-
-      const body = (await response.json().catch(() => null)) as
-        | CaptureResponse
-        | { error?: string }
-        | null;
-
-      if (!response.ok || !body || !("item" in body)) {
-        toast.error(
-          (body && "error" in body && body.error) ||
-            "Could not save to flashcards.",
-        );
-        return;
-      }
-
-      setSavedTerms((prev) => ({ ...prev, [key]: true }));
-      toast.success(body.toastMessage);
-    } catch {
-      toast.error("Network error while saving flashcard.");
-    } finally {
-      setSavingTerms((prev) => ({ ...prev, [key]: false }));
-    }
-  };
 
   const handleSubmitMasteryQuiz = async () => {
     if (!unit || unit.quiz.length === 0) return;
@@ -535,7 +482,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
             </h2>
             <p className="text-xs text-ink-muted">
               Tap any English word in examples for instant Egyptian Arabic lookup,
-              or save cards straight to your FSRS deck.
+              or add the word to your review.
             </p>
           </div>
           <Badge variant="mono">{unit.vocab.length} items</Badge>
@@ -543,9 +490,6 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {unit.vocab.map((vocabItem) => {
-            const key = vocabItem.term.toLowerCase();
-            const isSaving = Boolean(savingTerms[key]);
-            const isSaved = Boolean(savedTerms[key]);
 
             return (
               <Card key={vocabItem.term} className="flex flex-col justify-between">
@@ -661,33 +605,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
                 </CardContent>
 
                 <CardFooter>
-                  <Button
-                    variant={isSaved ? "soft" : "primary"}
-                    size="md"
-                    disabled={isSaving}
-                    onClick={() => handleSaveVocab(vocabItem)}
-                    className="w-full"
-                  >
-                    {isSaving ? (
-                      <>
-                        <Loader2
-                          className="size-4 animate-spin"
-                          aria-hidden="true"
-                        />
-                        Saving...
-                      </>
-                    ) : isSaved ? (
-                      <>
-                        <BookmarkCheck className="size-4" aria-hidden="true" />
-                        Saved to Flashcards (Boosted)
-                      </>
-                    ) : (
-                      <>
-                        <BookmarkPlus className="size-4" aria-hidden="true" />
-                        Save to Flashcards
-                      </>
-                    )}
-                  </Button>
+                  <SaveWordButton word={wordToSave(unit, vocabItem)} variant="primary" size="md" className="w-full" />
                 </CardFooter>
               </Card>
             );

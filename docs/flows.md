@@ -40,7 +40,9 @@ personal API key. The MCP endpoint (`/api/mcp`) validates its OAuth access
 tokens separately. Client data lives in TanStack
 Query (`lib/query/`) and is kept in IndexedDB between visits, keyed by user, so
 pages paint from cache and then refresh. Writes such as a review or a capture
-invalidate the queries they change.
+invalidate the queries they change. Saved data can be read back before React has
+attached to the server's HTML, which was rendered without it, so queries use
+`useStudyQuery` (`lib/query/use-study-query.ts`): it stays pending until then.
 
 ## Asking the AI
 
@@ -182,6 +184,10 @@ is one transaction that locks both words and their cards. If either was edited o
 reviewed since it was read, nothing is written and the next run tries again. An
 offline rating still queued on a device for the removed card is dropped when it
 syncs, as for any deleted card.
+
+A word list (a lesson, slang, business phrases, journal takeaways) saves its words
+with `SaveWordButton`. It reads which words are saved already, so none is added twice:
+saving a word again counts as looking it up again.
 
 ## Finishing a lesson with a quiz
 

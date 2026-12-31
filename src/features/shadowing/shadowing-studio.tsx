@@ -273,6 +273,8 @@ export function ShadowingStudio({
   );
   const recordingChunksRef = React.useRef<BlobPart[]>([]);
   const recordingStartAtRef = React.useRef<number>(0);
+  /** Goes up on leaving a line or the page, so a microphone allowed after that is closed at once. */
+  const recordingEpochRef = React.useRef(0);
 
   React.useEffect(() => {
     speedRef.current = speed;
@@ -333,6 +335,7 @@ export function ShadowingStudio({
     const recordedUrls = recordedUrlsRef.current;
 
     return () => {
+      recordingEpochRef.current += 1;
       stopAllPlayback();
       if (
         mediaRecorderRef.current &&
@@ -573,6 +576,7 @@ export function ShadowingStudio({
   const handleSelectSegment = (nextIndex: number) => {
     if (nextIndex < 0 || nextIndex >= segments.length) return;
     stopAllPlayback();
+    recordingEpochRef.current += 1;
     if (isRecording) {
       stopRecording();
     }
@@ -609,9 +613,14 @@ export function ShadowingStudio({
     }
 
     const segmentId = activeSegment.id;
+    const epoch = ++recordingEpochRef.current;
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (recordingEpochRef.current !== epoch) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       mediaStreamRef.current = stream;
       recordingChunksRef.current = [];
       recordingStartAtRef.current = Date.now();
@@ -727,6 +736,7 @@ export function ShadowingStudio({
         }
       }
     } catch (error) {
+      if (recordingEpochRef.current !== epoch) return;
       cleanupRecordingHardware();
       setIsRecording(false);
       if (

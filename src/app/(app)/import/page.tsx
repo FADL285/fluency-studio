@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { ImportSessionCard } from "@/features/courses/import-session";
+
+export const metadata: Metadata = { title: "Import a lesson" };
 
 export default async function ImportPage({
   searchParams,

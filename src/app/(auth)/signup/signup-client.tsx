@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -27,8 +28,6 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { signIn, signUp } from "@/lib/auth/client";
-
-const emptySubscribe = () => () => {};
 
 export default function SignupClient({
   nextPath = "/",
@@ -92,11 +91,7 @@ function SignupForm({
   const ownerSetup = access?.valid && access.isOwnerSetup;
   const unavailable = access?.inviteOnlyMode && !access.valid && token !== null;
   const { resolvedTheme, setTheme } = useTheme();
-  const mounted = React.useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
+  const mounted = useHydrated();
 
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { Flame, Pencil, RefreshCw, Search, Tag } from "lucide-react";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { fetchJson } from "@/lib/query/fetch-json";
 import { queryKeys } from "@/lib/query/keys";
+import { useStudyQuery } from "@/lib/query/use-study-query";
 import type { VocabExample, VocabItemDto } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 import { EditWordSheet } from "./edit-word-sheet";
@@ -48,7 +49,7 @@ export function VocabVault() {
 
   // Cached per filter set; saving or reviewing a word invalidates it app-wide.
   const queryClient = useQueryClient();
-  const vocabQuery = useQuery({
+  const vocabQuery = useStudyQuery({
     queryKey: queryKeys.vocab(filters),
     queryFn: async ({ signal }) => {
       const data = await fetchJson<{ items?: VocabItemDto[] }>(

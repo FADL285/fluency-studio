@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { BookmarkPlus, Check, Loader2, Mic, Play, RefreshCw, Send, Square } from "lucide-react";
+import { Loader2, Mic, Play, RefreshCw, Send, Square } from "lucide-react";
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
+import { SaveWordButton } from "@/components/interactive-text/save-word-button";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,7 +13,6 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import type { JournalEntryDto } from "@/lib/speaking/types";
-import type { CaptureResponse } from "@/lib/types/domain";
 
 interface JournalPromptItem {
   promptEn: string;
@@ -149,14 +149,6 @@ export function DailyJournal() {
   } | null>(null);
   const [isPlayingVoice, setIsPlayingVoice] = React.useState(false);
   const [voiceNoteHint, setVoiceNoteHint] = React.useState<string | null>(null);
-
-  // Vocab save tracking
-  const [savingPhraseKey, setSavingPhraseKey] = React.useState<string | null>(
-    null,
-  );
-  const [savedPhraseKeys, setSavedPhraseKeys] = React.useState<Set<string>>(
-    () => new Set(),
-  );
 
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
   const mediaStreamRef = React.useRef<MediaStream | null>(null);
@@ -495,57 +487,6 @@ export function DailyJournal() {
     }
   };
 
-  const handleSaveTakeawayToFlashcards = async (params: {
-    entryId: string;
-    phrase: string;
-    meaningAr: string;
-    explanationAr: string;
-    contextSentence: string;
-  }) => {
-    const key = `${params.entryId}::${params.phrase.toLowerCase()}`;
-    setSavingPhraseKey(key);
-
-    try {
-      const response = await fetch("/api/vocab", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          term: params.phrase,
-          primaryMeaningAr: params.meaningAr,
-          nuanceAr: params.explanationAr,
-          contextSentence: params.contextSentence,
-          sourceType: "journal",
-          tags: ["daily-journal"],
-        }),
-      });
-
-      const body = (await response.json().catch(() => null)) as
-        | (Partial<CaptureResponse> & { error?: string })
-        | null;
-
-      if (!response.ok) {
-        throw new Error(body?.error ?? "Could not save phrase to flashcards.");
-      }
-
-      setSavedPhraseKeys((prev) => {
-        const next = new Set(prev);
-        next.add(key);
-        return next;
-      });
-
-      toast.success(
-        body?.toastMessage ??
-          `Saved "${params.phrase}" to your FSRS flashcard deck!`,
-      );
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Failed to save to flashcards.";
-      toast.error(message);
-    } finally {
-      setSavingPhraseKey(null);
-    }
-  };
-
   const latest = entries.find((item) => item.id === latestEntryId) ?? null;
   const earlier = entries.filter((item) => item.id !== latestEntryId);
 
@@ -643,9 +584,6 @@ export function DailyJournal() {
       {latest ? (
         <JournalCoachingCard
           entry={latest}
-          savingPhraseKey={savingPhraseKey}
-          savedPhraseKeys={savedPhraseKeys}
-          onSaveTakeaway={handleSaveTakeawayToFlashcards}
         />
       ) : null}
 
@@ -663,9 +601,6 @@ export function DailyJournal() {
               <JournalCoachingCard
                 key={entry.id}
                 entry={entry}
-                savingPhraseKey={savingPhraseKey}
-                savedPhraseKeys={savedPhraseKeys}
-                onSaveTakeaway={handleSaveTakeawayToFlashcards}
               />
             ))}
           </div>
@@ -677,22 +612,10 @@ export function DailyJournal() {
 
 interface JournalCoachingCardProps {
   entry: JournalEntryDto;
-  savingPhraseKey: string | null;
-  savedPhraseKeys: Set<string>;
-  onSaveTakeaway: (params: {
-    entryId: string;
-    phrase: string;
-    meaningAr: string;
-    explanationAr: string;
-    contextSentence: string;
-  }) => Promise<void>;
 }
 
 function JournalCoachingCard({
   entry,
-  savingPhraseKey,
-  savedPhraseKeys,
-  onSaveTakeaway,
 }: JournalCoachingCardProps) {
   return (
     <Card>
@@ -731,9 +654,6 @@ function JournalCoachingCard({
         {entry.keyTakeaways.length > 0 ? (
           <ul className="divide-y divide-border border-t border-border">
             {entry.keyTakeaways.map((takeaway, idx) => {
-              const key = `${entry.id}::${takeaway.phrase.toLowerCase()}`;
-              const isSaving = savingPhraseKey === key;
-              const isSaved = savedPhraseKeys.has(key);
               return (
                 <li key={`${entry.id}-tk-${idx}`} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0 flex-1">
@@ -742,31 +662,17 @@ function JournalCoachingCard({
                       {takeaway.meaningAr}
                     </ArText>
                   </div>
-                  <Button
-                    variant={isSaved ? "ghost" : "soft"}
-                    size="sm"
+                  <SaveWordButton
                     className="shrink-0"
-                    aria-label={isSaved ? `${takeaway.phrase} is in your review` : `Add ${takeaway.phrase} to review`}
-                    disabled={isSaving || isSaved}
-                    onClick={() =>
-                      void onSaveTakeaway({
-                        entryId: entry.id,
-                        phrase: takeaway.phrase,
-                        meaningAr: takeaway.meaningAr,
-                        explanationAr: takeaway.explanationAr,
-                        contextSentence: entry.correctedText,
-                      })
-                    }
-                  >
-                    {isSaving ? (
-                      <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                    ) : isSaved ? (
-                      <Check className="size-3.5 text-success" aria-hidden="true" />
-                    ) : (
-                      <BookmarkPlus className="size-3.5" aria-hidden="true" />
-                    )}
-                    {isSaved ? "In your review" : "Add to review"}
-                  </Button>
+                    word={{
+                      term: takeaway.phrase,
+                      primaryMeaningAr: takeaway.meaningAr,
+                      nuanceAr: takeaway.explanationAr,
+                      contextSentence: entry.correctedText,
+                      sourceType: "journal",
+                      tags: ["daily-journal"],
+                    }}
+                  />
                 </li>
               );
             })}

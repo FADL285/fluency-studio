@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import type { DailyPlanSummary, UserProfileDto } from "@/lib/types/domain";
 
 /** What every screen inside the app shell can read about the signed-in session. */
@@ -20,6 +21,7 @@ export const StudioSessionContext = React.createContext<StudioSessionState | nul
 
 export function useStudioSession(): StudioSessionState {
   const ctx = React.useContext(StudioSessionContext);
+  const hydrated = useHydrated();
   if (!ctx) {
     return {
       userId: null,
@@ -32,5 +34,6 @@ export function useStudioSession(): StudioSessionState {
       refreshSession: async () => undefined,
     };
   }
-  return ctx;
+  // The shell can have the profile back before this page is hydrated from HTML without it.
+  return hydrated ? ctx : { ...ctx, profile: null, dailySummary: null, isLoadingSession: true };
 }

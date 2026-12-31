@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { MediaHub } from "@/features/media/media-hub";
 import { DEMO_USER, getCurrentUser } from "@/lib/auth/session";
 import { listMediaLibrary } from "@/lib/media/store";
+
+export const metadata: Metadata = { title: "Media" };
 
 export const dynamic = "force-dynamic";
 

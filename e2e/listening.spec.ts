@@ -97,3 +97,59 @@ test.describe("listening in Media", () => {
     expect(heard).toBeLessThanOrEqual(1.4);
   });
 });
+
+/** A stand-in for YouTube's player that obeys play and pause, and says each second where it is. */
+const FAKE_VIDEO = `<script>
+  let state = -1, time = 0, asked = false;
+  const tell = () => parent.postMessage(JSON.stringify({ event: "infoDelivery", info: { playerState: state, currentTime: time, duration: 95 } }), "*");
+  addEventListener("message", ({ data }) => {
+    const { event, func, args } = JSON.parse(data);
+    if (event === "listening") asked = true;
+    if (func === "playVideo") state = 1;
+    if (func === "pauseVideo" && state === 1) state = 2;
+    if (func === "seekTo") time = args[0];
+    if (asked) tell();
+  });
+  setInterval(() => { if (state === 1) { time += 1; tell(); } }, 1000);
+</script>`;
+
+test("an imported video plays alone, and its own time moves the lesson", async ({ page }) => {
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    Object.assign(window, { spoken });
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [],
+        cancel: () => {},
+        speak: (utterance: SpeechSynthesisUtterance) => {
+          spoken.push(utterance.text);
+          utterance.onstart?.({} as SpeechSynthesisEvent);
+        },
+      },
+    });
+  });
+  const spoken = () => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+  await page.route("https://www.youtube-nocookie.com/embed/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: FAKE_VIDEO }),
+  );
+  const response = await page.request.post("/api/media", {
+    data: {
+      sourceType: "youtube",
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      title: "Ordering coffee",
+      transcriptText: "Good morning, what can I get you?\nCould I have a flat white, please?\nSure, anything to eat with that?",
+    },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  const { item } = await response.json();
+
+  await page.goto(`/media/${item.id}`);
+  await page.getByRole("button", { name: "Play media audio" }).click();
+  await expect(page.getByText("0:03 / 1:35")).toBeVisible();
+  expect(await spoken()).toEqual([]);
+
+  // One line by the voice: the video makes way for it and stays where it was.
+  await page.getByRole("button", { name: /^Clip 2/ }).click();
+  await expect.poll(spoken).toEqual(["Could I have a flat white, please?"]);
+  await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
+});

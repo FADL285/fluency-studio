@@ -24,3 +24,6 @@ Words that mean one exact thing in this app, and the module that decides it.
 - **New-card order**: which never-rated cards start today. Course words first, with equal
   shares for each course, then other words by level. Decided in
   `src/lib/fsrs/new-card-order.ts`.
+- **Playback source**: what a media lesson is heard from: its video, its episode, or the
+  device voice reading the lines. Only one at a time. Decided in `src/lib/media/playback.ts`,
+  played by `src/features/media/use-media-player.ts`.

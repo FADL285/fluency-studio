@@ -51,18 +51,13 @@ import {
 import type {
   MediaItemDto,
   MediaQuizQuestionDto,
-  MediaTranscriptSegmentDto,
 } from "@/lib/media/types";
-import { youtubePlaying } from "@/lib/media/listening";
-import { speak, stopSpeaking } from "@/lib/speech/device-voice";
 import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
-import { useListeningTime } from "./use-listening-time";
+import { YOUTUBE_ORIGIN, useMediaPlayer } from "./use-media-player";
 
 type StudioModeTab = "ladder" | "dictation" | "quiz" | "shadowing";
 type LadderStep = 1 | 2 | 3;
-
-const YOUTUBE_ORIGIN = "https://www.youtube-nocookie.com";
 
 const PLAYBACK_SPEEDS = [0.75, 0.85, 1.0, 1.15] as const;
 
@@ -211,31 +206,22 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     Record<string, number>
   >({});
 
-  // Synced Media Player state
-  const [isPlaying, setIsPlaying] = React.useState(false);
-  const [playbackSpeed, setPlaybackSpeed] = React.useState<number>(1.0);
-  const [currentTimeSec, setCurrentTimeSec] = React.useState(0);
-
-  // For the daily goal. isPlaying alone would count audio that failed to load, and miss a video
-  // started with its own play button or a single dictation line.
-  const [voiceOn, setVoiceOn] = React.useState(false);
-  /** The device voice was heard since Play was pressed. */
-  const [lessonHeard, setLessonHeard] = React.useState(false);
-  const [audioOn, setAudioOn] = React.useState(false);
-  const [videoOn, setVideoOn] = React.useState(false);
-  // A lesson read by the device voice has short gaps between lines; they are part of the lesson.
-  // After its last line the clock can run on to the length of the original recording, in silence.
-  const hasLinesLeft = currentTimeSec < (segments.at(-1)?.endSec ?? 0);
-  const readingLesson = isPlaying && lessonHeard && hasLinesLeft && !item.audioUrl && !item.youtubeVideoId;
-  useListeningTime(item.id, readingLesson || voiceOn || audioOn || videoOn);
-
-  const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
-  const externalAudioRef = React.useRef<HTMLAudioElement | null>(null);
-  const playbackTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(
-    null,
-  );
-  const currentTimeRef = React.useRef(0);
-  const lastSpokenSegIdxRef = React.useRef<number | null>(null);
+  const {
+    isPlaying,
+    currentTimeSec,
+    totalDurationSec,
+    activeLine,
+    speed: playbackSpeed,
+    toggle,
+    stop,
+    rewind,
+    setSpeed,
+    readLine,
+    playLine,
+    iframeRef,
+    audioRef,
+    audioProps,
+  } = useMediaPlayer(item);
 
   // Dictation state
   const [dictationSegIdx, setDictationSegIdx] = React.useState(0);
@@ -266,268 +252,10 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
     model: string;
   } | null>(null);
 
-  const totalDurationSec = React.useMemo(() => {
-    const lastEnd = segments[segments.length - 1]?.endSec ?? 0;
-    return Math.max(lastEnd, item.durationSec ?? 0, 30);
-  }, [segments, item.durationSec]);
-
-  const activeSegmentIndex = React.useMemo(() => {
-    if (segments.length === 0) return 0;
-    const found = segments.findIndex(
-      (seg) =>
-        currentTimeSec >= seg.startSec && currentTimeSec < seg.endSec,
-    );
-    if (found >= 0) return found;
-    if (currentTimeSec >= segments[segments.length - 1].endSec) {
-      return segments.length - 1;
-    }
-    return 0;
-  }, [segments, currentTimeSec]);
-
   const allConnectedSpeech = React.useMemo(() => {
     const combined = segments.map((s) => s.textEn).join(" ");
     return detectConnectedSpeech(combined);
   }, [segments]);
-
-  const stopAllPlayback = React.useCallback(() => {
-    if (playbackTimerRef.current) {
-      clearInterval(playbackTimerRef.current);
-      playbackTimerRef.current = null;
-    }
-    if (externalAudioRef.current) {
-      externalAudioRef.current.pause();
-    }
-    if (iframeRef.current?.contentWindow) {
-      iframeRef.current.contentWindow.postMessage(
-        JSON.stringify({ event: "command", func: "pauseVideo", args: [] }),
-        "*",
-      );
-    }
-    stopSpeaking();
-    lastSpokenSegIdxRef.current = null;
-    setLessonHeard(false);
-    setIsPlaying(false);
-  }, []);
-
-  React.useEffect(() => {
-    return () => {
-      stopAllPlayback();
-    };
-  }, [stopAllPlayback]);
-
-  const playSegment = React.useCallback(
-    (text: string, speed: number) => {
-      const cleanText = text.trim();
-      if (!cleanText) {
-        stopSpeaking();
-        return;
-      }
-      const handleFailure = () => {
-        toast.error("Audio playback failed on this device.", { id: "segment-audio" });
-        // Without its own audio or video, the timeline would move on in silence.
-        if (!item.audioUrl && !iframeRef.current) stopAllPlayback();
-      };
-      const started = speak(cleanText, {
-        accent: preferredAccent,
-        rate: speed,
-        onStart: () => {
-          setVoiceOn(true);
-          setLessonHeard(true);
-        },
-        onDone: (outcome) => {
-          setVoiceOn(false);
-          if (outcome === "failed") handleFailure();
-        },
-      });
-      if (!started) handleFailure();
-    },
-    [item.audioUrl, preferredAccent, stopAllPlayback],
-  );
-
-  // The embedded player reports its state only after it is asked to, once it has loaded.
-  React.useEffect(() => {
-    if (!item.youtubeVideoId) return;
-    const ask = setInterval(() => {
-      iframeRef.current?.contentWindow?.postMessage(
-        JSON.stringify({ event: "listening", id: item.id, channel: "widget" }),
-        "*",
-      );
-    }, 500);
-    const onMessage = (event: MessageEvent) => {
-      if (event.origin !== YOUTUBE_ORIGIN || event.source !== iframeRef.current?.contentWindow) return;
-      clearInterval(ask);
-      const playing = youtubePlaying(event.data);
-      if (playing !== null) setVideoOn(playing);
-    };
-    window.addEventListener("message", onMessage);
-    return () => {
-      clearInterval(ask);
-      window.removeEventListener("message", onMessage);
-    };
-  }, [item.id, item.youtubeVideoId]);
-
-  const seekToTime = React.useCallback(
-    (nextSec: number) => {
-      const clamped = Math.max(0, Math.min(totalDurationSec, nextSec));
-      currentTimeRef.current = clamped;
-      setCurrentTimeSec(clamped);
-
-      if (externalAudioRef.current && item.audioUrl) {
-        externalAudioRef.current.currentTime = clamped;
-      }
-      if (iframeRef.current?.contentWindow) {
-        iframeRef.current.contentWindow.postMessage(
-          JSON.stringify({
-            event: "command",
-            func: "seekTo",
-            args: [clamped, true],
-          }),
-          "*",
-        );
-      }
-
-      if (isPlaying && !item.audioUrl) {
-        const targetSegIdx = segments.findIndex(
-          (s) => clamped >= s.startSec && clamped < s.endSec,
-        );
-        const idx = targetSegIdx >= 0 ? targetSegIdx : 0;
-        lastSpokenSegIdxRef.current = idx;
-        if (segments[idx]) {
-          playSegment(segments[idx].textEn, playbackSpeed);
-        }
-      }
-    },
-    [
-      isPlaying,
-      item.audioUrl,
-      playbackSpeed,
-      playSegment,
-      segments,
-      totalDurationSec,
-    ],
-  );
-
-  const handleSpeedChange = (nextSpeed: number) => {
-    setPlaybackSpeed(nextSpeed);
-    if (externalAudioRef.current) {
-      externalAudioRef.current.playbackRate = nextSpeed;
-    }
-    if (iframeRef.current?.contentWindow) {
-      iframeRef.current.contentWindow.postMessage(
-        JSON.stringify({
-          event: "command",
-          func: "setPlaybackRate",
-          args: [nextSpeed],
-        }),
-        "*",
-      );
-    }
-  };
-
-  // Synced timeline tick while playing (for segment TTS / YouTube sync)
-  React.useEffect(() => {
-    if (!isPlaying) {
-      if (playbackTimerRef.current) {
-        clearInterval(playbackTimerRef.current);
-        playbackTimerRef.current = null;
-      }
-      return;
-    }
-
-    if (externalAudioRef.current && item.audioUrl) {
-      externalAudioRef.current.playbackRate = playbackSpeed;
-      void externalAudioRef.current.play().catch(() => {
-        // Fallback to segment TTS if external audio fails
-      });
-    } else if (segments[activeSegmentIndex]) {
-      if (lastSpokenSegIdxRef.current !== activeSegmentIndex) {
-        lastSpokenSegIdxRef.current = activeSegmentIndex;
-        playSegment(
-          segments[activeSegmentIndex].textEn,
-          playbackSpeed,
-        );
-      }
-    }
-
-    if (iframeRef.current?.contentWindow) {
-      iframeRef.current.contentWindow.postMessage(
-        JSON.stringify({ event: "command", func: "playVideo", args: [] }),
-        "*",
-      );
-      iframeRef.current.contentWindow.postMessage(
-        JSON.stringify({
-          event: "command",
-          func: "setPlaybackRate",
-          args: [playbackSpeed],
-        }),
-        "*",
-      );
-    }
-
-    playbackTimerRef.current = setInterval(() => {
-      if (externalAudioRef.current && item.audioUrl && !externalAudioRef.current.paused) {
-        const next = externalAudioRef.current.currentTime;
-        currentTimeRef.current = next;
-        setCurrentTimeSec(next);
-        return;
-      }
-
-      const next = currentTimeRef.current + 0.25 * playbackSpeed;
-      if (next >= totalDurationSec) {
-        stopAllPlayback();
-        currentTimeRef.current = 0;
-        setCurrentTimeSec(0);
-        return;
-      }
-
-      currentTimeRef.current = next;
-      setCurrentTimeSec(next);
-
-      const newIdx = segments.findIndex(
-        (s) => next >= s.startSec && next < s.endSec,
-      );
-      if (
-        newIdx >= 0 &&
-        newIdx !== lastSpokenSegIdxRef.current &&
-        !item.audioUrl
-      ) {
-        lastSpokenSegIdxRef.current = newIdx;
-        playSegment(segments[newIdx].textEn, playbackSpeed);
-      }
-    }, 250);
-
-    return () => {
-      if (playbackTimerRef.current) {
-        clearInterval(playbackTimerRef.current);
-        playbackTimerRef.current = null;
-      }
-    };
-  }, [
-    activeSegmentIndex,
-    isPlaying,
-    item.audioUrl,
-    playbackSpeed,
-    playSegment,
-    segments,
-    stopAllPlayback,
-    totalDurationSec,
-  ]);
-
-  const togglePlayPause = () => {
-    if (isPlaying) {
-      stopAllPlayback();
-    } else {
-      setIsPlaying(true);
-    }
-  };
-
-  const playSingleSegment = (seg: MediaTranscriptSegmentDto, idx: number) => {
-    currentTimeRef.current = seg.startSec;
-    setCurrentTimeSec(seg.startSec);
-    lastSpokenSegIdxRef.current = idx;
-    setIsPlaying(true);
-    playSegment(seg.textEn, playbackSpeed);
-  };
 
   const handleSubmitDictation = (event: React.FormEvent) => {
     event.preventDefault();
@@ -714,14 +442,10 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
 
         {item.audioUrl ? (
           <audio
-            ref={externalAudioRef}
+            ref={audioRef}
+            {...audioProps}
             src={item.audioUrl}
             preload="metadata"
-            onPlaying={() => setAudioOn(true)}
-            onPause={() => setAudioOn(false)}
-            onWaiting={() => setAudioOn(false)}
-            onError={() => setAudioOn(false)}
-            onEnded={() => stopAllPlayback()}
             className="hidden"
           />
         ) : null}
@@ -734,7 +458,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                 type="button"
                 variant="primary"
                 size="md"
-                onClick={togglePlayPause}
+                onClick={toggle}
                 aria-label={isPlaying ? "Pause playback" : "Play media audio"}
                 className="gap-2"
               >
@@ -750,7 +474,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                 type="button"
                 variant="outline"
                 size="md"
-                onClick={() => seekToTime(currentTimeSec - 5)}
+                onClick={rewind}
                 aria-label="Rewind 5 seconds"
                 className="gap-1.5 font-mono text-xs"
               >
@@ -778,7 +502,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                   key={speed}
                   type="button"
                   aria-pressed={playbackSpeed === speed}
-                  onClick={() => handleSpeedChange(speed)}
+                  onClick={() => setSpeed(speed)}
                   className={cn(
                     "min-h-9 cursor-pointer rounded-full border px-2.5 py-1 font-mono text-xs font-medium transition-colors",
                     playbackSpeed === speed
@@ -804,7 +528,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
       <Tabs
         value={activeTab}
         onValueChange={(next) => {
-          stopAllPlayback();
+          stop();
           setActiveTab(next as StudioModeTab);
         }}
       >
@@ -890,7 +614,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                     Step 1 · Zero Subtitles Mode
                   </Badge>
                   <Badge variant="mono">
-                    Segment {activeSegmentIndex + 1} / {segments.length || 1}
+                    Segment {activeLine + 1} / {segments.length || 1}
                   </Badge>
                 </div>
                 <CardTitle className="text-xl">
@@ -918,10 +642,10 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                     <button
                       key={seg.id}
                       type="button"
-                      onClick={() => playSingleSegment(seg, idx)}
+                      onClick={() => playLine(idx)}
                       className={cn(
                         "inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-xs transition-colors",
-                        idx === activeSegmentIndex
+                        idx === activeLine
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink",
                       )}
@@ -936,7 +660,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => seekToTime(currentTimeSec - 5)}
+                    onClick={rewind}
                     className="gap-1.5"
                   >
                     <RotateCcw className="size-4" aria-hidden="true" />
@@ -1112,7 +836,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
 
                 <CardContent className="space-y-3.5 pt-5">
                   {segments.map((seg, idx) => {
-                    const isActive = idx === activeSegmentIndex;
+                    const isActive = idx === activeLine;
                     const segReductions = detectConnectedSpeech(seg.textEn);
 
                     return (
@@ -1128,7 +852,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                           <button
                             type="button"
-                            onClick={() => playSingleSegment(seg, idx)}
+                            onClick={() => playLine(idx)}
                             className={cn(
                               "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-xs font-medium transition-colors",
                               isActive
@@ -1288,10 +1012,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                       type="button"
                       variant="primary"
                       onClick={() =>
-                        playSegment(
-                          currentDictationSegment.textEn,
-                          playbackSpeed,
-                        )
+                        readLine(currentDictationSegment.textEn)
                       }
                       className="gap-2"
                     >
