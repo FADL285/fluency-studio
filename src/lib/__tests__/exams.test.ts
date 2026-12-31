@@ -254,6 +254,9 @@ describe("checking a new answer", () => {
     expect(compareByText(question, "I agree, totally")).toEqual(["fixed", "repeated"]);
     const walk = { mistakes: [{ userSentence: "go for walk", correctedSentence: "go for a walk" }] } as ExamQuestion;
     expect(compareByText(walk, "I go for a walk every day, but sometimes I go for walk after work.")).toEqual(["repeated"]);
+    expect(compareByText(walk, "I go for a walk. Go for a walk!")).toEqual(["fixed"]);
+    const happy = { mistakes: [{ userSentence: "I am", correctedSentence: "I am happy" }] } as ExamQuestion;
+    expect(compareByText(happy, "I am happy. I am happy.")).toEqual(["fixed"]);
     expect(compareByText(question, "I disagree")).toEqual(["not_used", "not_used"]);
   });
 });

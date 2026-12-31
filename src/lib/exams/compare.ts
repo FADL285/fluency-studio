@@ -15,7 +15,8 @@ export function compareByText({ mistakes }: ExamQuestion, answer: string): OldMi
     const found = inOrder.flatMap(([sentence, status]) => {
       const words = plain(sentence);
       if (!words.trim() || !rest.includes(words)) return [];
-      rest = rest.replaceAll(words, " | ");
+      // One at a time: said twice in a row, both share the space between them.
+      while (rest.includes(words)) rest = rest.replace(words, " | ");
       return [status];
     });
     // Said right once and wrong once is still a mistake.
