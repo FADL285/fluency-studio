@@ -16,6 +16,8 @@ const YT_PAUSED = 2;
 const TICK_MS = 250;
 /** A video that hasn't started by then needs a tap on the video itself (some phones insist on it). */
 const VIDEO_START_MS = 6_000;
+/** How long the last line may run over its time. Some browsers never say that a voice has finished. */
+const LAST_LINE_EXTRA_MS = 20_000;
 
 /**
  * Plays one media lesson. Only one thing is heard at a time: the video, the episode, or the device
@@ -185,13 +187,14 @@ export function useMediaPlayer(item: MediaItemDto) {
       readLine(segments[line].textEn);
     };
     readFrom(timeRef.current);
+    let extraMs = 0;
     const timer = setInterval(() => {
       const next = timeRef.current + (TICK_MS / 1000) * speed;
       // A slow voice finishes its line before the next one starts.
       if (speakingRef.current && lineAt(segments, next) !== spokenLineRef.current) return;
       if (next >= totalDurationSec) {
         // The last line is still being read.
-        if (speakingRef.current) return;
+        if (speakingRef.current && (extraMs += TICK_MS) < LAST_LINE_EXTRA_MS) return;
         stop();
         moveClock(0);
         return;

@@ -18,6 +18,7 @@ describe("mediaKind", () => {
     expect(mediaKind({ sourceType: "youtube", tags: ["sample-fallback"] })).toBe("drill");
     expect(mediaKind({ sourceType: "podcast", tags: ["imported"] })).toBe("podcast");
     expect(mediaKind({ sourceType: "podcast", tags: ["bbc"] })).toBe("drill");
+    expect(mediaKind({ sourceType: "podcast", tags: ["sample-fallback"], audioUrl: "https://x.test/a.mp3" })).toBe("podcast");
     expect(mediaKind({ sourceType: "article", tags: ["article"] })).toBe("article");
   });
 });

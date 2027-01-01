@@ -41,26 +41,32 @@ test.describe("listening in Media", () => {
   });
 
   test("counts a video started with its own play button", async ({ page }) => {
-    // Stands in for YouTube's player: reports its state once asked, then plays for six seconds.
+    // Stands in for YouTube's player: reports its state once asked, and its button plays for six seconds.
     await page.route("https://www.youtube-nocookie.com/embed/**", (route) =>
       route.fulfill({
         contentType: "text/html",
-        body: `<script>
+        body: `<button onclick="play()">Play video</button><script>
           const tell = (event, info) => parent.postMessage(JSON.stringify({ event, info, channel: "widget" }), "*");
           let asked = false;
           addEventListener("message", ({ data }) => {
             if (asked || JSON.parse(data).event !== "listening") return;
             asked = true;
             tell("initialDelivery", { playerState: -1 });
+          });
+          const play = () => {
             tell("infoDelivery", { playerState: 1 });
             setTimeout(() => tell("infoDelivery", { playerState: 2 }), 6500);
-          });
+          };
         </script>`,
       }),
     );
     const before = await listeningMinutes(page);
     await page.goto("/media/media-rachel-fast-speech");
     await page.getByRole("button", { name: "Watch the related video" }).click();
+    // Long enough for the page to ask the video for its state.
+    await page.waitForTimeout(1_500);
+    // Sent to the button itself: on the phone size, a click doesn't reach a frame of another site.
+    await page.frameLocator("iframe").getByRole("button", { name: "Play video" }).dispatchEvent("click");
     await page.waitForTimeout(9_000);
     await page.getByRole("link", { name: "Back to Media Hub" }).click();
     await expect.poll(() => listeningMinutes(page)).toBeGreaterThan(before);
@@ -84,8 +90,11 @@ test.describe("listening in Media", () => {
     await expect(play).toBeVisible();
     await page.evaluate(() => sessionStorage.setItem("offline", "1"));
     await play.click();
-    await page.clock.runFor(180_000);
+    await page.clock.runFor(67_000);
+    await expect(page.getByRole("button", { name: "Pause playback" })).toBeVisible();
+    await page.clock.runFor(8_000);
     await expect(play).toBeVisible();
+    await page.clock.runFor(105_000);
     await page.getByRole("link", { name: "Back to Media Hub" }).click();
     await expect(page).toHaveURL(/\/media$/);
     expect(await listeningMinutes(page)).toBe(before);
@@ -189,6 +198,31 @@ test("a dictation sentence is read alone, without the lesson going on after it",
   await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
   await page.waitForTimeout(4_000);
   await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
+});
+
+test("a lesson ends even when the browser never says its voice has finished", async ({ page }) => {
+  await page.addInitScript(() => {
+    let lines = 0;
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [],
+        cancel: () => {},
+        speak: (utterance: SpeechSynthesisUtterance) => {
+          utterance.onstart?.({} as SpeechSynthesisEvent);
+          // Only the last of the five lines never ends.
+          if (++lines < 5) setTimeout(() => utterance.onend?.({} as SpeechSynthesisEvent), 3_000);
+        },
+      },
+    });
+  });
+  await page.clock.install();
+  await page.goto("/media/media-bbc-6min-procrastination");
+  const play = page.getByRole("button", { name: "Play media audio" });
+  await play.click();
+  await page.clock.runFor(75_000);
+  await expect(page.getByRole("button", { name: "Pause playback" })).toBeVisible();
+  await page.clock.runFor(20_000);
+  await expect(play).toBeVisible();
 });
 
 test("shadowing is one tap from Speak, and its tab is on the screen", async ({ page }) => {

@@ -17,8 +17,10 @@ export type MediaKind = "video" | "podcast" | "article" | "drill";
  * What a lesson is called in lists. A video or podcast lesson is about its own recording. A drill
  * is lines of ours that the device voice reads, even when a video on the same topic comes with it.
  */
-export function mediaKind(item: Pick<MediaItemDto, "sourceType" | "tags">): MediaKind {
+export function mediaKind(item: Pick<MediaItemDto, "sourceType" | "tags" | "audioUrl">): MediaKind {
   if (item.sourceType === "article") return "article";
+  // An episode without a description gets sample lines, but Play still plays the episode.
+  if (item.audioUrl) return "podcast";
   if (!item.tags.includes("imported")) return "drill";
   return item.sourceType === "youtube" ? "video" : "podcast";
 }
