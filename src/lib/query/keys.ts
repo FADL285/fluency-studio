@@ -18,6 +18,8 @@ export const queryKeys = {
   exams: () => ["exams"] as const,
   /** One exam with its retakes, from /api/exams/[examId]. */
   exam: (examId: string) => ["exams", examId] as const,
+  /** The AI Tutor's chats and the newest one's messages, from /api/assistant. */
+  tutorChats: () => ["tutor-chats"] as const,
   /** Daily reminder settings from /api/reminders (not persisted: depends on this device). */
   reminders: () => ["reminders"] as const,
 };

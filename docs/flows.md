@@ -347,3 +347,23 @@ backup. The claim below makes the two callers safe together. See
 A claim that never finishes expires after 10 minutes, so a later run the same
 local day sends it. One left by the day's last run is dropped, because claims
 are per day. A learner gets at most one reminder a day.
+
+## Asking the AI Tutor
+
+`POST /api/assistant` answers with a stream of JSON lines (`TutorEvent` in
+`lib/assistant/types.ts`), so the learner sees each step instead of waiting for the whole reply.
+
+1. The question is saved first (`lib/assistant/chats.ts`), under an id the browser made. A failure
+   after this point never loses it.
+2. `lib/assistant/learner-context.ts` collects what the app knows about the learner.
+   `describeLearner` in `reply.ts` turns it into plain words, and leaves out a level or band that
+   was never measured.
+3. Gemini writes JSON that starts with the reply text. `readPartialContent` reads the text out of
+   the unfinished JSON and passes it on. A model that is silent for 20 seconds hands over to the
+   fallback model, and the browser drops what the first one wrote.
+4. The finished reply is saved under an id made from the question's id, also when the browser is
+   gone (`after()`). **Try again** sends the same question id, so a reply that was ready comes back
+   without another AI request.
+
+Each chat is a row in `assistant_threads`, named by its first question. In Local Demo Mode
+`demo-reply.ts` answers without the AI.

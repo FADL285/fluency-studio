@@ -28,24 +28,6 @@ it("gives a new learner one row per starter sound even when two screens load at 
   expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
 });
 
-it("opens one coach conversation even when two first visits race", async () => {
-  const { getAssistantStateForUser } = await import("@/lib/ielts/assistant");
-  const [a, b] = await Promise.all([
-    getAssistantStateForUser(USER),
-    getAssistantStateForUser(USER),
-  ]);
-
-  expect(a.threadId).toBe(b.threadId);
-  // Both visits show the welcome message, also the one that lost the race.
-  expect(a.messages.map((m) => m.id)).toEqual([`welcome-${a.threadId}`]);
-  expect(b.messages.map((m) => m.id)).toEqual([`welcome-${a.threadId}`]);
-  const threads = await getDb()
-    .select({ id: schema.assistantThreads.id })
-    .from(schema.assistantThreads)
-    .where(eq(schema.assistantThreads.userId, USER));
-  expect(threads).toHaveLength(1);
-});
-
 it("remembers which persona a speaking session was with", async () => {
   const { getSpeakingOverviewForUser, saveSpeakingSessionForUser } = await import(
     "@/lib/speaking/store"

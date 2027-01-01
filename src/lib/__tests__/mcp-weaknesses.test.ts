@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { POST as assistantPost } from "@/app/api/assistant/route";
+import { answerQuestion } from "@/lib/assistant/reply";
+import type { TutorEvent } from "@/lib/assistant/types";
 import { POST as mcpPost } from "@/app/api/mcp/route";
 import { logGrammarMistakeWithFsrs } from "@/lib/capture/capture-service";
 import { getDb, schema } from "@/lib/db";
 import { DEMO_USER_ID } from "@/lib/demo/seed-data";
-import { buildRagContextAndRetrieve } from "@/lib/ielts/assistant";
+import { buildRagContextAndRetrieve } from "@/lib/assistant/learner-context";
 
 vi.mock("@/lib/ai/embeddings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/embeddings")>()),
@@ -209,14 +210,14 @@ describe("a struggling word", () => {
   it("is not made up from a saved correction when the tutor quizzes without the AI", async () => {
     await getDb().insert(vocabItems).values(word("bottleneck"));
     await logGrammarMistakeWithFsrs({ userId: DEMO_USER_ID, userSentence: "I am agree", correctedSentence: "I agree" });
-    const response = await assistantPost(
-      new Request("http://localhost:3000/api/assistant", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "send", message: "quiz me on my words" }),
-      }),
+    const events: TutorEvent[] = [];
+    await answerQuestion(
+      { userId: DEMO_USER_ID, messageId: crypto.randomUUID(), message: "quiz me on my words" },
+      (event) => events.push(event),
     );
-    const { assistantMessage } = await response.json();
-    expect(assistantMessage.citations).toEqual(["Vocab: bottleneck (0x struggle)"]);
+    expect(events.at(-1)).toMatchObject({
+      type: "done",
+      reply: { citations: ["Vocab: bottleneck (0x struggle)"] },
+    });
   });
 });

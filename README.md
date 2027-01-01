@@ -32,7 +32,7 @@ A personal, mobile-first Progressive Web App (PWA) for mastering English speakin
 | `/ielts` | **IELTS Suite, Placement & EF SET** | Adaptive Placement Test, EF SET-style 15m Quick Check & 50m Full Mock (`0–100` → CEFR → IELTS mapping), external URL/certificate OCR importer, and 4-skill IELTS prep (Writing Task 1/2 with 0.5-rounded 4-criteria grading, Speaking Mock Parts 1–3, Reading & Listening drills). |
 | `/capture` | **Quick Capture & PWA Share Target** | Receives shared text/URLs from the installed PWA Share Sheet (`manifest.ts` `share_target`) or manual input, structures items, deduplicates by lemma, and schedules FSRS review. |
 | `/settings` | **Preferences, API Keys, MCP & Export** | Accent (`US`/`UK`), IELTS track (`general`/`academic`), daily minutes goal, personal API key management, AI connector hub, and 1-click vault export. |
-| Global Header | **Personal RAG AI Tutor & `<InteractiveText>`** | Persistent RAG Tutor drawer (`POST /api/assistant`) grounded in `pgvector` embeddings + live user stats, plus tap-any-word / highlight-to-Ask-AI across English reading surfaces. |
+| Global Header | **AI Tutor & `<InteractiveText>`** | A chat that knows your words and mistakes (`POST /api/assistant`, `pgvector` search + live stats). The reply streams in while it is written, a question without a reply stays with the reason and **Try again**, and earlier chats are under **History**. Plus tap-any-word / highlight-to-Ask-AI across English reading surfaces. |
 
 ---
 
