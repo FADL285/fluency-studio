@@ -119,18 +119,33 @@ describe("MCP get_shadowing_plan", () => {
     expect((await call("get_shadowing_plan")).lines[0].from).not.toBe("again");
   });
 
+  it("still has lines when every line came out right", async () => {
+    const { mediaChoices } = await call("get_shadowing_plan");
+    for (const { mediaId } of mediaChoices) {
+      const lines = texts(await call("get_shadowing_plan", { mediaId })).map((text) => ({ text, result: "clear" }));
+      await call("save_shadowing_practice", practice(lines));
+    }
+    expect((await call("get_shadowing_plan")).lines).toHaveLength(8);
+  });
+
   it("shadows one Media item in order, and carries on where the learner stopped", async () => {
     const plan = await call("get_shadowing_plan", { mediaId: MEDIA });
-    expect(plan.media).toMatchObject({ id: MEDIA, fromLine: 1 });
+    expect(plan.media).toMatchObject({ id: MEDIA, clearLines: 0 });
     expect(plan.lines.every((line: Line) => line.from === "media" && line.meaningAr)).toBe(true);
 
-    await call("save_shadowing_practice", practice(texts(plan).slice(0, 2).map((text) => ({ text, result: "clear" }))));
+    await call("save_shadowing_practice", practice([
+      { text: texts(plan)[0]!, result: "again" },
+      { text: texts(plan)[1]!, result: "clear" },
+    ]));
     const next = await call("get_shadowing_plan", { mediaId: MEDIA });
-    expect(next.media.fromLine).toBe(3);
-    expect(texts(next)[0]).toBe(texts(plan)[2]);
-    expect(await call("get_shadowing_plan", { mediaId: MEDIA, fromLine: 2 })).toMatchObject({ media: { fromLine: 2 } });
-    const last = await call("get_shadowing_plan", { mediaId: MEDIA, fromLine: 999 });
-    expect(last.media).toMatchObject({ fromLine: last.media.totalLines, nextFromLine: null });
+    expect(next.media.clearLines).toBe(1);
+    // The line that went wrong stays, and so does the one not reached yet.
+    expect(texts(next).slice(0, 2)).toEqual([texts(plan)[0], texts(plan)[2]]);
+    expect(texts(await call("get_shadowing_plan", { mediaId: MEDIA, fromLine: 2 }))[0]).toBe(texts(plan)[1]);
+    expect((await call("get_shadowing_plan", { mediaId: MEDIA, fromLine: 999 })).lines).toHaveLength(1);
+
+    await call("save_shadowing_practice", practice(texts(plan).map((text) => ({ text, result: "clear" }))));
+    expect(texts(await call("get_shadowing_plan", { mediaId: MEDIA }))).toEqual(texts(plan));
   });
 
   it("rejects an unknown item and another learner's", async () => {
@@ -184,6 +199,14 @@ describe("MCP save_shadowing_practice", () => {
     expect(await getDb().select().from(schema.speakingSessions)).toHaveLength(1);
     const [sound] = await getDb().select().from(schema.pronunciationWeaknesses);
     expect(sound?.errorCount).toBe(1);
+  });
+
+  it("saves the same lines again when they were practiced again", async () => {
+    for (let i = 0; i < 2; i += 1) {
+      const { practiceId } = await call("get_shadowing_plan");
+      expect(await call("save_shadowing_practice", practice(lines, { practiceId }))).toMatchObject({ status: "saved" });
+    }
+    expect(await getDb().select().from(schema.speakingSessions)).toHaveLength(2);
   });
 
   it("saves nothing when the sounds can't be saved", async () => {

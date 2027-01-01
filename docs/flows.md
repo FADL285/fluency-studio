@@ -275,8 +275,8 @@ the lines with `get_shadowing_plan` and sends how each one went with
 
 - Eight lines a set: those that went wrong last time, corrected mistakes, example
   sentences of the lesson's words and rules, then Media lines. Lines that came out right go
-  to the back. With a `mediaId` the lines are that item's, in order, and the next
-  set carries on where the learner stopped.
+  to the back. With a `mediaId` the lines are that item's, in order, without
+  the ones that already came out right.
 - The practice is a `speaking_sessions` row with the mode `shadowing`, and its transcript
   holds one `Clear:` or `Again:` row per line. It counts as speaking minutes and its weak sounds are
   tracked, but it has no level and is not one of the day's two conversations.

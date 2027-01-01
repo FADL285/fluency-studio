@@ -14,7 +14,7 @@ const HOW_TO_SHADOW = [
   "Follow them when they ask for slower, faster, again or skip. Keep your own talk much shorter than theirs.",
   "Remember for each line whether it came out right in the end (clear) or not (again). Judge only what you heard. If you only get a transcript of their voice, you can tell wrong or missing words but not their accent, so don't praise or score the accent.",
   "At the end, tell them in one or two Egyptian Arabic sentences what went well and what to repeat, then call save_shadowing_practice. If you can't call tools in voice mode, ask them to type \"save\" in this chat after they leave it.",
-  "After saving, offer another set: call get_shadowing_plan again, with nextFromLine as fromLine when these lines came from a Media item.",
+  "After saving, offer another set: call get_shadowing_plan again, with the same mediaId when these lines came from a Media item.",
 ];
 
 /** Lets an assistant hold shadowing (listen and repeat) with the learner and save how it went. */
@@ -38,7 +38,7 @@ export function registerShadowingTools(server: McpServer, userId: string): void 
           .int()
           .min(1)
           .optional()
-          .describe("With mediaId: the line to start at. Leave it out to carry on where the learner stopped."),
+          .describe("With mediaId: the line to start at, only when the learner asks for one (1 is the beginning). Leave it out to carry on with the lines that are not clear yet."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -59,6 +59,7 @@ export function registerShadowingTools(server: McpServer, userId: string): void 
       description:
         "Save a shadowing practice you just had with the learner. Its minutes count toward their daily goal, sounds they missed go to Speak > Sounds, and lines marked again come first next time. Call it once, at the end, only for lines they really said aloud. Don't also call save_speaking_session for it.",
       inputSchema: z.object({
+        practiceId: z.string().trim().min(1).max(100).optional().describe("The practiceId from get_shadowing_plan."),
         title: z.string().trim().min(1).max(200).describe("The title from get_shadowing_plan."),
         lines: z
           .array(
