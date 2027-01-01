@@ -134,4 +134,17 @@ test.describe("flashcard review", () => {
     expect(await reviewedCount(page)).toBe(1);
     await expect(page.getByRole("group", { name: "Answer" })).toHaveCount(0);
   });
+
+  test("opening another tab takes the card away and keeps its place", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === "mobile", "Phones hide the tabs during a review");
+    await openReview(page);
+    await page.getByRole("button", { name: /^Show the / }).click();
+    const answers = page.getByRole("group", { name: "Answer", includeHidden: true });
+    await expect(answers).toHaveCount(1);
+    await page.getByRole("tab", { name: "Words" }).click();
+    // Gone, not only hidden: that is what stops its audio.
+    await expect(answers).toHaveCount(0);
+    await page.getByRole("tab", { name: "Today" }).click();
+    await expect(answers).toHaveCount(1);
+  });
 });

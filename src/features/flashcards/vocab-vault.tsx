@@ -183,7 +183,7 @@ export function VocabVault() {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle className="text-xl">
+                      <CardTitle className="wrap-anywhere text-xl">
                         <EnText>{item.term}</EnText>
                       </CardTitle>
                       {item.cefrLevel ? (
@@ -233,7 +233,7 @@ export function VocabVault() {
                 <div className="rounded-xl border border-primary/20 bg-primary-soft/45 p-3.5">
                   <div className="flex flex-row-reverse items-start justify-between gap-2">
                     {item.primaryMeaningAr ? (
-                      <ArText as="p" className="min-w-0 text-base font-bold text-ink">
+                      <ArText as="p" className="min-w-0 wrap-anywhere text-base font-bold text-ink">
                         {item.primaryMeaningAr}
                       </ArText>
                     ) : (

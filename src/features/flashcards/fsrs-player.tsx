@@ -365,7 +365,8 @@ function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }:
       </div>
       ) : null}
 
-      {paused ? (
+      {/* Behind another tab the card is gone, and its audio stops with it. */}
+      {!active ? null : paused ? (
         <Card className="p-6 text-center">
           <CardContent className="mx-auto flex max-w-md flex-col items-center gap-3 p-0">
             <p className="text-sm text-ink-muted">Your place is kept.</p>
@@ -601,7 +602,7 @@ function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }:
                       <div className="my-auto flex flex-col items-center gap-4 text-center py-4">
                         <EnText
                           as="div"
-                          className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl text-center"
+                          className="wrap-anywhere font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl text-center"
                         >
                           {current.vocab?.term ?? "Card"}
                         </EnText>
@@ -680,7 +681,7 @@ function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }:
                     {/* Header */}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <EnText className="font-display text-xl font-bold text-ink">
+                        <EnText className="wrap-anywhere font-display text-xl font-bold text-ink">
                           {current.vocab?.term ?? current.grammar?.title}
                         </EnText>
                         {current.vocab?.ipa ? (

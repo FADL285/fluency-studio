@@ -20,9 +20,12 @@ import type { CaptureResponse } from "@/lib/types/domain";
 /** Where a saved phrase came from, told from its link. */
 function sourceTypeOf(url: string): "manual" | "youtube" | "podcast" | "gemini_app" | "article" {
   if (!url) return "manual";
-  if (/^https?:\/\/((www|m|music)\.)?(youtube\.com|youtu\.be)\//i.test(url)) return "youtube";
-  if (/^https?:\/\/(podcasts\.apple\.com|open\.spotify\.com\/(episode|show))\//i.test(url)) return "podcast";
-  if (/^https?:\/\/(gemini\.google\.com|g\.co\/gemini)\//i.test(url)) return "gemini_app";
+  if (!URL.canParse(url)) return "article";
+  const { hostname, pathname } = new URL(url);
+  if (/^((www|m|music)\.)?(youtube\.com|youtu\.be)$/.test(hostname)) return "youtube";
+  if (hostname === "podcasts.apple.com") return "podcast";
+  if (hostname === "open.spotify.com" && /^\/(episode|show)\//.test(pathname)) return "podcast";
+  if (hostname === "gemini.google.com" || (hostname === "g.co" && pathname.startsWith("/gemini/"))) return "gemini_app";
   return "article";
 }
 

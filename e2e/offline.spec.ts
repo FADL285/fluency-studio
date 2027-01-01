@@ -105,7 +105,8 @@ test.describe("offline", () => {
     const nav = page.getByRole("navigation").filter({ visible: true }).first();
     await nav.getByRole("link", { name: /^Review/ }).click();
     await expect(page).toHaveURL(/\/vault$/);
-    await nav.getByRole("link", { name: /^Today/ }).click();
+    // Back, since a review on a phone hides the navigation.
+    await page.goBack();
     await expect(page).toHaveURL(/\/$/);
     confirm();
     await expect

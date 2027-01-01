@@ -143,6 +143,15 @@ describe("saving a word", () => {
     expect(item).toMatchObject({ term: "cut", primaryMeaningAr: "" });
   });
 
+  it("keeps two links from one site apart", async () => {
+    const save = (url: string) => captureAndSchedule({ userId, url });
+    const first = await save("https://www.youtube.com/watch?v=GiI3wjFWSXQ");
+    const second = await save("https://www.youtube.com/watch?v=abcdefghijk");
+    expect([first.status, second.status]).toEqual(["created", "created"]);
+    expect(second.item.sourceUrl).toBe("https://www.youtube.com/watch?v=abcdefghijk");
+    expect((await save("https://www.youtube.com/watch?v=GiI3wjFWSXQ&si=share1&utm_source=app")).item.id).toBe(first.item.id);
+  });
+
   it("finds a saved word by what was typed, even when the AI names its dictionary form", async () => {
     const first = await captureAndSchedule({ userId, text: "mulled over" });
     aiAnswers("mull over");
