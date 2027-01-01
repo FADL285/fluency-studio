@@ -40,17 +40,31 @@ async function ask(page: Page, question: string) {
 }
 
 test.describe("the AI tutor", () => {
-  // Screen sizes can share a server, and a retry finds what the first try left.
-  test.beforeEach(async ({ request, baseURL }) => {
-    const { chats } = await (await request.get("/api/assistant")).json();
-    for (const { id } of chats) {
-      await request.delete(`/api/assistant/${id}`, { headers: { origin: baseURL! } });
+  // The server can be one with a real history (E2E_BASE_URL): only chats made here are deleted.
+  const made = new Set<string>();
+
+  test.beforeEach(({ page }) => {
+    made.clear();
+    page.on("request", (sent) => {
+      if (sent.method() === "POST" && new URL(sent.url()).pathname === "/api/assistant") {
+        made.add(sent.postDataJSON().chatId);
+      }
+    });
+  });
+
+  test.afterEach(async ({ request, baseURL }) => {
+    for (const id of made) {
+      const response = await request.delete(`/api/assistant/${id}`, { headers: { origin: baseURL! } });
+      // 404: the test deleted it itself.
+      expect([200, 404]).toContain(response.status());
     }
   });
 
-  test("keeps chats apart, lists them and deletes one", async ({ page }) => {
+  test("keeps chats apart, lists them and deletes one", async ({ page, request }) => {
+    const before = (await (await request.get("/api/assistant")).json()).chats.length;
     await page.goto("/");
     await openTutor(page);
+    await page.getByRole("button", { name: "New chat" }).click();
     await page.getByRole("button", { name: "Quiz me on words I struggled with" }).click();
     await expect(page.getByText(/يلا نعمل اختبار سريع/)).toBeVisible();
 
@@ -65,11 +79,13 @@ test.describe("the AI tutor", () => {
 
     await page.getByRole("button", { name: "History" }).click();
     const chats = page.getByRole("list", { name: "Your chats" }).getByRole("listitem");
-    await expect(chats).toHaveCount(2);
-    await chats.filter({ hasText: "since" }).getByRole("button", { name: /^Delete chat/ }).click();
+    await expect(chats).toHaveCount(before + 2);
+    // The newest chat is first.
+    await expect(chats.first()).toContainText("إزاي أفرق بين since و for؟");
+    await chats.first().getByRole("button", { name: /^Delete chat/ }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect(chats).toHaveCount(1);
-    await chats.getByRole("button", { name: /^Quiz me/ }).click();
+    await expect(chats).toHaveCount(before + 1);
+    await chats.first().getByRole("button", { name: /^Quiz me/ }).click();
     await expect(page.getByText(/يلا نعمل اختبار سريع/)).toBeVisible();
   });
 
