@@ -27,10 +27,10 @@ export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
       : `/courses/${scope.courseId}`;
     return (
       <div className="mx-auto flex max-w-4xl flex-col gap-6">
-        <header className="flex flex-col gap-2 border-b border-border pb-5">
+        <header className="flex flex-col gap-2 border-b border-border pb-5 focus-mode:sr-only">
           <Link
             href={backHref}
-            className="inline-flex w-fit items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink"
+            className="inline-flex w-fit items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink focus-mode:hidden"
           >
             <ArrowLeft className="size-3.5" aria-hidden="true" />
             Back to {scope.lessonId ? "lesson" : "course"}
@@ -38,21 +38,21 @@ export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
           <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
             Review{scopeLabel ? `: ${scopeLabel}` : ""}
           </h1>
-          <p className="text-sm text-ink-muted">
+          <p className="text-sm text-ink-muted focus-mode:hidden">
             Only cards from this {scope.lessonId ? "lesson" : "course"}.{" "}
             <Link href="/vault" className="font-semibold text-primary hover:underline">
               Review everything
             </Link>
           </p>
         </header>
-        <FsrsPlayer scope={scope} onScopeLabel={setScopeLabel} />
+        <FsrsPlayer scope={scope} exitHref={backHref} onScopeLabel={setScopeLabel} />
       </div>
     );
   }
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <header className="flex flex-col gap-1.5 border-b border-border pb-5">
+      <header className="flex flex-col gap-1.5 border-b border-border pb-5 focus-mode:sr-only">
         <div className="space-y-1.5">
           <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
             Review
@@ -68,7 +68,7 @@ export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
         value={activeTab}
         onValueChange={(next) => setActiveTab(next as VaultTabKey)}
       >
-        <TabsList aria-label="Vault sections">
+        <TabsList aria-label="Vault sections" className="focus-mode:hidden">
           <TabsTrigger value="review">
             <Layers className="size-4" aria-hidden="true" />
             Today
@@ -83,7 +83,7 @@ export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="review" className="pt-2">
+        <TabsContent value="review" className="pt-2 focus-mode:pt-0">
           <FsrsPlayer />
         </TabsContent>
 

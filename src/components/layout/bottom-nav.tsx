@@ -82,7 +82,7 @@ export function BottomNav({ onQuickCapture, dueCardsCount }: BottomNavProps) {
       <nav
         aria-label="Primary"
         className={cn(
-          "fixed inset-x-0 bottom-0 z-40 md:hidden",
+          "fixed inset-x-0 bottom-0 z-40 md:hidden focus-mode:hidden",
           "border-t border-border bg-surface/94 backdrop-blur-md",
           "px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]",
         )}

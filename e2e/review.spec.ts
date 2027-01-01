@@ -107,4 +107,23 @@ test.describe("flashcard review", () => {
     await reloaded;
     expect(await reviewedCount(page)).toBe(1);
   });
+
+  test("on a phone a review fills the screen and keeps its place when closed", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "mobile", "Wider screens keep the navigation beside the card");
+    await openReview(page);
+    const nav = page.getByRole("navigation", { name: "Primary" }).filter({ visible: true });
+    await expect(nav).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Words" })).toBeHidden();
+    await flipAndRate(page, "Good");
+    await expect.poll(() => reviewedCount(page)).toBe(1);
+
+    await page.getByRole("button", { name: "Close review" }).click();
+    await expect(nav).toHaveCount(1);
+    await expect(page.getByRole("tab", { name: "Words" })).toBeVisible();
+    // The card is out of sight, so its keys must not reach it.
+    await page.keyboard.press("Space");
+    await page.getByRole("button", { name: "Continue review" }).click();
+    expect(await reviewedCount(page)).toBe(1);
+    await expect(page.getByRole("group", { name: "Answer" })).toHaveCount(0);
+  });
 });

@@ -15,6 +15,7 @@ import {
   RotateCw,
   Sparkles,
   Wifi,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
@@ -83,6 +84,8 @@ export function isSelfFsrsUpdateEvent(event: Event): boolean {
 export interface FsrsPlayerProps {
   /** Limit the session to one lesson's or course's cards. */
   scope?: FsrsReviewScope;
+  /** Where closing a full-screen session leads. Without it, the session waits on this page. */
+  exitHref?: string;
   /** Receives the lesson/course title once a scoped session loads. */
   onScopeLabel?: (label: string) => void;
 }
@@ -118,7 +121,7 @@ export function FsrsPlayer(props: FsrsPlayerProps) {
   return <PlayerSession key={`${userId}:${lessonId}:${courseId}`} userId={userId} {...props} />;
 }
 
-function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { userId: string }) {
+function PlayerSession({ userId, scope, exitHref, onScopeLabel }: FsrsPlayerProps & { userId: string }) {
   const prefersReducedMotion = useReducedMotion();
   const { openQuickCapture } = useStudioSession();
   const isScoped = Boolean(scope?.lessonId || scope?.courseId);
@@ -129,6 +132,10 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
   );
   const state = React.useSyncExternalStore(session.subscribe, session.getState, session.getState);
   const { current, onBreak, queue, flipped, isLesson, submitting, chunkDone, chunkTotal, scopeLabel } = state;
+
+  // On a phone the session fills the screen, until the learner closes it.
+  const [paused, setPaused] = React.useState(false);
+  const inFocus = !paused && (state.loading || Boolean(current && !onBreak));
 
   React.useEffect(() => {
     const syncOnlineState = () => session.setOnline(navigator.onLine);
@@ -153,7 +160,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
   const { turn } = state;
   React.useEffect(() => {
     const card = cardTop.current;
-    if (turn > 0 && card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: "start" });
+    if (turn > 0 && card && card.getBoundingClientRect().top < 64) card.scrollIntoView({ block: "start" });
   }, [turn]);
 
   // Flipping or rating removes the button that had the focus. Put it on the side that shows now,
@@ -194,7 +201,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
         return;
       }
 
-      if (!current) return;
+      if (!current || paused) return;
 
       // While a dialog (e.g. the word lookup sheet) is open, its keys belong to it:
       // never flip or rate the card behind it.
@@ -230,7 +237,7 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [current, flipped, isLesson, session, submitting]);
+  }, [current, flipped, isLesson, paused, session, submitting]);
 
   // Correct the word in place: reloading the queue would flip the card and restart the session.
   const handleWordEdited = (item: VocabItemDto) => {
@@ -262,8 +269,50 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
       ? `Online · ${state.pendingCount} Pending Sync`
       : "Online · Queue Synced";
 
+  const exitClass =
+    "-ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:text-ink md:hidden";
+  const exitIcon = <X className="size-6" aria-hidden="true" />;
+  const exit = exitHref ? (
+    <Link href={exitHref} aria-label="Close review" className={exitClass}>
+      {exitIcon}
+    </Link>
+  ) : (
+    <button type="button" aria-label="Close review" onClick={() => setPaused(true)} className={exitClass}>
+      {exitIcon}
+    </button>
+  );
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 focus-mode:gap-3">
+      <div
+        data-focus-mode={inFocus ? "true" : undefined}
+        className={cn(
+          "flex items-center gap-3 empty:hidden",
+          !current && "md:hidden",
+          // Takes the place of the app's top bar.
+          "focus-mode:sticky focus-mode:top-0 focus-mode:z-30 focus-mode:-mx-4 focus-mode:bg-canvas focus-mode:px-4 focus-mode:py-2",
+        )}
+      >
+        {inFocus ? exit : null}
+          {chunkTotal > 0 && !onBreak && current ? (
+        <div className="flex-1 space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
+            <span>
+              {chunkDone} / {chunkTotal} in this session
+            </span>
+            {queue.length > chunkTotal - chunkDone ? (
+              <span>{queue.length - (chunkTotal - chunkDone)} more after</span>
+            ) : null}
+          </div>
+          <Progress
+            value={chunkDone}
+            max={chunkTotal}
+            label="Review session progress"
+          />
+        </div>
+      ) : null}
+      </div>
+
       {/* Sync status: only shown when there is something to act on */}
       {!state.online || state.pendingCount > 0 || state.offlineCopy || state.practiceAll ? (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4">
@@ -312,25 +361,17 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
       </div>
       ) : null}
 
-      {chunkTotal > 0 && !onBreak && current ? (
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-            <span>
-              {chunkDone} / {chunkTotal} in this session
-            </span>
-            {queue.length > chunkTotal - chunkDone ? (
-              <span>{queue.length - (chunkTotal - chunkDone)} more after</span>
-            ) : null}
-          </div>
-          <Progress
-            value={chunkDone}
-            max={chunkTotal}
-            label="Review session progress"
-          />
-        </div>
-      ) : null}
-
-      {state.loading ? (
+      {paused ? (
+        <Card className="p-6 text-center">
+          <CardContent className="mx-auto flex max-w-md flex-col items-center gap-3 p-0">
+            <p className="text-sm text-ink-muted">Your place is kept.</p>
+            <Button variant="primary" onClick={() => setPaused(false)} className="w-full gap-2">
+              <Layers className="size-4" aria-hidden="true" />
+              Continue review
+            </Button>
+          </CardContent>
+        </Card>
+      ) : state.loading ? (
         <Card className="p-8">
           <div className="space-y-4">
             <div className="h-6 w-32 rounded-full bg-surface-muted motion-safe:animate-pulse" />
@@ -509,7 +550,8 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
                       : "relative",
                   )}
                 >
-                  <div className="flex h-full min-h-[20rem] flex-col justify-between gap-6">
+                  {/* On a phone the card is as tall as the screen allows, so the button below stays by the thumb. */}
+                  <div className="flex h-full min-h-[20rem] flex-col justify-between gap-6 focus-mode:min-h-[calc(100dvh-15.5rem-env(safe-area-inset-bottom,0px))]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="primary" className="font-mono">
@@ -919,10 +961,9 @@ function PlayerSession({ userId, scope, onScopeLabel }: FsrsPlayerProps & { user
 
           {/* Always on screen, however long the card is: show the answer, then rate it */}
           <div
-            data-page-actions="true"
             className={cn(
               "sticky z-30 rounded-2xl border border-border bg-surface/95 p-2.5 shadow-lg backdrop-blur-md",
-              "bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4",
+              "bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4",
             )}
           >
             {isLesson ? (

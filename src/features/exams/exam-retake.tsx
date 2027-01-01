@@ -34,7 +34,7 @@ const PROBLEMS = {
 export function ExamRetake({ examId }: { examId: string }) {
   const { data: exam, error, refetch } = useExamQuery(examId);
   return (
-    <div data-page-actions="true" className="mx-auto flex max-w-2xl flex-col gap-5">
+    <div className="mx-auto flex max-w-2xl flex-col gap-5">
       <Link
         href={`/exams/${examId}`}
         className="inline-flex min-h-11 w-fit max-w-full items-center gap-1 text-sm font-medium text-ink-muted hover:text-ink"
