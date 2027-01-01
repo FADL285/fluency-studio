@@ -12,8 +12,10 @@ export const dynamic = "force-dynamic";
 
 export default async function MediaDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ mode?: string | string[] }>;
 }) {
   const { id } = await params;
   const user = await getCurrentUser();
@@ -47,5 +49,6 @@ export default async function MediaDetailPage({
     );
   }
 
-  return <ListeningLadder item={item} />;
+  const { mode } = await searchParams;
+  return <ListeningLadder item={item} initialMode={typeof mode === "string" ? mode : undefined} />;
 }

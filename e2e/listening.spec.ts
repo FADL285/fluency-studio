@@ -60,6 +60,7 @@ test.describe("listening in Media", () => {
     );
     const before = await listeningMinutes(page);
     await page.goto("/media/media-rachel-fast-speech");
+    await page.getByRole("button", { name: "Watch the related video" }).click();
     await page.waitForTimeout(9_000);
     await page.getByRole("link", { name: "Back to Media Hub" }).click();
     await expect.poll(() => listeningMinutes(page)).toBeGreaterThan(before);
@@ -77,14 +78,14 @@ test.describe("listening in Media", () => {
     });
     await page.clock.install();
     const before = await listeningMinutes(page);
-    // Its lines end at 1:10, but its clock runs on to the six minutes of the original recording.
+    // Its lines end at 1:10, and so does the lesson.
     await page.goto("/media/media-bbc-6min-procrastination");
     const play = page.getByRole("button", { name: "Play media audio" });
     await expect(play).toBeVisible();
     await page.evaluate(() => sessionStorage.setItem("offline", "1"));
     await play.click();
     await page.clock.runFor(180_000);
-    await page.getByRole("button", { name: "Pause playback" }).click();
+    await expect(play).toBeVisible();
     await page.getByRole("link", { name: "Back to Media Hub" }).click();
     await expect(page).toHaveURL(/\/media$/);
     expect(await listeningMinutes(page)).toBe(before);
@@ -168,24 +169,42 @@ test("an imported video plays alone, and its own time moves the lesson", async (
   const play = page.getByRole("button", { name: "Play media audio" });
   await play.click();
   await expect(video).toHaveText("12121");
-  await page.getByRole("tab", { name: "Shadowing Studio" }).click();
-  await page.getByRole("button", { name: /^(Loop|Play) Native/ }).click();
+  await page.getByRole("tab", { name: "Shadowing" }).click();
+  await page.getByRole("button", { name: "Hear the line" }).click();
   await expect(video).toHaveText("121212");
   expect(await spoken()).toEqual(["Good morning, what can I get you?"]);
   await play.click();
   await expect(video).toHaveText("1212121");
   expect(await spoken()).toEqual([]);
-  await expect(page.getByRole("button", { name: /^(Loop|Play) Native/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hear the line" })).toBeVisible();
 });
 
 test("a dictation sentence is read alone, without the lesson going on after it", async ({ page }) => {
   await addVoice(page);
   await page.goto("/media/media-bridge-b1-culips-cafe");
-  await page.getByRole("tab", { name: "Dictation Mode" }).click();
+  await page.getByRole("tab", { name: "Dictation" }).click();
   await page.getByRole("button", { name: "Play media audio" }).click();
   await expect(page.getByRole("button", { name: "Pause playback" })).toBeVisible();
   await page.getByRole("button", { name: /^Play Segment/ }).click();
   await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
   await page.waitForTimeout(4_000);
   await expect(page.getByRole("button", { name: "Play media audio" })).toBeVisible();
+});
+
+test("shadowing is one tap from Speak, and its tab is on the screen", async ({ page }) => {
+  await page.goto("/speak");
+  await page.getByRole("link", { name: /^Shadowing/ }).click();
+  await page.getByRole("link", { name: /^Shadowing: Rachel/ }).click();
+  await expect(page.getByRole("button", { name: "Hear the line" })).toBeVisible();
+  // A drill is sound only: no video frame, and no second player above the shadowing buttons.
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Play media audio" })).toBeHidden();
+  const width = page.viewportSize()!.width;
+  for (const tab of await page.getByRole("tab").all()) {
+    const box = (await tab.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
+  await page.getByRole("button", { name: "Next line" }).click();
+  await expect(page.getByText("Line 2 of 6")).toBeVisible();
 });

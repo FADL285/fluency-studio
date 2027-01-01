@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineAt, playbackSource, readYoutubeMessage } from "@/lib/media/playback";
+import { lessonDurationSec, lineAt, mediaKind, playbackSource, readYoutubeMessage } from "@/lib/media/playback";
 
 describe("playbackSource", () => {
   it("plays the video only when the lesson is about what the video says", () => {
@@ -9,6 +9,25 @@ describe("playbackSource", () => {
     expect(playbackSource({ ...video, tags: ["us-accent"] })).toBe("voice");
     expect(playbackSource({ audioUrl: "https://x.test/a.mp3", tags: ["podcast", "imported"] })).toBe("audio");
     expect(playbackSource({ audioUrl: null, tags: ["article", "imported"] })).toBe("voice");
+  });
+});
+
+describe("mediaKind", () => {
+  it("calls our own lines a drill, even beside a video or under a podcast's name", () => {
+    expect(mediaKind({ sourceType: "youtube", tags: ["imported"] })).toBe("video");
+    expect(mediaKind({ sourceType: "youtube", tags: ["sample-fallback"] })).toBe("drill");
+    expect(mediaKind({ sourceType: "podcast", tags: ["imported"] })).toBe("podcast");
+    expect(mediaKind({ sourceType: "podcast", tags: ["bbc"] })).toBe("drill");
+    expect(mediaKind({ sourceType: "article", tags: ["article"] })).toBe("article");
+  });
+});
+
+describe("lessonDurationSec", () => {
+  const segments = [{ endSec: 12 }, { endSec: 78 }];
+  it("ends a lesson read by the voice with its last line", () => {
+    expect(lessonDurationSec({ youtubeVideoId: "abc", tags: ["movies"], durationSec: 210, segments })).toBe(78);
+    expect(lessonDurationSec({ audioUrl: "https://x.test/a.mp3", tags: ["imported"], durationSec: 210, segments })).toBe(210);
+    expect(lessonDurationSec({ tags: [], durationSec: null, segments: [] })).toBe(30);
   });
 });
 

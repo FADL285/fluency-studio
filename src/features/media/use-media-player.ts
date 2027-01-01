@@ -3,7 +3,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { takeSound } from "@/lib/media/one-sound";
-import { lineAt, playbackSource, readYoutubeMessage } from "@/lib/media/playback";
+import { lessonDurationSec, lineAt, playbackSource, readYoutubeMessage } from "@/lib/media/playback";
 import type { MediaItemDto } from "@/lib/media/types";
 import { speak, stopSpeaking } from "@/lib/speech/device-voice";
 import { useListeningTime } from "./use-listening-time";
@@ -40,7 +40,6 @@ export function useMediaPlayer(item: MediaItemDto) {
   /** The device voice was heard since Play was pressed. */
   const [lessonHeard, setLessonHeard] = React.useState(false);
   // A lesson read by the device voice has short gaps between lines; they are part of the lesson.
-  // After its last line the clock can run on to the length of the original recording, in silence.
   const hasLinesLeft = currentTimeSec < (segments.at(-1)?.endSec ?? 0);
   const readingLesson = source === "voice" && isPlaying && lessonHeard && hasLinesLeft;
   useListeningTime(item.id, readingLesson || voiceOn || audioOn || videoOn);
@@ -58,7 +57,7 @@ export function useMediaPlayer(item: MediaItemDto) {
   /** Until then, a video that starts was asked to before the learner chose something else. */
   const ignoreStartUntilRef = React.useRef(0);
 
-  const totalDurationSec = recordingSec ?? Math.max(segments.at(-1)?.endSec ?? 0, item.durationSec ?? 0, 30);
+  const totalDurationSec = recordingSec ?? lessonDurationSec(item);
 
   const moveClock = React.useCallback((sec: number) => {
     timeRef.current = sec;
@@ -191,6 +190,8 @@ export function useMediaPlayer(item: MediaItemDto) {
       // A slow voice finishes its line before the next one starts.
       if (speakingRef.current && lineAt(segments, next) !== spokenLineRef.current) return;
       if (next >= totalDurationSec) {
+        // The last line is still being read.
+        if (speakingRef.current) return;
         stop();
         moveClock(0);
         return;
@@ -244,6 +245,7 @@ export function useMediaPlayer(item: MediaItemDto) {
   };
 
   return {
+    source,
     isPlaying,
     currentTimeSec,
     totalDurationSec,
