@@ -15,7 +15,7 @@ export interface TutorMessage {
 
 export interface TutorChatSummary {
   id: string;
-  /** The first question of the chat. */
+  /** The question that started the chat. */
   title: string;
   updatedAt: string;
 }
@@ -36,8 +36,8 @@ export interface TutorChatsResponse {
  * stream that ends without either was cut off.
  */
 export type TutorEvent =
-  /** The question is saved, in this chat. */
-  | { type: "saved"; chatId: string }
+  /** The question is saved. */
+  | { type: "saved" }
   /** A model starts answering. Anything shown from an earlier model is void. */
   | { type: "thinking" }
   /** A piece of the model's summary of its own thinking. */

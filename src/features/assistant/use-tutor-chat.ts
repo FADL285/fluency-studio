@@ -8,12 +8,6 @@ import { errorMessage, fetchJson } from "@/lib/query/fetch-json";
 import { queryKeys } from "@/lib/query/keys";
 import { useStudyQuery } from "@/lib/query/use-study-query";
 
-/** The chat on screen. `id` is null until the first question of a new chat is saved. */
-interface OpenChat {
-  id: string | null;
-  messages: TutorMessage[];
-}
-
 /** The answer on its way. */
 export interface PendingReply {
   questionId: string;
@@ -22,7 +16,8 @@ export interface PendingReply {
   text: string;
 }
 
-const NEW_CHAT: OpenChat = { id: null, messages: [] };
+/** The id is made here, so every question on one screen goes to one chat even when no answer came back. */
+const newChat = (): TutorChat => ({ id: crypto.randomUUID(), messages: [] });
 
 export function useTutorChat(open: boolean) {
   const queryClient = useQueryClient();
@@ -37,24 +32,31 @@ export function useTutorChat(open: boolean) {
   });
 
   // Null until the learner does something: then the newest saved chat is on screen.
-  const [chosen, setChosen] = React.useState<OpenChat | null>(null);
+  const [chosen, setChosen] = React.useState<TutorChat | null>(null);
+  const [blank] = React.useState(newChat);
+  /** Counts what the learner chose to see, so a chat that loads late can't replace a newer choice. */
+  const choice = React.useRef(0);
+  const choose = (next: TutorChat) => {
+    choice.current += 1;
+    setChosen(next);
+  };
   const [pending, setPending] = React.useState<PendingReply | null>(null);
   /** Why a question has no reply, by message id. */
   const [failures, setFailures] = React.useState<Record<string, string>>({});
-  const chat = chosen ?? chatsQuery.data?.latest ?? NEW_CHAT;
+  const chat = chosen ?? chatsQuery.data?.latest ?? blank;
 
   const refreshChats = () => queryClient.invalidateQueries({ queryKey: queryKeys.tutorChats() });
 
   const ask = async (question: TutorMessage) => {
     if (pending) return;
-    let current: OpenChat = {
+    let current: TutorChat = {
       id: chat.id,
       // A question asked again moves to the end, next to its reply.
       messages: [...chat.messages.filter((message) => message.id !== question.id), question],
     };
-    const show = (next: OpenChat) => {
+    const show = (next: TutorChat) => {
       current = next;
-      setChosen(next);
+      choose(next);
     };
     show(current);
     setFailures((all) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== question.id)));
@@ -64,10 +66,9 @@ export function useTutorChat(open: boolean) {
 
     try {
       const reply = await askTutor(
-        { message: question.content, messageId: question.id, chatId: chat.id ?? undefined },
+        { message: question.content, messageId: question.id, chatId: chat.id },
         (event) => {
           if (event.type === "saved") {
-            show({ ...current, id: event.chatId });
             update(() => ({ stage: "reading" }));
           } else if (event.type === "thinking") {
             update(() => ({ stage: "thinking", thought: "", text: "" }));
@@ -78,7 +79,7 @@ export function useTutorChat(open: boolean) {
           }
         },
       );
-      show({ ...current, messages: [...current.messages, reply] });
+      show({ ...current, messages: [...current.messages.filter(({ id }) => id !== reply.id), reply] });
     } catch (error) {
       setFailures((all) => ({ ...all, [question.id]: errorMessage(error, "The tutor could not answer.") }));
     } finally {
@@ -91,11 +92,12 @@ export function useTutorChat(open: boolean) {
     ask({ id: crypto.randomUUID(), role: "user", content: text.trim(), createdAt: new Date().toISOString() });
 
   const openChat = async (chatId: string) => {
-    setChosen(
-      await fetchJson<TutorChat>(`/api/assistant/${encodeURIComponent(chatId)}`, {
-        fallbackMessage: "Could not open this chat.",
-      }),
-    );
+    choice.current += 1;
+    const mine = choice.current;
+    const opened = await fetchJson<TutorChat>(`/api/assistant/${encodeURIComponent(chatId)}`, {
+      fallbackMessage: "Could not open this chat.",
+    });
+    if (choice.current === mine) choose(opened);
   };
 
   const deleteChat = async (chatId: string) => {
@@ -106,7 +108,7 @@ export function useTutorChat(open: boolean) {
     if (!response?.ok && response?.status !== 404) {
       throw new Error("Could not delete this chat. Check your internet and try again.");
     }
-    if (chat.id === chatId) setChosen(NEW_CHAT);
+    if (chat.id === chatId) choose(newChat());
     await refreshChats();
   };
 
@@ -120,7 +122,7 @@ export function useTutorChat(open: boolean) {
     failures,
     send,
     askAgain: ask,
-    startNewChat: () => setChosen(NEW_CHAT),
+    startNewChat: () => choose(newChat()),
     openChat,
     deleteChat,
   };

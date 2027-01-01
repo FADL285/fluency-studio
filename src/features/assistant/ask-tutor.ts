@@ -21,7 +21,7 @@ async function refusalMessage(response: Response): Promise<string> {
  * throws an Error whose message says what went wrong.
  */
 export async function askTutor(
-  question: { message: string; messageId: string; chatId?: string },
+  question: { message: string; messageId: string; chatId: string },
   onEvent: (event: TutorEvent) => void,
 ): Promise<TutorMessage> {
   const silence = new AbortController();
@@ -63,7 +63,7 @@ export async function askTutor(
     throw new TutorFailure(
       saved
         ? "The connection dropped while the tutor was answering. Try again to get the reply."
-        : "Your question did not reach the server. Check your internet and try again.",
+        : "The connection dropped before the server confirmed your question. Check your internet and try again.",
     );
   } finally {
     clearTimeout(timer);

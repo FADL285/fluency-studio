@@ -113,18 +113,18 @@ function explainFailure({ reason, error }: NoAiAnswer): string {
  * the reply even when nobody listens any more, so a learner who lost the connection finds it later.
  */
 export async function answerQuestion(
-  params: { userId: string; chatId?: string; messageId: string; message: string },
+  params: { userId: string; chatId: string; messageId: string; message: string },
   send: (event: TutorEvent) => void,
 ): Promise<void> {
   const { userId, messageId, message } = params;
   try {
     const question = await saveQuestion({ userId, chatId: params.chatId, id: messageId, content: message });
     if (!question) {
-      send({ type: "error", message: "This chat is no longer there. Start a new chat and ask again." });
+      send({ type: "error", message: "This chat is not available. Start a new chat and ask again." });
       return;
     }
     const { chatId, history } = question;
-    send({ type: "saved", chatId });
+    send({ type: "saved" });
     if (question.reply) {
       send({ type: "done", reply: question.reply });
       return;

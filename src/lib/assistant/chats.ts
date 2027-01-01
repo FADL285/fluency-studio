@@ -10,7 +10,8 @@ import type {
 
 const { assistantThreads: chats, assistantMessages: messages } = schema;
 
-const MAX_LISTED_CHATS = 50;
+/** Not "rag_coach", which older versions used: the database allows one of those per learner. */
+const CONTEXT_TYPE = "chat";
 const TITLE_LENGTH = 80;
 /** How many earlier messages the tutor reads with a question. */
 const HISTORY_LENGTH = 6;
@@ -35,6 +36,21 @@ function toMessage(row: MessageRow): TutorMessage {
   };
 }
 
+/**
+ * Puts each reply right after its question. By time alone, a reply that was finished after the
+ * learner lost the connection and asked something else would follow the wrong question.
+ */
+function pairReplies(list: TutorMessage[]): TutorMessage[] {
+  const replies = new Map(list.map((message) => [message.id, message]));
+  const paired = new Set(list.map((message) => replyIdFor(message.id)));
+  return list
+    .filter((message) => !paired.has(message.id))
+    .flatMap((message) => {
+      const reply = replies.get(replyIdFor(message.id));
+      return reply ? [message, reply] : [message];
+    });
+}
+
 /** The learner's chats that have a question in them, newest first. */
 async function listChats(userId: string): Promise<TutorChatSummary[]> {
   const db = getDb();
@@ -46,14 +62,14 @@ async function listChats(userId: string): Promise<TutorChatSummary[]> {
   const rows = await db
     .select({
       id: chats.id,
-      // The saved title of an older chat is the same for everyone, so the question names it.
-      title: sql<string>`(${questions().orderBy(asc(messages.createdAt)).limit(1)})`,
+      // Chats of older versions all have the same saved title, so their first question names them.
+      title: sql<string>`case when ${chats.contextType} = ${CONTEXT_TYPE} then ${chats.title}
+        else (${questions().orderBy(asc(messages.createdAt)).limit(1)}) end`,
       updatedAt: chats.updatedAt,
     })
     .from(chats)
     .where(and(eq(chats.userId, userId), exists(questions())))
-    .orderBy(desc(chats.updatedAt))
-    .limit(MAX_LISTED_CHATS);
+    .orderBy(desc(chats.updatedAt));
   return rows.map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() }));
 }
 
@@ -72,7 +88,7 @@ export async function getTutorChat(userId: string, chatId: string): Promise<Tuto
       .where(and(eq(messages.threadId, chatId), notAGreeting))
       .orderBy(asc(messages.createdAt)),
   ]);
-  return owned.length > 0 ? { id: chatId, messages: rows.map(toMessage) } : null;
+  return owned.length > 0 ? { id: chatId, messages: pairReplies(rows.map(toMessage)) } : null;
 }
 
 export async function getTutorChats(userId: string): Promise<TutorChatsResponse> {
@@ -103,8 +119,8 @@ export interface SavedQuestion {
  */
 export async function saveQuestion(params: {
   userId: string;
-  /** Left out for the first question of a new chat. */
-  chatId?: string;
+  /** Made by the browser. The first question with a new id starts that chat. */
+  chatId: string;
   id: string;
   content: string;
 }): Promise<SavedQuestion | null> {
@@ -128,26 +144,24 @@ export async function saveQuestion(params: {
     // Asked again: it belongs after everything said since, next to the reply it gets now.
     await db.update(messages).set({ createdAt: now }).where(eq(messages.id, id));
   } else {
-    if (params.chatId) {
-      const [owned] = await db
-        .select({ id: chats.id })
-        .from(chats)
-        .where(and(eq(chats.id, params.chatId), eq(chats.userId, userId)))
-        .limit(1);
-      if (!owned) return null;
-      chatId = owned.id;
-    } else {
-      chatId = crypto.randomUUID();
-      await db.insert(chats).values({
+    chatId = params.chatId;
+    await db
+      .insert(chats)
+      .values({
         id: chatId,
         userId,
         title: content.slice(0, TITLE_LENGTH),
-        // Not "rag_coach": the database allows one of those per learner.
-        contextType: "chat",
+        contextType: CONTEXT_TYPE,
         createdAt: now,
         updatedAt: now,
-      });
-    }
+      })
+      .onConflictDoNothing();
+    const [owned] = await db
+      .select({ id: chats.id })
+      .from(chats)
+      .where(and(eq(chats.id, chatId), eq(chats.userId, userId)))
+      .limit(1);
+    if (!owned) return null;
     await db.insert(messages).values({ id, threadId: chatId, role: "user", content, createdAt: now });
   }
 
@@ -160,11 +174,13 @@ export async function saveQuestion(params: {
       .limit(HISTORY_LENGTH + 1),
     db.update(chats).set({ updatedAt: now }).where(eq(chats.id, chatId)),
   ]);
-  const history = recent
-    .filter((row) => row.id !== id)
-    .slice(0, HISTORY_LENGTH)
-    .reverse()
-    .map(toMessage);
+  const history = pairReplies(
+    recent
+      .filter((row) => row.id !== id)
+      .slice(0, HISTORY_LENGTH)
+      .reverse()
+      .map(toMessage),
+  );
   return { chatId, history, reply: null };
 }
 

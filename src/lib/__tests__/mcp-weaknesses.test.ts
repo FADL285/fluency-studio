@@ -212,7 +212,7 @@ describe("a struggling word", () => {
     await logGrammarMistakeWithFsrs({ userId: DEMO_USER_ID, userSentence: "I am agree", correctedSentence: "I agree" });
     const events: TutorEvent[] = [];
     await answerQuestion(
-      { userId: DEMO_USER_ID, messageId: crypto.randomUUID(), message: "quiz me on my words" },
+      { userId: DEMO_USER_ID, chatId: crypto.randomUUID(), messageId: crypto.randomUUID(), message: "quiz me on my words" },
       (event) => events.push(event),
     );
     expect(events.at(-1)).toMatchObject({

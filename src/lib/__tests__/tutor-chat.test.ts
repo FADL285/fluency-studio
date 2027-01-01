@@ -54,12 +54,12 @@ function writes(answer: unknown) {
 async function ask(message: string, options: { id?: string; chatId?: string; userId?: string } = {}) {
   const events: TutorEvent[] = [];
   const messageId = options.id ?? crypto.randomUUID();
+  const chatId = options.chatId ?? crypto.randomUUID();
   await answerQuestion(
-    { userId: options.userId ?? MONA, chatId: options.chatId, messageId, message },
+    { userId: options.userId ?? MONA, chatId, messageId, message },
     (event) => events.push(event),
   );
-  const saved = events.find((event) => event.type === "saved");
-  return { events, messageId, chatId: saved?.chatId ?? "", last: events.at(-1)! };
+  return { events, messageId, chatId, last: events.at(-1)! };
 }
 
 beforeEach(async () => {
@@ -131,7 +131,6 @@ describe("a question the AI could not answer", () => {
     streamForTask.mockImplementation(writes(ANSWER));
 
     const again = await ask("Keep me", { id: failed.messageId, chatId: failed.chatId });
-    expect(again.chatId).toBe(failed.chatId);
     // The reply was ready but never reached the learner: it must not cost another request.
     const third = await ask("Keep me", { id: failed.messageId });
     expect(third.last).toEqual(again.last);
@@ -162,6 +161,30 @@ describe("the chat history", () => {
     expect((await getTutorChat(MONA, "old-chat"))?.messages.map((m) => m.id)).toEqual(["old-question"]);
   });
 
+  it("keeps a late reply with its question, and the chat's name when a question is asked again", async () => {
+    const chatId = crypto.randomUUID();
+    let finishFirst = () => {};
+    const firstMayFinish = new Promise<void>((resolve) => (finishFirst = resolve));
+    streamForTask.mockImplementationOnce(async (...args: Parameters<ReturnType<typeof writes>>) => {
+      await firstMayFinish;
+      return writes({ ...ANSWER, content: "رد الأول" })(...args);
+    });
+    const first = ask("First", { chatId });
+    await vi.waitFor(() => expect(streamForTask).toHaveBeenCalledTimes(1));
+    await ask("Second", { chatId });
+    finishFirst();
+    await first;
+    const contents = async () => (await getTutorChat(MONA, chatId))?.messages.map((m) => m.content);
+    expect(await contents()).toEqual(["First", "رد الأول", "Second", ANSWER.content]);
+
+    const other = crypto.randomUUID();
+    streamForTask.mockRejectedValueOnce(new Error("boom"));
+    const failed = await ask("Failed first", { chatId: other });
+    await ask("Then this", { chatId: other });
+    await ask("Failed first", { chatId: other, id: failed.messageId });
+    expect((await getTutorChats(MONA)).chats[0].title).toBe("Failed first");
+  });
+
   it("is closed to other learners", async () => {
     const mona = await ask("Private");
     expect(await getTutorChat(ALI, mona.chatId)).toBeNull();
@@ -179,7 +202,7 @@ it("saves the reply even when the learner's connection drops", async () => {
   const response = await POST(
     new Request("http://localhost/api/assistant", {
       method: "POST",
-      body: JSON.stringify({ message: "Still there?", messageId: crypto.randomUUID() }),
+      body: JSON.stringify({ message: "Still there?", chatId: crypto.randomUUID(), messageId: crypto.randomUUID() }),
     }),
   );
   await response.body!.cancel();

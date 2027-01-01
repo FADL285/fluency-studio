@@ -12,8 +12,8 @@ const questionSchema = z.object({
   message: z.string().trim().min(1).max(3000),
   /** Made by the client, so asking again after a failure is the same question. */
   messageId: z.uuid(),
-  /** Left out for the first question of a new chat. */
-  chatId: z.string().trim().min(1).max(100).optional(),
+  /** Also made by the client: the first question with a new id starts that chat. */
+  chatId: z.string().trim().min(1).max(100),
 });
 
 /** The learner's chats, and the newest one with its messages. */

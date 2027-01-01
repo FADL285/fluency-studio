@@ -353,8 +353,8 @@ are per day. A learner gets at most one reminder a day.
 `POST /api/assistant` answers with a stream of JSON lines (`TutorEvent` in
 `lib/assistant/types.ts`), so the learner sees each step instead of waiting for the whole reply.
 
-1. The question is saved first (`lib/assistant/chats.ts`), under an id the browser made. A failure
-   after this point never loses it.
+1. The question is saved first (`lib/assistant/chats.ts`), under an id the browser made, in a
+   chat whose id the browser made too. A failure after this point never loses it.
 2. `lib/assistant/learner-context.ts` collects what the app knows about the learner.
    `describeLearner` in `reply.ts` turns it into plain words, and leaves out a level or band that
    was never measured.

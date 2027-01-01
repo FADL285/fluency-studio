@@ -19,7 +19,7 @@ export function TutorHistory({
   onDelete,
 }: {
   chats: TutorChatSummary[];
-  currentChatId: string | null;
+  currentChatId: string;
   onOpen: (chatId: string) => Promise<void>;
   onDelete: (chatId: string) => Promise<void>;
 }) {

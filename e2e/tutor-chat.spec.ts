@@ -4,6 +4,8 @@ declare global {
   interface Window {
     /** Sends one event of the faked answer, or drops the connection. */
     tutorSend: (event: object | "drop") => void;
+    /** What the page sent with each question. */
+    tutorQuestions: { messageId: string; chatId: string }[];
   }
 }
 
@@ -11,8 +13,10 @@ declare global {
 async function fakeTutorStream(page: Page) {
   await page.addInitScript(() => {
     const realFetch = window.fetch.bind(window);
+    window.tutorQuestions = [];
     window.fetch = async (input, init) => {
       if (input !== "/api/assistant" || init?.method !== "POST") return realFetch(input, init);
+      window.tutorQuestions.push(JSON.parse(init.body as string));
       const encoder = new TextEncoder();
       const body = new ReadableStream({
         start(controller) {
@@ -36,6 +40,14 @@ async function ask(page: Page, question: string) {
 }
 
 test.describe("the AI tutor", () => {
+  // Screen sizes can share a server, and a retry finds what the first try left.
+  test.beforeEach(async ({ request, baseURL }) => {
+    const { chats } = await (await request.get("/api/assistant")).json();
+    for (const { id } of chats) {
+      await request.delete(`/api/assistant/${id}`, { headers: { origin: baseURL! } });
+    }
+  });
+
   test("keeps chats apart, lists them and deletes one", async ({ page }) => {
     await page.goto("/");
     await openTutor(page);
@@ -68,7 +80,7 @@ test.describe("the AI tutor", () => {
     await page.getByRole("button", { name: "New chat" }).click();
     await ask(page, "When do I use since?");
     await expect(page.getByRole("status").filter({ hasText: "Sending your question" })).toBeVisible();
-    await page.evaluate(() => window.tutorSend({ type: "saved", chatId: "chat-1" }));
+    await page.evaluate(() => window.tutorSend({ type: "saved" }));
     await page.evaluate(() => window.tutorSend({ type: "thinking" }));
     await page.evaluate(() => window.tutorSend({ type: "thought", text: "**Comparing the tenses**" }));
     await expect(page.getByText("Comparing the tenses", { exact: true })).toBeVisible();
@@ -84,7 +96,7 @@ test.describe("the AI tutor", () => {
     await openTutor(page);
     await page.getByRole("button", { name: "New chat" }).click();
     await ask(page, "When do I use since?");
-    await page.evaluate(() => window.tutorSend({ type: "saved", chatId: "chat-1" }));
+    await page.evaluate(() => window.tutorSend({ type: "saved" }));
     await page.evaluate(() => window.tutorSend("drop"));
     await expect(page.getByRole("alert").filter({ hasText: "The connection dropped" })).toBeVisible();
     await expect(page.getByText("When do I use since?")).toBeVisible();
@@ -95,6 +107,9 @@ test.describe("the AI tutor", () => {
     await expect(page.getByText("مع نقطة البداية")).toBeVisible();
     await expect(page.getByText("When do I use since?")).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    // The same question in the same chat: a reply that was ready must not be written twice.
+    const [first, second] = await page.evaluate(() => window.tutorQuestions);
+    expect(second).toEqual(first);
   });
 
   test("sits above the on-screen keyboard, and comes back down after it", async ({ page }) => {
