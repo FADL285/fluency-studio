@@ -159,6 +159,12 @@ describe("the chat history", () => {
     expect(chats.map((chat) => chat.title)).toEqual(["A new question", "An old question"]);
     expect(latest?.messages).toHaveLength(4);
     expect((await getTutorChat(MONA, "old-chat"))?.messages.map((m) => m.id)).toEqual(["old-question"]);
+
+    // Answering the first question late moves it down, but the chat keeps its name.
+    await ask("Asked later", { chatId: "old-chat" });
+    await ask("An old question", { chatId: "old-chat", id: "old-question" });
+    const [answered] = (await getTutorChats(MONA)).chats;
+    expect(answered).toMatchObject({ id: "old-chat", title: "An old question" });
   });
 
   it("keeps a late reply with its question, and the chat's name when a question is asked again", async () => {

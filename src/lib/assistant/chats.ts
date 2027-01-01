@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, exists, notLike, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, ne, notLike, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import type {
   TutorChat,
@@ -51,24 +51,27 @@ function pairReplies(list: TutorMessage[]): TutorMessage[] {
     });
 }
 
+/** For a query on chats: the questions in each, as titles. */
+const questionsInChat = () =>
+  getDb()
+    .select({ title: sql<string>`left(${messages.content}, ${TITLE_LENGTH})`.as("title") })
+    .from(messages)
+    .where(and(eq(messages.threadId, chats.id), eq(messages.role, "user")));
+
+const firstQuestion = () => sql<string>`(${questionsInChat().orderBy(asc(messages.createdAt)).limit(1)})`;
+
 /** The learner's chats that have a question in them, newest first. */
 async function listChats(userId: string): Promise<TutorChatSummary[]> {
-  const db = getDb();
-  const questions = () =>
-    db
-      .select({ title: sql<string>`left(${messages.content}, ${TITLE_LENGTH})`.as("title") })
-      .from(messages)
-      .where(and(eq(messages.threadId, chats.id), eq(messages.role, "user")));
-  const rows = await db
+  const rows = await getDb()
     .select({
       id: chats.id,
       // Chats of older versions all have the same saved title, so their first question names them.
       title: sql<string>`case when ${chats.contextType} = ${CONTEXT_TYPE} then ${chats.title}
-        else (${questions().orderBy(asc(messages.createdAt)).limit(1)}) end`,
+        else ${firstQuestion()} end`,
       updatedAt: chats.updatedAt,
     })
     .from(chats)
-    .where(and(eq(chats.userId, userId), exists(questions())))
+    .where(and(eq(chats.userId, userId), exists(questionsInChat())))
     .orderBy(desc(chats.updatedAt));
   return rows.map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() }));
 }
@@ -141,6 +144,11 @@ export async function saveQuestion(params: {
     chatId = asked.chatId;
     const [answered] = await db.select().from(messages).where(eq(messages.id, replyIdFor(id))).limit(1);
     if (answered) return { chatId, history: [], reply: toMessage(answered) };
+    // A chat of an older version is named by its first question: save that name before this one moves.
+    await db
+      .update(chats)
+      .set({ title: firstQuestion(), contextType: CONTEXT_TYPE })
+      .where(and(eq(chats.id, chatId), ne(chats.contextType, CONTEXT_TYPE)));
     // Asked again: it belongs after everything said since, next to the reply it gets now.
     await db.update(messages).set({ createdAt: now }).where(eq(messages.id, id));
   } else {
