@@ -161,10 +161,13 @@ export function TabsTrigger({
 
 export interface TabsContentProps extends React.HTMLAttributes<HTMLDivElement> {
   value: string;
+  /** Keep the content, and what it remembers, while another tab is open. */
+  keepMounted?: boolean;
 }
 
 export function TabsContent({
   value,
+  keepMounted = false,
   className,
   children,
   ...props
@@ -182,7 +185,7 @@ export function TabsContent({
       className={cn("focus-visible:outline-none", className)}
       {...props}
     >
-      {isSelected ? children : null}
+      {isSelected || keepMounted ? children : null}
     </div>
   );
 }

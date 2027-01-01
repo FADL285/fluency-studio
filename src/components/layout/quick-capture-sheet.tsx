@@ -18,9 +18,11 @@ import { Textarea } from "@/components/ui/textarea";
 import type { CaptureResponse } from "@/lib/types/domain";
 
 /** Where a saved phrase came from, told from its link. */
-function sourceTypeOf(url: string): "manual" | "youtube" | "article" {
+function sourceTypeOf(url: string): "manual" | "youtube" | "podcast" | "article" {
   if (!url) return "manual";
-  return /^https?:\/\/((www|m|music)\.)?(youtube\.com|youtu\.be)\//i.test(url) ? "youtube" : "article";
+  if (/^https?:\/\/((www|m|music)\.)?(youtube\.com|youtu\.be)\//i.test(url)) return "youtube";
+  if (/^https?:\/\/(podcasts\.apple\.com|open\.spotify\.com\/(episode|show))\//i.test(url)) return "podcast";
+  return "article";
 }
 
 export interface QuickCaptureSheetProps {
@@ -40,6 +42,8 @@ export function QuickCaptureSheet({
   const [url, setUrl] = React.useState("");
   const [contextSentence, setContextSentence] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  // Enter still submits while the button is off, and a second save would boost the word.
+  const savingRef = React.useRef(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   const textId = React.useId();
@@ -56,6 +60,7 @@ export function QuickCaptureSheet({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (savingRef.current) return;
     setErrorMessage(null);
 
     const typed = text.trim();
@@ -70,6 +75,7 @@ export function QuickCaptureSheet({
       return;
     }
 
+    savingRef.current = true;
     setSubmitting(true);
     try {
       const headers: Record<string, string> = {
@@ -122,6 +128,7 @@ export function QuickCaptureSheet({
       setErrorMessage(fallbackMsg);
       toast.error(fallbackMsg);
     } finally {
+      savingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -152,6 +159,7 @@ export function QuickCaptureSheet({
               placeholder="e.g. cut corners"
               aria-describedby={errorMessage ? errorId : undefined}
               aria-invalid={Boolean(errorMessage)}
+              readOnly={submitting}
               autoComplete="off"
               autoCapitalize="none"
               enterKeyHint="done"
@@ -169,6 +177,7 @@ export function QuickCaptureSheet({
                   name="contextSentence"
                   value={contextSentence}
                   onChange={(e) => setContextSentence(e.target.value)}
+                  readOnly={submitting}
                   placeholder="Paste the sentence"
                   className="min-h-20"
                 />
@@ -183,6 +192,7 @@ export function QuickCaptureSheet({
                   type="url"
                   inputMode="url"
                   autoCapitalize="none"
+                  readOnly={submitting}
                   spellCheck={false}
                   value={url}
                   onChange={(e) => {

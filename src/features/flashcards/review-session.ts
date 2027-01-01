@@ -81,6 +81,8 @@ export interface ReviewSession {
   syncNow: () => Promise<void>;
   setOnline: (online: boolean) => void;
   startNextChunk: () => void;
+  /** The card is out of sight while paused: that time is not study time. */
+  setPaused: (paused: boolean) => void;
   /** Shows a corrected word in place. */
   replaceWord: (item: VocabItemDto) => void;
 }
@@ -252,6 +254,7 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     scopeLabel: null,
   };
   let shownAt = Date.now();
+  let pausedAt: number | null = null;
   let loadSeq = 0;
   let started = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -578,6 +581,12 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
     startNextChunk() {
       shownAt = Date.now();
       update({ chunkTotal: Math.min(state.sessionSize, state.queue.length), chunkDone: 0 });
+    },
+    setPaused(paused) {
+      if (paused === (pausedAt !== null)) return;
+      // A card that came up during the pause starts when it is seen.
+      if (pausedAt !== null) shownAt += Date.now() - Math.max(pausedAt, shownAt);
+      pausedAt = paused ? Date.now() : null;
     },
     replaceWord(item) {
       update({

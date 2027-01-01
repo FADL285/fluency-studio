@@ -57,6 +57,29 @@ test("a link pasted in the word field is sent as a link", async ({ page }) => {
   expect(sent).toEqual({ url: "https://youtu.be/GiI3wjFWSXQ", sourceType: "youtube" });
 });
 
+test("pressing Enter twice saves the word once", async ({ page }) => {
+  let requests = 0;
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/capture", async (route) => {
+    requests += 1;
+    await held;
+    await route.fulfill({ status: 500, json: { error: "Stopped by the test" } });
+  });
+  await page.goto("/learn");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Add a word" }).filter({ visible: true }).click();
+  const sheet = page.getByRole("dialog");
+  const field = sheet.getByLabel("Word, idiom, or sentence");
+  await field.fill("cut corners");
+  await field.press("Enter");
+  await expect(sheet.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await field.press("Enter");
+  answer();
+  await expect(sheet.getByRole("alert")).toHaveText("Stopped by the test");
+  expect(requests).toBe(1);
+});
+
 test("the theme is switched from the account menu", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");

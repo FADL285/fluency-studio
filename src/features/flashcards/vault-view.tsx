@@ -19,6 +19,8 @@ export interface VaultViewProps {
 
 export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
   const [activeTab, setActiveTab] = React.useState<VaultTabKey>(initialTab);
+  // The review loads when its tab is first opened, and keeps its place from then on.
+  const [reviewOpened, setReviewOpened] = React.useState(initialTab === "review");
   const [scopeLabel, setScopeLabel] = React.useState<string | null>(null);
 
   if (scope?.lessonId || scope?.courseId) {
@@ -66,7 +68,10 @@ export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
 
       <Tabs
         value={activeTab}
-        onValueChange={(next) => setActiveTab(next as VaultTabKey)}
+        onValueChange={(next) => {
+          setActiveTab(next as VaultTabKey);
+          if (next === "review") setReviewOpened(true);
+        }}
       >
         <TabsList aria-label="Vault sections" className="focus-mode:hidden">
           <TabsTrigger value="review">
@@ -83,8 +88,8 @@ export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="review" className="pt-2 focus-mode:pt-0">
-          <FsrsPlayer />
+        <TabsContent value="review" keepMounted={reviewOpened} className="pt-2 focus-mode:pt-0">
+          <FsrsPlayer active={activeTab === "review"} />
         </TabsContent>
 
         <TabsContent value="vocab" className="pt-2">

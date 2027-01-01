@@ -475,4 +475,18 @@ describe("review session", () => {
     await session.rate("good");
     expect(queueOf(await open())).toEqual(["b", "c"]);
   });
+
+  it("leaves the time away from the card out of its study time", async () => {
+    const session = await open();
+    vi.advanceTimersByTime(4_000);
+    session.setPaused(true);
+    vi.advanceTimersByTime(200_000);
+    session.setPaused(false);
+    vi.advanceTimersByTime(3_000);
+    await session.rate("good");
+    const review = vi.mocked(fetch).mock.calls.find(([url]) => url === "/api/fsrs/review");
+    const { durationMs } = JSON.parse(String(review?.[1]?.body));
+    expect(durationMs).toBeGreaterThanOrEqual(7_000);
+    expect(durationMs).toBeLessThan(20_000);
+  });
 });

@@ -84,6 +84,8 @@ export function isSelfFsrsUpdateEvent(event: Event): boolean {
 export interface FsrsPlayerProps {
   /** Limit the session to one lesson's or course's cards. */
   scope?: FsrsReviewScope;
+  /** False while another tab covers the session, which keeps its place. */
+  active?: boolean;
   /** Where closing a full-screen session leads. Without it, the session waits on this page. */
   exitHref?: string;
   /** Receives the lesson/course title once a scoped session loads. */
@@ -121,7 +123,7 @@ export function FsrsPlayer(props: FsrsPlayerProps) {
   return <PlayerSession key={`${userId}:${lessonId}:${courseId}`} userId={userId} {...props} />;
 }
 
-function PlayerSession({ userId, scope, exitHref, onScopeLabel }: FsrsPlayerProps & { userId: string }) {
+function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }: FsrsPlayerProps & { userId: string }) {
   const prefersReducedMotion = useReducedMotion();
   const { openQuickCapture } = useStudioSession();
   const isScoped = Boolean(scope?.lessonId || scope?.courseId);
@@ -135,7 +137,9 @@ function PlayerSession({ userId, scope, exitHref, onScopeLabel }: FsrsPlayerProp
 
   // On a phone the session fills the screen, until the learner closes it.
   const [paused, setPaused] = React.useState(false);
-  const inFocus = !paused && (state.loading || Boolean(current && !onBreak));
+  const away = paused || !active;
+  React.useEffect(() => session.setPaused(away), [away, session]);
+  const inFocus = !away && (state.loading || Boolean(current && !onBreak));
 
   React.useEffect(() => {
     const syncOnlineState = () => session.setOnline(navigator.onLine);
@@ -201,7 +205,7 @@ function PlayerSession({ userId, scope, exitHref, onScopeLabel }: FsrsPlayerProp
         return;
       }
 
-      if (!current || paused) return;
+      if (!current || away) return;
 
       // While a dialog (e.g. the word lookup sheet) is open, its keys belong to it:
       // never flip or rate the card behind it.
@@ -237,7 +241,7 @@ function PlayerSession({ userId, scope, exitHref, onScopeLabel }: FsrsPlayerProp
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [current, flipped, isLesson, paused, session, submitting]);
+  }, [current, flipped, isLesson, away, session, submitting]);
 
   // Correct the word in place: reloading the queue would flip the card and restart the session.
   const handleWordEdited = (item: VocabItemDto) => {

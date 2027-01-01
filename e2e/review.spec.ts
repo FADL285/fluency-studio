@@ -114,6 +114,11 @@ test.describe("flashcard review", () => {
     const nav = page.getByRole("navigation", { name: "Primary" }).filter({ visible: true });
     await expect(nav).toHaveCount(0);
     await expect(page.getByRole("tab", { name: "Words" })).toBeHidden();
+    // The card takes the room: its button sits at the bottom of the screen, by the thumb.
+    const flipButton = (await page.getByRole("button", { name: /^Show the / }).boundingBox())!;
+    const screen = page.viewportSize()!;
+    expect(flipButton.y + flipButton.height).toBeLessThanOrEqual(screen.height);
+    expect(flipButton.y + flipButton.height).toBeGreaterThan(screen.height - 80);
     await flipAndRate(page, "Good");
     await expect.poll(() => reviewedCount(page)).toBe(1);
 
@@ -122,6 +127,9 @@ test.describe("flashcard review", () => {
     await expect(page.getByRole("tab", { name: "Words" })).toBeVisible();
     // The card is out of sight, so its keys must not reach it.
     await page.keyboard.press("Space");
+    await page.getByRole("tab", { name: "Words" }).click();
+    await expect(page.getByRole("searchbox", { name: "Search vocabulary vault" })).toBeVisible();
+    await page.getByRole("tab", { name: "Today" }).click();
     await page.getByRole("button", { name: "Continue review" }).click();
     expect(await reviewedCount(page)).toBe(1);
     await expect(page.getByRole("group", { name: "Answer" })).toHaveCount(0);
