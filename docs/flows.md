@@ -267,6 +267,22 @@ only logged. The session, its corrections, cards and weak sounds are written in 
 transaction, and its id comes from its transcript, so a failed call can be repeated
 and a repeated call changes nothing.
 
+### Shadowing with an assistant
+
+An assistant can also hold shadowing: it says a line and the learner repeats it. It reads
+the lines with `get_shadowing_plan` and sends how each one went with
+`save_shadowing_practice` (`lib/speaking/shadowing-practice.ts`).
+
+- Eight lines a set: those that went wrong last time, corrected mistakes, example
+  sentences of the lesson's words and rules, then Media lines. Lines that came out right go
+  to the back. With a `mediaId` the lines are that item's, in order, and the next
+  set carries on where the learner stopped.
+- The practice is a `speaking_sessions` row with the mode `shadowing`, and its transcript
+  holds one `Clear:` or `Again:` row per line. It counts as speaking minutes and its weak sounds are
+  tracked, but it has no level and is not one of the day's two conversations.
+- The app never gets the learner's voice from an assistant, so there is no pronunciation
+  score. The Shadowing Studio in Media listens to a recording and gives one.
+
 ## Tracking weak sounds
 
 `lib/speaking/weak-sounds.ts` is the only place that saves the sounds a learner

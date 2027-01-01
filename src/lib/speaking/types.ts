@@ -87,6 +87,12 @@ export interface JournalEntryDto {
   createdAt: string;
 }
 
+/**
+ * The mode of a saved shadowing practice. Its minutes count as speaking, but the learner repeats
+ * someone else's words: it has no level, and it is not one of the day's conversations.
+ */
+export const SHADOWING_MODE = "shadowing";
+
 export interface SpeakingSessionDto {
   id: string;
   topic: string;

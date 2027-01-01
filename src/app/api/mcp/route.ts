@@ -12,6 +12,7 @@ import {
 import { mcpToolSchemas } from "@/lib/capture/schemas";
 import { updateVocabForUser, VocabEditConflictError } from "@/lib/capture/update-vocab";
 import { registerExamTools } from "@/lib/mcp/exam-tools";
+import { registerShadowingTools } from "@/lib/mcp/shadowing-tools";
 import { registerSpeakingTools } from "@/lib/mcp/speaking-tools";
 import { registerTodayTool } from "@/lib/mcp/today-tool";
 import { registerStudyTools } from "@/lib/mcp/study-tools";
@@ -38,7 +39,7 @@ function createFluencyMcpServer(userId: string): McpServer {
     { name: "fluency-studio", version: "1.0.0" },
     {
       instructions:
-        "Fluency Studio is the learner's English study app. When they ask what to study today, call get_today_plan and follow its next step. When they want to practice speaking, or ask what to talk about, call get_speaking_plan and hold the conversation yourself. When they finish or ask you to save, call save_speaking_session once. When they took an exam, save it with save_exam.",
+        "Fluency Studio is the learner's English study app. When they ask what to study today, call get_today_plan and follow its next step. When they want to practice speaking, or ask what to talk about, call get_speaking_plan and hold the conversation yourself. When they finish or ask you to save, call save_speaking_session once. When they want shadowing (you say a line, they repeat it), call get_shadowing_plan, then save_shadowing_practice. When they took an exam, save it with save_exam.",
     },
   );
 
@@ -372,6 +373,7 @@ function createFluencyMcpServer(userId: string): McpServer {
   registerStudyTools(server, userId);
   registerTodayTool(server, userId);
   registerSpeakingTools(server, userId);
+  registerShadowingTools(server, userId);
   registerExamTools(server, userId);
   return server;
 }

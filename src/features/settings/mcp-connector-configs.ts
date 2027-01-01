@@ -17,6 +17,14 @@ export const webApps = [
   },
 ];
 
+/** What to type in a connected app, word for word. */
+export const assistantPrompts = [
+  { label: "Plan my day", value: "What should I study today in Fluency Studio?" },
+  { label: "Shadowing", value: "Let's do shadowing with Fluency Studio." },
+  { label: "Conversation", value: "Let's practice speaking with Fluency Studio." },
+  { label: "When you finish", value: "Save this practice in Fluency Studio." },
+];
+
 export function connectorConfigs(url: string, key?: string | null) {
   const name = "fluency-studio";
   const headers = { Authorization: `Bearer ${key || "<YOUR_API_KEY>"}` };
