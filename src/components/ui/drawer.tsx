@@ -8,8 +8,12 @@ import { cn } from "@/lib/utils";
 export function Drawer({
   shouldScaleBackground = false,
   ...props
-}: React.ComponentProps<typeof VaulDrawer.Root>) {
-  useCloseOnBack(props.open ?? false, () => props.onOpenChange?.(false));
+}: React.ComponentProps<typeof VaulDrawer.Root> & {
+  // Required, so that Back can close every sheet.
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  useCloseOnBack(props.open, () => props.onOpenChange(false));
   return (
     <VaulDrawer.Root shouldScaleBackground={shouldScaleBackground} {...props} />
   );

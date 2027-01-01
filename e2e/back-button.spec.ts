@@ -88,5 +88,6 @@ test("Back closes the account menu", async ({ page }) => {
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await pressBack(page);
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
   await expect(page).toHaveURL(/\/learn$/);
 });

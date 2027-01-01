@@ -164,7 +164,10 @@ function AccountMenu({
   const trigger = React.useRef<HTMLButtonElement>(null);
   const startLast = React.useRef(false);
   const menuId = React.useId();
-  useCloseOnBack(open, () => setOpen(false));
+  useCloseOnBack(open, () => {
+    setOpen(false);
+    trigger.current?.focus();
+  });
   const names = userName?.trim().split(/\s+/) ?? [];
   const initials = names
     .map((name) => Array.from(name.replace(/^[^\p{L}\p{N}]+/u, ""))[0])
