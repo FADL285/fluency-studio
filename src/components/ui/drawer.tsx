@@ -2,12 +2,14 @@
 
 import * as React from "react";
 import { Drawer as VaulDrawer } from "vaul";
+import { useCloseOnBack } from "@/components/ui/use-close-on-back";
 import { cn } from "@/lib/utils";
 
 export function Drawer({
   shouldScaleBackground = false,
   ...props
 }: React.ComponentProps<typeof VaulDrawer.Root>) {
+  useCloseOnBack(props.open ?? false, () => props.onOpenChange?.(false));
   return (
     <VaulDrawer.Root shouldScaleBackground={shouldScaleBackground} {...props} />
   );
