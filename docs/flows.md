@@ -273,10 +273,10 @@ An assistant can also hold shadowing: it says a line and the learner repeats it.
 the lines with `get_shadowing_plan` and sends how each one went with
 `save_shadowing_practice` (`lib/speaking/shadowing-practice.ts`).
 
-- Eight lines a set: those that went wrong last time, corrected mistakes, example
+- Up to eight lines a set: those that went wrong last time, corrected mistakes, example
   sentences of the lesson's words and rules, then Media lines. Lines that came out right go
   to the back. With a `mediaId` the lines are that item's, in order, without
-  the ones that already came out right.
+  the ones that already came out right, until all of them did or the learner asks for a line.
 - The practice is a `speaking_sessions` row with the mode `shadowing`, and its transcript
   holds one `Clear:` or `Again:` row per line. It counts as speaking minutes and its weak sounds are
   tracked, but it has no level and is not one of the day's two conversations.

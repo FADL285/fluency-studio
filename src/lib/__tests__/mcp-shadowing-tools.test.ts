@@ -119,6 +119,12 @@ describe("MCP get_shadowing_plan", () => {
     expect((await call("get_shadowing_plan")).lines[0].from).not.toBe("again");
   });
 
+  it("goes by the last result of a sentence said twice in one practice", async () => {
+    const text = "I agree with you.";
+    await call("save_shadowing_practice", practice([{ text, result: "clear" }, { text, result: "again" }]));
+    expect((await call("get_shadowing_plan")).lines[0]).toMatchObject({ text, from: "again" });
+  });
+
   it("still has lines when every line came out right", async () => {
     const { mediaChoices } = await call("get_shadowing_plan");
     for (const { mediaId } of mediaChoices) {
@@ -207,6 +213,18 @@ describe("MCP save_shadowing_practice", () => {
       expect(await call("save_shadowing_practice", practice(lines, { practiceId }))).toMatchObject({ status: "saved" });
     }
     expect(await getDb().select().from(schema.speakingSessions)).toHaveLength(2);
+  });
+
+  it("matches a retry after midnight", async () => {
+    const { practiceId } = await call("get_shadowing_plan");
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T21:59:00Z") });
+    try {
+      expect(await call("save_shadowing_practice", practice(lines, { practiceId }))).toMatchObject({ status: "saved" });
+      vi.setSystemTime(new Date("2027-01-01T22:01:00Z"));
+      expect(await call("save_shadowing_practice", practice(lines, { practiceId }))).toMatchObject({ status: "already_saved" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("saves nothing when the sounds can't be saved", async () => {

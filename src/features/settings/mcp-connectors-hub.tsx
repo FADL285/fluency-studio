@@ -43,6 +43,7 @@ export function CopyableBlock({
           type="button"
           variant="outline"
           size="sm"
+          aria-label={`${copied ? "Copied" : copyLabel}: ${label}`}
           onClick={() => void handleCopy()}
           className="min-h-11 shrink-0 gap-1"
         >
@@ -128,7 +129,7 @@ export function McpConnectorsHub({ mcpEndpoint, apiKeyForSnippets, isDemoMode }:
       </Tabs>
       <div className="space-y-3 border-t border-border pt-4">
         <h4 className="font-display text-lg font-semibold">What to say once it&apos;s connected</h4>
-        <ArText as="p">انسخ الجملة وابعتها كتابة. في الـ Shadowing والمحادثة، افتح الـ voice بعدها في نفس الشات، ولما تخلص ارجع واكتب جملة الحفظ.</ArText>
+        <ArText as="p">انسخ الجملة وابعتها كتابة. في الـ <EnText>Shadowing</EnText> والمحادثة، افتح الـ <EnText>voice</EnText> بعدها في نفس الشات، ولما تخلص ارجع واكتب جملة الحفظ.</ArText>
         <div className="grid gap-3 lg:grid-cols-2">
           {assistantPrompts.map(({ label, value }) => <CopyableBlock key={label} label={label} value={value} />)}
         </div>

@@ -23,6 +23,8 @@ const SET_SIZE = 8;
 const MAX_AGAIN = 3;
 const MAX_MISTAKES = 2;
 const MAX_MEDIA_CHOICES = 20;
+/** The longest title a practice is saved under. */
+export const MAX_TITLE_LENGTH = 200;
 /** Practices read to know how each line went last time: months of them, a few short rows each. */
 const RECENT_PRACTICES = 200;
 
@@ -73,11 +75,13 @@ async function getLastResults(userId: string): Promise<Map<string, { text: strin
     .limit(RECENT_PRACTICES);
   const results = new Map<string, { text: string; result: LineResult }>();
   for (const { transcript } of practices) {
+    // A sentence can come twice in one practice: how it went the last time counts.
+    const inPractice: typeof results = new Map();
     for (const row of transcript.split("\n")) {
       const [, label, text] = /^(Clear|Again): (.+)$/.exec(row) ?? [];
-      if (!text || results.has(normalizeLemma(text))) continue;
-      results.set(normalizeLemma(text), { text, result: label === LINE_LABEL.clear ? "clear" : "again" });
+      if (text) inPractice.set(normalizeLemma(text), { text, result: label === LINE_LABEL.clear ? "clear" : "again" });
     }
+    for (const [key, line] of inPractice) if (!results.has(key)) results.set(key, line);
   }
   return results;
 }
@@ -103,7 +107,7 @@ async function planFromMedia(userId: string, mediaId: string, fromLine?: number)
   const chosen = fromLine ? segments.slice(Math.min(fromLine, segments.length) - 1) : open.length > 0 ? open : segments;
   return {
     practiceId: crypto.randomUUID(),
-    title: item.title,
+    title: item.title.slice(0, MAX_TITLE_LENGTH).trim(),
     lines: chosen
       .slice(0, SET_SIZE)
       .map(({ textEn, translationAr }) => ({ text: oneLine(textEn), meaningAr: translationAr || null, from: "media" })),
@@ -182,7 +186,7 @@ async function planFromStudy(userId: string): Promise<ShadowingPlan> {
 
   return {
     practiceId: crypto.randomUUID(),
-    title: plan?.lesson ? `Shadowing: ${plan.lesson.title}` : "Shadowing",
+    title: plan?.lesson ? `Shadowing: ${plan.lesson.title}`.slice(0, MAX_TITLE_LENGTH).trim() : "Shadowing",
     // Lines that already came out right wait behind the new ones.
     lines: [...again.map(({ line }) => line), ...[...rest.filter((row) => !isClear(row)), ...rest.filter(isClear)].map(([, line]) => line)].slice(
       0,
@@ -212,7 +216,7 @@ export interface ShadowingPracticeInput {
 
 /**
  * Saves a shadowing practice with its weak sounds, together or not at all, and the same one only
- * once a day. Its minutes count as speaking, but it is no conversation: see SHADOWING_MODE.
+ * once. Its minutes count as speaking, but it is no conversation: see SHADOWING_MODE.
  */
 export async function saveShadowingPractice(
   userId: string,
@@ -222,7 +226,8 @@ export async function saveShadowingPractice(
   const { speakingSessions, userProfile } = schema;
   const transcript = toTranscript(input.lines);
   const now = new Date();
-  const key = JSON.stringify([userId, studyDayKey(now), input]);
+  // Without a practiceId the day tells two practices apart; with one, a retry after midnight still matches.
+  const key = JSON.stringify([userId, input.practiceId ? null : studyDayKey(now), input]);
   const id = `shadowing-${createHash("sha256").update(key).digest("hex")}`;
   const isSaved = async () =>
     (await db.select({ id: speakingSessions.id }).from(speakingSessions).where(eq(speakingSessions.id, id))).length > 0;

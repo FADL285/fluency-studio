@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { fail, ok } from "@/lib/mcp/answer";
 import { getKnownLevel } from "@/lib/profile/known-level";
-import { getShadowingPlan, saveShadowingPractice } from "@/lib/speaking/shadowing-practice";
+import { getShadowingPlan, MAX_TITLE_LENGTH, saveShadowingPractice } from "@/lib/speaking/shadowing-practice";
 
 const HOW_TO_SHADOW = [
   "If the learner is typing, show the lines as a short numbered list with their Arabic meaning, translating into Egyptian Arabic where meaningAr is null. Then tell them in one Egyptian Arabic sentence to open voice mode in this same chat and say \"start\". Add nothing else.",
@@ -60,7 +60,7 @@ export function registerShadowingTools(server: McpServer, userId: string): void 
         "Save a shadowing practice you just had with the learner. Its minutes count toward their daily goal, sounds they missed go to Speak > Sounds, and lines marked again come first next time. Call it once, at the end, only for lines they really said aloud. Don't also call save_speaking_session for it.",
       inputSchema: z.object({
         practiceId: z.string().trim().min(1).max(100).optional().describe("The practiceId from get_shadowing_plan."),
-        title: z.string().trim().min(1).max(200).describe("The title from get_shadowing_plan."),
+        title: z.string().trim().min(1).max(MAX_TITLE_LENGTH).describe("The title from get_shadowing_plan."),
         lines: z
           .array(
             z.object({
