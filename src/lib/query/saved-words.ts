@@ -21,6 +21,8 @@ export async function saveWordToReview(word: NewWord): Promise<CaptureResponse> 
   try {
     response = await fetch("/api/vocab", {
       method: "POST",
+      // Long enough for the AI to write a missing meaning, so a stalled request can be tried again.
+      signal: AbortSignal.timeout(45_000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(word),
     });

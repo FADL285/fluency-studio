@@ -10,9 +10,11 @@ const runningServer = process.env.E2E_BASE_URL;
 const projects = [
   { name: "mobile", device: devices["Pixel 7"], port },
   { name: "desktop", device: devices["Desktop Chrome"], port: port + 1 },
-  // An account as it is right after sign-up, for its own tests only.
+  // An account as it is right after sign-up, for its own tests only. A running server has no such account.
   { name: "new-learner", device: devices["Pixel 7"], port: port + 2, demoLearner: "new", testMatch: "new-learner.spec.ts" },
-].map((project) => ({ ...project, baseURL: runningServer ?? `http://localhost:${project.port}` }));
+]
+  .filter((project) => !(runningServer && project.demoLearner))
+  .map((project) => ({ ...project, baseURL: runningServer ?? `http://localhost:${project.port}` }));
 
 /**
  * Browser tests run against a production build in Local Demo Mode: no DATABASE_URL and
