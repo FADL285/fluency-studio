@@ -128,7 +128,7 @@ test.describe("flashcard review", () => {
     // The card is out of sight, so its keys must not reach it.
     await page.keyboard.press("Space");
     await page.getByRole("tab", { name: "Words" }).click();
-    await expect(page.getByRole("searchbox", { name: "Search vocabulary vault" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Search your words" })).toBeVisible();
     await page.getByRole("tab", { name: "Today" }).click();
     await page.getByRole("button", { name: "Continue review" }).click();
     expect(await reviewedCount(page)).toBe(1);

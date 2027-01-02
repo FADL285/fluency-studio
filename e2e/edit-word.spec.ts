@@ -6,7 +6,8 @@ test("a wrong explanation can be corrected from the vault", async ({ page }) => 
   await page.waitForLoadState("networkidle");
 
   const main = page.getByRole("main");
-  await main.getByRole("button", { name: /^Edit / }).first().click();
+  await main.getByRole("heading", { level: 3 }).first().getByRole("button").click();
+  await main.getByRole("button", { name: /^Edit / }).click();
 
   const fixed = `شرح متعدل ${Date.now().toString(36)}`;
   const sheet = page.getByRole("dialog");

@@ -6,7 +6,6 @@ import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
   BookOpen,
-  BookOpenText,
   GraduationCap,
   Headphones,
   Mic,
@@ -14,8 +13,6 @@ import {
   RefreshCw,
   Target,
 } from "lucide-react";
-import { AudioButton } from "@/components/interactive-text/audio-button";
-import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { useStudioSession } from "@/components/layout/studio-session";
 import { ArText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
@@ -25,12 +22,9 @@ import { TodayPath } from "@/features/progress/today-path";
 import { StartHere } from "@/features/start/start-here";
 import { resolveNextStep } from "@/lib/daily-plan/next-step";
 import { useHydrated } from "@/lib/use-hydrated";
+import { cn } from "@/lib/utils";
 import { knownLevel } from "@/lib/levels";
 import { useDailyPlan } from "@/lib/query/study-queries";
-
-const INTERACTIVE_PASSAGE = `Before our afternoon architecture sync, the team was completely swamped with last-minute release tickets. Instead of rambling through twenty Jira items, Sara decided to cut to the chase and isolate the real bottleneck in our API hydration layer.
-
-Once we figure out why the cold-start cache misses happen under load, we can keep the rollout plan flexible and play it by ear for Friday's deployment window. Honestly, shipping clean code calmly beats rushing a fragile hotfix every single time.`;
 
 function getEditorialGreeting(): string {
   const hour = new Date().getHours();
@@ -45,24 +39,28 @@ const MORE_PRACTICE = [
     title: "Speak",
     description: "Talk for a minute and get feedback in Egyptian Arabic.",
     icon: Mic,
+    inBottomNav: true,
   },
   {
     href: "/media",
     title: "Watch & listen",
     description: "YouTube videos with tap-to-translate transcripts.",
     icon: Headphones,
+    inBottomNav: true,
   },
   {
     href: "/learn",
     title: "Lessons & grammar",
     description: "Step-by-step path from A1 to C2.",
     icon: BookOpen,
+    inBottomNav: true,
   },
   {
     href: "/ielts",
     title: "IELTS practice",
     description: "Timed writing and speaking with a band estimate.",
     icon: GraduationCap,
+    inBottomNav: false,
   },
 ] as const;
 
@@ -301,7 +299,7 @@ export default function TodayHomePage() {
             {MORE_PRACTICE.map((item) => {
               const Icon = item.icon;
               return (
-                <li key={item.href}>
+                <li key={item.href} className={cn(item.inBottomNav && !isNew && "hidden md:block")}>
                   <Link
                     href={item.href}
                     className="group flex min-h-16 items-center gap-3.5 px-4 py-3 transition-colors hover:bg-surface-muted/60"
@@ -328,47 +326,6 @@ export default function TodayHomePage() {
           </ul>
         </Card>
       </motion.section>
-
-      {/* Sample reader: too hard for a beginner's first minute */}
-      {isNew ? null : (
-        <motion.section {...itemMotion(5)} className="space-y-3">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div className="space-y-0.5">
-              <h2 className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-ink">
-                <BookOpenText className="size-4.5 text-primary" aria-hidden="true" />
-                Try it: tap any word
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Tap a word for its meaning, or select a phrase to ask about it.
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <AudioButton
-                text={INTERACTIVE_PASSAGE}
-                accent="US"
-                label="Listen US"
-                size="sm"
-              />
-              <AudioButton
-                text={INTERACTIVE_PASSAGE}
-                accent="UK"
-                label="UK"
-                size="sm"
-                variant="outline"
-              />
-            </div>
-          </div>
-          <Card>
-            <CardContent className="p-5 sm:p-6">
-              <InteractiveText
-                text={INTERACTIVE_PASSAGE}
-                sourceType="home_reader"
-                className="text-base sm:text-[1.05rem]"
-              />
-            </CardContent>
-          </Card>
-        </motion.section>
-      )}
     </div>
   );
 }

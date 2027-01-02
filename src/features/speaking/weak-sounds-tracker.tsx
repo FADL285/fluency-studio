@@ -194,7 +194,7 @@ export function WeakSoundsTracker() {
                   <EnText className="block text-sm font-semibold text-ink">{item.label}</EnText>
                   <Progress
                     value={item.masteryScore}
-                    label={`${item.label} mastery`}
+                    label={`${item.label} score`}
                     indicatorClassName={item.masteryScore >= 80 ? "bg-success" : "bg-primary"}
                   />
                 </span>

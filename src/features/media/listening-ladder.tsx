@@ -773,7 +773,7 @@ export function ListeningLadder({ item, initialMode }: ListeningLadderProps) {
                         Synced Interactive Transcript
                       </CardTitle>
                       <CardDescription>
-                        Tap any word for Egyptian Arabic meaning &amp; FSRS
+                        Tap any word for its meaning in Arabic, or to save it
                         saving, or click a timestamp to jump &amp; listen.
                       </CardDescription>
                     </div>

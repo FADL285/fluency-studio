@@ -440,7 +440,7 @@ function SignupForm({
                   ? "This workspace is private. Open your personal invitation link to join, or sign in."
                   : ownerSetup
                     ? "Choose a password to manage this workspace and invite members."
-                    : "Sync your FSRS vault, YouTube notes, and voice feedback across devices."}
+                    : "Sync your saved words, YouTube notes, and voice feedback across devices."}
             </CardDescription>
           </CardHeader>
 

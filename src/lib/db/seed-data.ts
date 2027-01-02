@@ -2845,7 +2845,7 @@ export const BUSINESS_TECH_UNITS: CurriculumUnitDto[] = [
     track: "business_tech",
     cefrLevel: "B2",
     orderIndex: 1,
-    title: "BE.1 Daily Standups & Async Updates",
+    title: "Daily Standups & Async Updates",
     descriptionAr:
       "هتتعلم تقول تحديث الستاند أب اليومي في 30 ثانية أو تكتبه على سلاك بوضوح وإيجاز من غير رغي: إيه خلص، إيه شغال دلوقتي، وإيه اللي معطلك.",
     grammarFocus: "Concise Past Simple / Present Perfect & Blocker Framing",
@@ -3617,7 +3617,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
     track: "slang",
     cefrLevel: "B1",
     orderIndex: 1,
-    title: "SL.1 Conversational Fillers & Softeners",
+    title: "Conversational Fillers & Softeners",
     descriptionAr:
       "هتتعلم الكلمات الصغيرة اللي بتخلي كلامك طبيعي زي الأمريكان والبريطانيين (زي kind of, to be honest, I mean) وتنعم بيها أي رأي أو طلب من غير ما تبان روبوت.",
     grammarFocus: "Discourse Softeners & Hedge Fillers in Spoken English",
@@ -3721,7 +3721,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
     track: "slang",
     cefrLevel: "B2",
     orderIndex: 2,
-    title: "SL.2 Work-Safe Casual English",
+    title: "Work-Safe Casual English",
     descriptionAr:
       "هتعرف المصطلحات العامية الخفيفة المسموحة والمحبوبة في اجتماعات الشغل وسلاك، اللي بتخلي علاقتك بالتيم دافية ومهنية في نفس الوقت.",
     grammarFocus: "Work-Safe Idiomatic Expressions in Team Communication",
@@ -3830,7 +3830,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
     track: "slang",
     cefrLevel: "B2",
     orderIndex: 3,
-    title: "SL.3 Phrasal Verbs Natives Actually Use",
+    title: "Phrasal Verbs Natives Actually Use",
     descriptionAr:
       "هتستبدل الأفعال اللاتينية الرسمية اللي في الكتب بـ Phrasal Verbs طبيعية بيقولها كل متحدث أصلي في كلامه اليومي وفي الشغل.",
     grammarFocus: "Separable vs Inseparable Phrasal Verbs",
@@ -3939,7 +3939,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
     track: "slang",
     cefrLevel: "B2",
     orderIndex: 4,
-    title: "SL.4 Connected Speech & Fast Reductions",
+    title: "Connected Speech & Fast Reductions",
     descriptionAr:
       "هتكسر حاجز الفهم في الأفلام والبودكاست: هتسمع وتفهم الاختصارات السريعة زي didja و shoulda و lemme و gimme، وتعرف إمتى تستخدمها في الكلام وإمتى ما تكتبهاش.",
     grammarFocus: "Spoken Reductions, Elision & Palatalization",
@@ -4048,7 +4048,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
     track: "slang",
     cefrLevel: "B2",
     orderIndex: 5,
-    title: "SL.5 US vs. UK Everyday Slang",
+    title: "US vs. UK Everyday Slang",
     descriptionAr:
       "هتفهم وتربط أشهر التعبيرات اليومية في أمريكا قصاد بريطانيا — من غير ترجمة حرفية، بالمعنى المقابل اللي بنقوله في شوارع مصر!",
     grammarFocus: "Regional Lexical Equivalents (US vs UK Colloquial Register)",
@@ -4157,7 +4157,7 @@ export const NATIVE_SLANG_UNITS: CurriculumUnitDto[] = [
     track: "slang",
     cefrLevel: "C1",
     orderIndex: 6,
-    title: "SL.6 Idioms in Movies, Podcasts & Tech Banter",
+    title: "Idioms in Movies, Podcasts & Tech Banter",
     descriptionAr:
       "هتجمع تعبيرات البودكاست والأفلام وهزار المطورين (Tech Banter) اللي بتتقال في الحوارات السريعة، وتعرف معناها الشعبي الحقيقي وإمتى تستعملها.",
     grammarFocus: "High-Frequency Pop Culture & Tech-Banter Idioms",

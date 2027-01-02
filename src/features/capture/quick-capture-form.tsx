@@ -180,7 +180,7 @@ export function QuickCaptureForm({
         window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
       }
     } catch {
-      const msg = "Network error while saving to your vault.";
+      const msg = "Network error while saving the word.";
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -228,38 +228,8 @@ export function QuickCaptureForm({
 
       <Card>
         <CardHeader>
-          <CardTitle>Add to Vault</CardTitle>
-          <CardDescription>
-            Try an idiom like{" "}
-            <button
-              type="button"
-              onClick={() => {
-                setText("play it by ear");
-                setContextSentence(
-                  "Let's see how tomorrow's client call goes and play it by ear.",
-                );
-                setTagsInput("speaking, idiom");
-              }}
-              className="cursor-pointer font-mono text-xs text-primary underline underline-offset-2"
-            >
-              play it by ear
-            </button>{" "}
-            or{" "}
-            <button
-              type="button"
-              onClick={() => {
-                setText("cut corners");
-                setContextSentence(
-                  "Never cut corners on automated tests before a release.",
-                );
-                setTagsInput("work, tech");
-              }}
-              className="cursor-pointer font-mono text-xs text-primary underline underline-offset-2"
-            >
-              cut corners
-            </button>{" "}
-            to see Smart Deduplication &amp; FSRS boost in action.
-          </CardDescription>
+          <CardTitle>Add a word</CardTitle>
+          <CardDescription>A word, an idiom, or a whole sentence.</CardDescription>
         </CardHeader>
 
         <CardContent>
@@ -381,7 +351,7 @@ export function QuickCaptureForm({
                 href="/vault?tab=vocab"
                 className="text-sm font-medium text-ink-muted hover:text-primary"
               >
-                View Vocab Vault →
+                See all my words
               </Link>
               <Button type="submit" disabled={submitting} className="gap-2">
                 {submitting ? (
@@ -392,7 +362,7 @@ export function QuickCaptureForm({
                 ) : (
                   <>
                     <PlusCircle className="size-4" aria-hidden="true" />
-                    Capture &amp; Schedule FSRS
+                    Save
                   </>
                 )}
               </Button>
@@ -415,7 +385,7 @@ export function QuickCaptureForm({
                 ) : (
                   <Badge variant="success" className="gap-1">
                     <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                    Saved to Vault
+                    Saved
                   </Badge>
                 )}
                 {result.item.cefrLevel ? (
@@ -520,7 +490,7 @@ export function QuickCaptureForm({
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
               <span className="text-xs text-ink-muted">
-                FSRS Next Due:{" "}
+                Next review:{" "}
                 <span className="font-mono text-ink">
                   {new Date(result.card.due).toLocaleString()}
                 </span>

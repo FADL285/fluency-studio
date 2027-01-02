@@ -416,7 +416,7 @@ export function WritingTab({
                     <Badge variant="primary">Band 8.5 Rewrite</Badge>
                     <p className="mt-1 text-xs text-ink-muted">
                       Tap any word or highlight a phrase to save C1/C2
-                      expressions to your FSRS deck.
+                      expressions to your review.
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">

@@ -13,7 +13,6 @@ import {
   PlayCircle,
   Plus,
   Radio,
-  RefreshCw,
   Rss,
   Search,
   Sparkles,
@@ -38,6 +37,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -96,7 +96,6 @@ export function MediaHub({
   }
   const [filterType, setFilterType] = React.useState<MediaTypeFilter>("all");
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [loadingList, setLoadingList] = React.useState(false);
 
   // Import Drawer state
   const [drawerOpen, setDrawerOpen] = React.useState(false);
@@ -110,30 +109,6 @@ export function MediaHub({
     React.useState<AccentPreference>("US");
   const [importing, setImporting] = React.useState(false);
   const [busySourceId, setBusySourceId] = React.useState<string | null>(null);
-
-  const refreshMedia = React.useCallback(async () => {
-    setLoadingList(true);
-    try {
-      const response = await fetch("/api/media");
-      if (!response.ok) {
-        throw new Error("Could not refresh media library.");
-      }
-      const data = (await response.json()) as {
-        items?: MediaItemDto[];
-        subscribedFeedIds?: string[];
-      };
-      if (Array.isArray(data.items)) {
-        setItems(data.items);
-      }
-      if (Array.isArray(data.subscribedFeedIds)) {
-        setSubscribedFeedIds(data.subscribedFeedIds);
-      }
-    } catch {
-      toast.error("Could not refresh media items right now.");
-    } finally {
-      setLoadingList(false);
-    }
-  }, []);
 
   const filteredItems = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -324,19 +299,6 @@ export function MediaHub({
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
-            variant="outline"
-            size="md"
-            onClick={() => void refreshMedia()}
-            disabled={loadingList}
-            aria-label="Refresh media library"
-          >
-            <RefreshCw
-              className={cn("size-4", loadingList && "animate-spin")}
-              aria-hidden="true"
-            />
-            Refresh
-          </Button>
-          <Button
             variant="primary"
             size="md"
             onClick={() => setDrawerOpen(true)}
@@ -427,7 +389,7 @@ export function MediaHub({
                       <EnText>{item.title}</EnText>
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      {item.creatorName ?? "Curated Lesson"} ·{" "}
+                      {item.creatorName ?? "Lesson"} ·{" "}
                       {item.segments.length} lines
                     </CardDescription>
                   </CardHeader>
@@ -436,7 +398,7 @@ export function MediaHub({
                     {item.segments[0]?.textEn ? (
                       <EnText
                         as="p"
-                        className="rounded-xl border border-border bg-surface-muted/55 px-3 py-2 text-xs text-ink-muted leading-relaxed"
+                        className="hidden rounded-xl border border-border bg-surface-muted/55 px-3 py-2 text-xs text-ink-muted leading-relaxed sm:block"
                       >
                         <span className="line-clamp-2">“{item.segments[0].textEn}”</span>
                       </EnText>
@@ -468,6 +430,8 @@ export function MediaHub({
         )}
       </motion.section>
 
+      <Disclosure title="Find podcasts and channels">
+      <div className="flex flex-col gap-7">
       {/* Curated Podcast RSS Directory */}
       <motion.section {...motionProps(2)} className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2 border-t border-border pt-6">
@@ -475,13 +439,13 @@ export function MediaHub({
             <div className="flex items-center gap-2">
               <Rss className="size-4 text-primary" aria-hidden="true" />
               <h2 className="font-display text-xl font-bold tracking-tight text-ink">
-                Curated Podcast RSS Subscriptions
+                Podcasts
               </h2>
               <Badge variant="mono">{podcastFeeds.length} feeds</Badge>
             </div>
             <p className="text-xs text-ink-muted">
               1-click subscribe &amp; pull the latest episode into your
-              Listening Ladder + Dictation Lab.
+              listening and dictation practice.
             </p>
           </div>
         </div>
@@ -621,6 +585,8 @@ export function MediaHub({
           })}
         </div>
       </motion.section>
+      </div>
+      </Disclosure>
 
       {/* Import Media Drawer */}
       <Drawer open={drawerOpen} onOpenChange={setDrawerOpen}>

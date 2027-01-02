@@ -175,7 +175,7 @@ describe("Vocabulary deduplication & normalization (@/lib/fsrs/dedup)", () => {
 
       expect(result.status).toBe("deduplicated");
       expect(result.item.id).toBe(existing.id);
-      expect(result.toastMessage).toContain("Already in your vault");
+      expect(result.toastMessage).toContain("You already had this word");
       expect(result.item.lookupStruggleCount).toBe(existing.lookupStruggleCount + 1);
       expect(result.item.sourceContexts).toHaveLength(2);
       expect(result.item.sourceContexts.map((c) => c.sentence)).toContain(

@@ -1,22 +1,16 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { toast } from "sonner";
 import {
-  BookOpen,
-  Bot,
   CalendarClock,
-  GraduationCap,
   Mic,
   PenLine,
   Target,
   TrendingUp,
 } from "lucide-react";
 import { useStudioSession } from "@/components/layout/studio-session";
-import { ArText } from "@/components/layout/bidi-text";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { IeltsTrack } from "@/lib/types/domain";
 import {
@@ -148,13 +142,9 @@ export function IeltsSuite({
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       {/* Studio Header */}
-      <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-4 border-b border-border pb-5">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="primary" className="gap-1">
-              <GraduationCap className="size-3" aria-hidden="true" />
-              IELTS &amp; EF SET Studio
-            </Badge>
             {bandEstimator ? (
               <Badge variant="mono">
                 Band {bandEstimator.overallBand.toFixed(1)} →{" "}
@@ -164,41 +154,14 @@ export function IeltsSuite({
             {dueInfo?.isDue ? (
               <Badge variant="accent" className="gap-1">
                 <CalendarClock className="size-3" aria-hidden="true" />
-                Monthly EF SET Due
+                Level test due
               </Badge>
             ) : null}
           </div>
 
           <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
-            IELTS Exam Suite &amp; Monthly Benchmarks
+            IELTS
           </h1>
-          <p className="text-sm leading-relaxed text-ink-muted">
-            General Training by default with Academic toggle, timed Speaking &amp;
-            Reading/Listening drills, EF SET benchmarking, and weakness-driven
-            band coaching.
-          </p>
-          <ArText as="p" className="text-xs text-ink-muted">
-            تمرّن على الـ IELTS General أو Academic بتقييم رسمي من 9 وخطوات عملية بالعامية المصرية، وتابع تقدمك الشهري في EF SET.
-          </ArText>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="soft"
-            onClick={openAiTutor}
-            className="gap-2"
-          >
-            <Bot className="size-4" aria-hidden="true" />
-            Ask AI Tutor
-          </Button>
-          <Link
-            href="/learn"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
-          >
-            <BookOpen className="size-4 text-primary" aria-hidden="true" />
-            A1–C2 Curriculum
-          </Link>
         </div>
       </header>
 
@@ -215,19 +178,19 @@ export function IeltsSuite({
           <TabsList aria-label="IELTS and Benchmark studio tabs">
             <TabsTrigger value="writing">
               <PenLine className="size-4" aria-hidden="true" />
-              Writing Studio
+              Writing
             </TabsTrigger>
             <TabsTrigger value="speaking">
               <Mic className="size-4" aria-hidden="true" />
-              Speaking Mock &amp; R/L Drills
+              Speaking and drills
             </TabsTrigger>
             <TabsTrigger value="placement">
               <TrendingUp className="size-4" aria-hidden="true" />
-              Placement &amp; EF SET
+              Level test
             </TabsTrigger>
             <TabsTrigger value="estimator">
               <Target className="size-4" aria-hidden="true" />
-              Band Estimator &amp; Gaps
+              My band
             </TabsTrigger>
           </TabsList>
 

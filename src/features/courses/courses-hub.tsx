@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, ClipboardCheck, GraduationCap, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { ArText } from "@/components/layout/bidi-text";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,7 @@ import { cn } from "@/lib/utils";
 /** "My course" tab: the learner's own courses and a form to add one. */
 export function CoursesHub() {
   const [courses, setCourses] = React.useState<CourseSummaryDto[] | null>(null);
+  const { dailySummary } = useStudioSession();
   const [loadError, setLoadError] = React.useState(false);
   const [showForm, setShowForm] = React.useState(false);
 
@@ -95,6 +97,10 @@ export function CoursesHub() {
     );
   }
 
+  // The course Today is on comes first, and continues with the same lesson.
+  const current = dailySummary?.courseHome?.continueLesson;
+  const ordered = [...courses].sort((a, b) => Number(b.id === current?.courseId) - Number(a.id === current?.courseId));
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
@@ -114,9 +120,14 @@ export function CoursesHub() {
       ) : null}
 
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {courses.map((course) => (
+        {ordered.map((course) => {
+          const next =
+            course.id === current?.courseId
+              ? { id: current.lessonId, title: current.lessonTitle }
+              : course.lastLesson;
+          return (
           <li key={course.id}>
-            <Card className="flex h-full flex-col gap-4 p-5">
+            <Card className="flex h-full flex-col gap-3 p-4 sm:gap-4 sm:p-5">
               <div className="space-y-1">
                 <Link
                   href={`/courses/${course.id}`}
@@ -131,19 +142,19 @@ export function CoursesHub() {
               </div>
               <CourseProgressLine counts={course} label={`${course.title} progress`} />
               <div className="mt-auto flex flex-wrap gap-2">
-                {course.lastLesson ? (
+                {next ? (
                   <Link
-                    href={`/lessons/${course.lastLesson.id}`}
+                    href={`/lessons/${next.id}`}
                     className={cn(buttonVariants({ variant: "primary", size: "sm" }), "max-w-full gap-1.5")}
                   >
-                    <span className="min-w-0 truncate">Continue: {course.lastLesson.title}</span>
+                    <span className="min-w-0 truncate">Continue: {next.title}</span>
                     <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
                   </Link>
                 ) : null}
                 <Link
                   href={`/courses/${course.id}`}
                   className={buttonVariants({
-                    variant: course.lastLesson ? "ghost" : "primary",
+                    variant: next ? "ghost" : "primary",
                     size: "sm",
                   })}
                 >
@@ -152,7 +163,8 @@ export function CoursesHub() {
               </div>
             </Card>
           </li>
-        ))}
+          );
+        })}
       </ul>
       <ExamsLink />
     </div>

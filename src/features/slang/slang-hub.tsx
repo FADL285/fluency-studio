@@ -8,8 +8,6 @@ import {
   Coffee,
   Eye,
   Headphones,
-  Loader2,
-  RefreshCw,
   ShieldCheck,
   Sparkles,
   XCircle,
@@ -31,9 +29,13 @@ import type {
   CurriculumUnitDto,
   CurriculumVocabSeed,
 } from "@/lib/curriculum/types";
+import { useCurriculum } from "@/lib/query/use-curriculum";
 import type { NewWord } from "@/lib/query/saved-words";
 import type {  RegisterType } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
+import { TrackError, TrackLoading } from "@/features/curriculum/track-state";
+import { UnitList } from "@/features/curriculum/unit-row";
+import { Disclosure } from "@/components/ui/disclosure";
 
 type RegionFilter = "ALL" | "US" | "UK" | "Both";
 type RegisterFilter = "ALL" | "work_safe" | "casual_only";
@@ -142,10 +144,8 @@ function wordToSave(unit: CurriculumUnitDto, item: CurriculumVocabSeed): NewWord
 }
 
 export function SlangHub() {
-  const [units, setUnits] = React.useState<CurriculumUnitDto[]>([]);
-  const [isLoading, setIsLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [reloadToken, setReloadToken] = React.useState(0);
+  const track = useCurriculum("slang");
+  const units = React.useMemo(() => track.data?.units ?? [], [track.data]);
 
   const [regionFilter, setRegionFilter] = React.useState<RegionFilter>("ALL");
   const [registerFilter, setRegisterFilter] =
@@ -160,42 +160,6 @@ export function SlangHub() {
   const [quizChoice, setQuizChoice] = React.useState<string | null>(null);
   const [quizScoreCount, setQuizScoreCount] = React.useState(0);
   const [quizAttemptedCount, setQuizAttemptedCount] = React.useState(0);
-
-  React.useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadSlang() {
-      try {
-        const response = await fetch("/api/curriculum?track=slang", {
-          signal: controller.signal,
-        });
-        const body = (await response.json().catch(() => null)) as
-          | { units?: CurriculumUnitDto[]; error?: string }
-          | null;
-
-        if (!response.ok) {
-          setError(body?.error ?? "Could not load Native Slang units.");
-          setIsLoading(false);
-          return;
-        }
-
-        setUnits(body?.units ?? []);
-        setError(null);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") {
-          return;
-        }
-        setError("Network error while loading Native Slang track.");
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    void loadSlang();
-    return () => controller.abort();
-  }, [reloadToken]);
 
   const microQuiz = React.useMemo(() => buildRegisterMicroQuiz(units), [units]);
   const activeQuizQuestion =
@@ -224,43 +188,13 @@ export function SlangHub() {
       .filter((unit) => unit.vocab.length > 0);
   }, [registerFilter, regionFilter, units]);
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-surface p-8 text-center">
-        <Loader2
-          className="size-6 animate-spin text-primary"
-          aria-hidden="true"
-        />
-        <p className="text-sm font-medium text-ink">
-          Loading US &amp; UK Native Slang studio...
-        </p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <Card>
-        <CardContent className="flex flex-col items-start gap-3 p-6">
-          <p className="text-sm font-medium text-danger">{error}</p>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setIsLoading(true);
-              setError(null);
-              setReloadToken((n) => n + 1);
-            }}
-          >
-            <RefreshCw className="size-4" aria-hidden="true" />
-            Retry
-          </Button>
-        </CardContent>
-      </Card>
-    );
-  }
+  if (track.isPending) return <TrackLoading />;
+  if (!track.data) return <TrackError onRetry={() => void track.refetch()} />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      <UnitList units={units} />
+
       {/* Quick Register & Listening Micro-Quiz */}
       {activeQuizQuestion ? (
         <Card className="border-primary/25">
@@ -366,6 +300,8 @@ export function SlangHub() {
         </Card>
       ) : null}
 
+      <Disclosure title="Browse all slang">
+      <div className="space-y-5">
       {/* Filters & Formal vs. Native Toggle */}
       <Card>
         <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
@@ -666,6 +602,8 @@ export function SlangHub() {
           ))}
         </div>
       )}
+      </div>
+      </Disclosure>
     </div>
   );
 }

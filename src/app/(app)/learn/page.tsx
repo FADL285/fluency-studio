@@ -16,56 +16,40 @@ import { SlangHub } from "@/features/slang/slang-hub";
 
 export const metadata: Metadata = { title: "Learn" };
 
-const TRACK_TABS = ["path", "expressions", "business-tech", "slang"] as const;
-type LearnTabKey = "course" | (typeof TRACK_TABS)[number];
-
-/** The tab a link asks for. Undefined when it names none. */
-function normalizeTab(tab?: string): LearnTabKey | undefined {
-  if (!tab) return undefined;
-  return TRACK_TABS.find((key) => key === tab) ?? "course";
-}
-
-export default async function LearnPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ tab?: string }>;
-}) {
-  const params = await searchParams;
-  const initialTab = normalizeTab(params.tab);
-
+export default function LearnPage() {
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <header className="flex flex-col gap-1.5 border-b border-border pb-5">
-        <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
+    <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:gap-6">
+      <header className="flex flex-col gap-1.5 sm:border-b sm:border-border sm:pb-5">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
           Learn
         </h1>
-        <p className="text-sm leading-relaxed text-ink-muted">
-          Your own course, a guided A1 → C2 path, common idioms and word
-          pairs, English for work, and everyday slang.
+        <p className="hidden text-sm leading-relaxed text-ink-muted sm:block">
+          Your own course, a guided path from A1 to C2, idioms, English for
+          work, and everyday slang.
         </p>
       </header>
 
-      <LearnTabs initialTab={initialTab}>
-        <TabsList aria-label="Learn studio tracks">
-          <TabsTrigger value="course">
-            <NotebookPen className="size-4" aria-hidden="true" />
+      <LearnTabs>
+        <TabsList aria-label="Learn">
+          <TabsTrigger className="px-2.5 sm:px-3.5" value="course">
+            <NotebookPen className="hidden size-4 sm:block" aria-hidden="true" />
             My course
           </TabsTrigger>
-          <TabsTrigger value="path">
-            <BookOpen className="size-4" aria-hidden="true" />
-            A1 → C2 Path
+          <TabsTrigger className="px-2.5 sm:px-3.5" value="path">
+            <BookOpen className="hidden size-4 sm:block" aria-hidden="true" />
+            Path
           </TabsTrigger>
-          <TabsTrigger value="expressions">
-            <Quote className="size-4" aria-hidden="true" />
-            Idioms &amp; Pairs
+          <TabsTrigger className="px-2.5 sm:px-3.5" value="expressions">
+            <Quote className="hidden size-4 sm:block" aria-hidden="true" />
+            Idioms
           </TabsTrigger>
-          <TabsTrigger value="business-tech">
-            <Briefcase className="size-4" aria-hidden="true" />
-            Business Tech (SWE)
+          <TabsTrigger className="px-2.5 sm:px-3.5" value="business-tech">
+            <Briefcase className="hidden size-4 sm:block" aria-hidden="true" />
+            Work
           </TabsTrigger>
-          <TabsTrigger value="slang">
-            <MessageCircle className="size-4" aria-hidden="true" />
-            Native Slang (US/UK)
+          <TabsTrigger className="px-2.5 sm:px-3.5" value="slang">
+            <MessageCircle className="hidden size-4 sm:block" aria-hidden="true" />
+            Slang
           </TabsTrigger>
         </TabsList>
 

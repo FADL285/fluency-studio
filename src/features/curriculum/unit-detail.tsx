@@ -15,6 +15,7 @@ import {
   Sparkles,
   Volume2,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
@@ -103,6 +104,7 @@ function wordToSave(unit: CurriculumUnitDto, item: CurriculumVocabSeed): NewWord
 
 export function UnitDetail({ unitId }: UnitDetailProps) {
   const { refreshSession } = useStudioSession();
+  const queryClient = useQueryClient();
   const [unit, setUnit] = React.useState<CurriculumUnitDto | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -163,7 +165,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
     ).length;
     if (unansweredCount > 0) {
       toast.error(
-        `Answer all ${unit.quiz.length} questions before submitting your mastery check.`,
+        `Answer all ${unit.quiz.length} questions before you check them.`,
       );
       return;
     }
@@ -196,13 +198,14 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
       }
 
       setUnit(body.unit);
+      void queryClient.invalidateQueries({ queryKey: ["curriculum"] });
       setQuizSubmitted(true);
       setQuizFeedbackAr(body.messageAr ?? null);
       // Today shows the next lesson of the path once this one is finished.
       void refreshSession();
 
       if (score >= 60) {
-        toast.success(`Unit completed! Mastery score: ${score}%`);
+        toast.success(`Lesson finished! Score: ${score}%`);
       } else if (body.unit.status === "completed") {
         toast.info(`Score: ${score}%. This unit still counts as completed.`);
       } else {
@@ -211,7 +214,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
         );
       }
     } catch {
-      toast.error("Network error while saving mastery progress.");
+      toast.error("Network error while saving your answers.");
     } finally {
       setQuizSubmitting(false);
     }
@@ -242,6 +245,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
       }
 
       setUnit(body.unit);
+      void queryClient.invalidateQueries({ queryKey: ["curriculum"] });
       toast.success(
         body.unit.status === "completed" ? "You already finished this unit." : "Unit marked as in progress.",
       );
@@ -331,7 +335,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
                     ?.scrollIntoView({ behavior: "smooth" })
                 }
               >
-                Take Mastery Quiz (60%+)
+                Go to the quiz
               </Button>
             ) : (
               <Button
@@ -661,14 +665,14 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
         </Card>
       ) : null}
 
-      {/* End-of-Unit Mastery Quiz */}
+      {/* Quiz */}
       {unit.quiz.length > 0 ? (
         <Card id="mastery-quiz" className="border-primary/25">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
                 <Sparkles className="size-4" aria-hidden="true" />
-                <span>End-of-Unit Mastery Quiz</span>
+                <span>Quiz</span>
               </div>
               {quizSubmitted ? (
                 <Badge
@@ -680,7 +684,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
                 </Badge>
               ) : null}
             </div>
-            <CardTitle>Prove Mastery &amp; Complete This Unit</CardTitle>
+            <CardTitle>Check what you learned</CardTitle>
             <CardDescription>
               Score 60% or higher to mark this lesson completed in your roadmap.
             </CardDescription>
@@ -787,7 +791,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
                   setSelectedAnswers({});
                 }}
               >
-                Retake Mastery Quiz
+                Try the quiz again
               </Button>
             ) : (
               <span className="text-xs text-ink-muted">
@@ -807,7 +811,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
                     className="size-4 animate-spin"
                     aria-hidden="true"
                   />
-                  Saving Mastery...
+                  Checking...
                 </>
               ) : quizSubmitted ? (
                 <>
@@ -815,7 +819,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
                   Score: {currentQuizPercent}%
                 </>
               ) : (
-                "Submit Mastery Quiz"
+                "Check my answers"
               )}
             </Button>
           </CardFooter>

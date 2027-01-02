@@ -124,8 +124,8 @@ export function WordLookupSheet({
 
       const fallbackMessage =
         result.status === "deduplicated"
-          ? "Already in your vault — added this new context & boosted its review priority."
-          : "Saved to your FSRS deck!";
+          ? "You already had this word. The new sentence was added and it will come back sooner."
+          : "Saved to your review!";
 
       toast.success(result.toastMessage || fallbackMessage);
       onSaved?.(result);
@@ -167,7 +167,7 @@ export function WordLookupSheet({
               {struggleCount > 0 ? (
                 <Badge variant="accent" className="gap-1">
                   <Flame className="size-3" aria-hidden="true" />
-                  Struggle ×{struggleCount}
+                  Looked up {struggleCount} times
                 </Badge>
               ) : null}
             </div>
@@ -385,7 +385,7 @@ export function WordLookupSheet({
               {saving ? (
                 <>
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  Updating Vault…
+                  Saving…
                 </>
               ) : effectiveAlreadySaved ? (
                 <>
@@ -395,7 +395,7 @@ export function WordLookupSheet({
                   />
                   {savedOutcome
                     ? "Saved — Log Another Context"
-                    : "In Vault · Log Context & Boost Priority"}
+                    : "Saved already. Add this sentence too"}
                 </>
               ) : (
                 <>

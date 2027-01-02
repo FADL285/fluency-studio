@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, Flame, RefreshCw } from "lucide-react";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -68,6 +69,7 @@ function TodayHero({ data }: { data: ProgressResponse }) {
 function ForecastCard({ data }: { data: ProgressResponse }) {
   const max = Math.max(1, ...data.forecast.map((d) => d.due));
   const tomorrow = data.forecast[1]?.due ?? 0;
+  const waiting = useStudioSession().dailySummary?.newCardsWaiting ?? 0;
   const weekTotal = data.forecast.reduce((sum, d) => sum + d.due, 0);
   return (
     <Card>
@@ -77,6 +79,9 @@ function ForecastCard({ data }: { data: ProgressResponse }) {
           {tomorrow === 0
             ? "Nothing due tomorrow."
             : `${tomorrow} ${tomorrow === 1 ? "card" : "cards"} due tomorrow.`}
+          {waiting > 0
+            ? ` ${waiting} of today's are new words: they start a few a day, so Review shows fewer.`
+            : ""}
         </p>
         <ol className="grid h-36 grid-cols-7 items-end gap-2" aria-label="Cards due in the next 7 days">
           {data.forecast.map((day, index) => {
@@ -232,7 +237,7 @@ function MemoryCard({ data }: { data: ProgressResponse }) {
               ))}
             </ul>
             <p className="text-xs leading-relaxed text-ink-muted">
-              Long-term means FSRS expects you to still remember the card in 3 weeks.
+              Long-term means you will likely still remember the card in 3 weeks.
             </p>
           </>
         ) : (
@@ -249,7 +254,7 @@ function CoursesCard({ data }: { data: ProgressResponse }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-4 p-5">
-        <SectionTitle hint="learned = review interval of a week or more">Your courses</SectionTitle>
+        <SectionTitle hint="learned = remembered for a week or more">Your courses</SectionTitle>
         <ul className="flex flex-col gap-4">
           {courses.map((course) => (
             <li key={course.id} className="flex flex-col gap-1.5">

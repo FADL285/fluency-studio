@@ -7,8 +7,12 @@ import { ArText, EnText } from "@/components/layout/bidi-text";
 import { usePracticePlan } from "@/features/speaking/use-practice-plan";
 import { cn } from "@/lib/utils";
 
+/** Words shown before "more", so the conversation stays on the first screen. */
+const FIRST_WORDS = 4;
+
 /** The words the coach will steer the conversation to, so the learner can aim for them. */
 export function PracticePlanCard({ conversationId }: { conversationId?: string }) {
+  const [showAll, setShowAll] = React.useState(false);
   const [openTerm, setOpenTerm] = React.useState<string | null>(null);
   const plan = usePracticePlan(conversationId);
   // An extra: the coach works without it, so nothing is shown while it loads or when it fails.
@@ -32,7 +36,7 @@ export function PracticePlanCard({ conversationId }: { conversationId?: string }
             ) : null}
           </div>
           <ul className="flex flex-wrap gap-2">
-            {plan.words.map((word) => (
+            {(showAll ? plan.words : plan.words.slice(0, FIRST_WORDS)).map((word) => (
               <li key={word.term}>
                 <button
                   type="button"
@@ -49,6 +53,17 @@ export function PracticePlanCard({ conversationId }: { conversationId?: string }
                 </button>
               </li>
             ))}
+            {!showAll && plan.words.length > FIRST_WORDS ? (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setShowAll(true)}
+                  className="min-h-11 cursor-pointer rounded-full px-3.5 text-sm font-semibold text-primary hover:underline"
+                >
+                  {plan.words.length - FIRST_WORDS} more
+                </button>
+              </li>
+            ) : null}
           </ul>
           <div aria-live="polite">
             {openWord ? (

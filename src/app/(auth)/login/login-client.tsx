@@ -182,7 +182,7 @@ export default function LoginClient({
             </Badge>
             <CardTitle className="mt-1 text-2xl">Welcome back</CardTitle>
             <CardDescription>
-              Pick up your FSRS flashcards, IELTS drills, and voice sessions.
+              Pick up your flashcards, IELTS drills, and voice sessions.
             </CardDescription>
           </CardHeader>
 
