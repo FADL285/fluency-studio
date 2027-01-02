@@ -1,7 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { MISTAKE_NOTE } from "@/lib/capture/capture-service";
 import { getDb, schema } from "@/lib/db";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import { maskTermInSentence } from "@/lib/fsrs/recall-prompts";
@@ -54,7 +53,10 @@ type LineResult = "clear" | "again";
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Something to say aloud: a sentence, not a single word, a link, a note or a whole paragraph. */
+/**
+ * Something to say aloud: a sentence, not a single word, a link or a whole paragraph. An arrow marks
+ * a note about a mistake (`Mistake: "…" → Better: "…"`), and nobody should repeat the mistake.
+ */
 function isSayable(text: string): boolean {
   const line = oneLine(text);
   const words = line.split(" ").length;
@@ -62,8 +64,7 @@ function isSayable(text: string): boolean {
     words >= 3 &&
     words <= 30 &&
     line.length <= MAX_LINE_LENGTH &&
-    !line.startsWith(MISTAKE_NOTE) &&
-    !/https?:|www\./i.test(line)
+    !/→|https?:|www\./i.test(line)
   );
 }
 
@@ -151,7 +152,11 @@ async function planFromStudy(userId: string): Promise<ShadowingPlan> {
       word.term,
       [
         ...word.sourceContexts.map(({ sentence }) => ({ text: sentence, meaningAr: null })),
-        ...word.examples.map(({ sentenceEn, meaningAr }) => ({ text: sentenceEn, meaningAr: meaningAr || null })),
+        ...word.examples.map(({ sentenceEn, meaningAr }) => ({
+          text: sentenceEn,
+          // The example of a correction is the correction itself, with the grammar tip as its meaning.
+          meaningAr: normalizeLemma(sentenceEn) === normalizeLemma(word.term) ? null : meaningAr || null,
+        })),
       ].filter(({ text }) => isSayable(text) && maskTermInSentence(text, word.term) !== null),
     ]),
   );
@@ -184,7 +189,7 @@ async function planFromStudy(userId: string): Promise<ShadowingPlan> {
     if (isSayable(line.text) && !byKey.has(key)) byKey.set(key, { ...line, text: oneLine(line.text) });
   }
   const again = [...last]
-    .filter(([, line]) => line.result === "again")
+    .filter(([, line]) => line.result === "again" && isSayable(line.text))
     .slice(0, MAX_AGAIN)
     .map(([key, { text }]) => ({ key, line: { text, meaningAr: byKey.get(key)?.meaningAr ?? null, from: "again" as const } }));
   const taken = new Set(again.map(({ key }) => key));

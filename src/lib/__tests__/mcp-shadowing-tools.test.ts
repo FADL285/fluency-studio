@@ -137,12 +137,30 @@ describe("MCP get_shadowing_plan", () => {
 
   it("never offers the note about a mistake as a line", async () => {
     await call("save_vocabulary_item", { term: "I agree with you", meaningAr: "أنا متفق معاك" });
+    await call("save_vocabulary_item", {
+      term: "He works here",
+      meaningAr: "هو شغال هنا",
+      // What "Add to review" in Speak saves.
+      contextSentence: 'What you said: "He work here" → Native speaker: "He works here"',
+    });
+    expect(texts(await call("get_shadowing_plan")).filter((line) => line.includes("He work here"))).toEqual([]);
     await call("log_grammar_mistake", { userSentence: "I am agree with you", correctedSentence: "I agree with you" });
     const items = await getDb().select().from(schema.vocabItems);
     expect(items.flatMap((item) => item.sourceContexts).some(({ sentence }) => sentence.startsWith("Mistake:"))).toBe(true);
     const lines = texts(await call("get_shadowing_plan"));
     expect(lines).toContain("I agree with you");
     expect(lines.filter((line) => line.includes("I am agree"))).toEqual([]);
+  });
+
+  it("doesn't pass off a grammar tip as the meaning of a line", async () => {
+    await call("save_vocabulary_item", { term: "I agree with you", meaningAr: "أنا متفق معاك" });
+    for (const [userSentence, correctedSentence, explanationAr] of [
+      ["I am agree with you", "I agree with you", "من غير am"],
+      ["He work here", "He works here", "بـ s"],
+      ["She go home", "She goes home", "بـ es"],
+    ]) await call("log_grammar_mistake", { userSentence, correctedSentence, explanationAr });
+    const { lines } = (await call("get_shadowing_plan")) as { lines: Line[] };
+    expect(lines.find((line) => line.text === "I agree with you")).toMatchObject({ meaningAr: null });
   });
 
   it("still has lines when every line came out right", async () => {
