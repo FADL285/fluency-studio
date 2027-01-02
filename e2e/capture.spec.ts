@@ -55,6 +55,18 @@ test("a link pasted in the word field is sent as a link", async ({ page }) => {
   await field.press("Enter");
   await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("Stopped by the test");
   expect(sent).toEqual({ url: "https://youtu.be/GiI3wjFWSXQ", sourceType: "youtube" });
+  // Without the https it is still a link, and text with dots or slashes is still text.
+  for (const [typed, expected] of [
+    ["youtu.be/abc", { url: "https://youtu.be/abc", sourceType: "youtube" }],
+    ["e.g.", { text: "e.g.", sourceType: "manual" }],
+    ["and/or", { text: "and/or", sourceType: "manual" }],
+    ["a.m./p.m.", { text: "a.m./p.m.", sourceType: "manual" }],
+  ] as const) {
+    await field.fill(typed);
+    await field.press("Enter");
+    await expect.poll(() => sent).toEqual(expected);
+    await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  }
 });
 
 test("a cancelled sheet forgets its folded fields, and a wrong link is named", async ({ page }) => {
@@ -86,7 +98,7 @@ test("a cancelled sheet forgets its folded fields, and a wrong link is named", a
   await add.click();
   await expect(field).toHaveValue("cut corners");
   await expect(sheet.getByLabel("Link")).toBeVisible();
-  await field.fill("https://example.com/another");
+  await field.fill("example.com/another");
   await field.press("Enter");
   await expect(sheet.getByRole("alert")).toContainText("two links");
   expect(sent).toBeUndefined();

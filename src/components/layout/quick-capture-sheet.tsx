@@ -29,6 +29,9 @@ function sourceTypeOf(url: string): "manual" | "youtube" | "podcast" | "gemini_a
   return "article";
 }
 
+/** A whole text that is one link: with https, or a site and a path ("youtu.be/abc", not "e.g." or "and/or"). */
+const LINK_ONLY = /^(https?:\/\/\S+|([a-z\d-]+\.)+[a-z]{2,}\/\S*)$/i;
+
 /** The typed link as an address, or null when it isn't one. People leave out the https. */
 function readLink(typed: string): string | null {
   const link = /^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`;
@@ -85,7 +88,7 @@ export function QuickCaptureSheet({
 
     const typed = text.trim();
     // A link pasted in the word field is a link.
-    const typedIsLink = /^https?:\/\/\S+$/i.test(typed);
+    const typedIsLink = LINK_ONLY.test(typed);
     if (typedIsLink && url.trim()) {
       setErrorMessage("There are two links here. Keep one of them.");
       return;
