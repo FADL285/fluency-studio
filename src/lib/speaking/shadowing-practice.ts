@@ -226,8 +226,9 @@ export async function saveShadowingPractice(
   const { speakingSessions, userProfile } = schema;
   const transcript = toTranscript(input.lines);
   const now = new Date();
-  // Without a practiceId the day tells two practices apart; with one, a retry after midnight still matches.
-  const key = JSON.stringify([userId, input.practiceId ? null : studyDayKey(now), input]);
+  // With a practiceId, a retry matches by its line results: the assistant may word the summary, minutes or
+  // sounds differently, and other lines or results are more practice. Without one, the day and all of it count.
+  const key = JSON.stringify(input.practiceId ? [userId, input.practiceId, transcript] : [userId, studyDayKey(now), input]);
   const id = `shadowing-${createHash("sha256").update(key).digest("hex")}`;
   const isSaved = async () =>
     (await db.select({ id: speakingSessions.id }).from(speakingSessions).where(eq(speakingSessions.id, id))).length > 0;

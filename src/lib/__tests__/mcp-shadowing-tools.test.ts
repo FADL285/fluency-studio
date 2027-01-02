@@ -215,6 +215,14 @@ describe("MCP save_shadowing_practice", () => {
     expect(await getDb().select().from(schema.speakingSessions)).toHaveLength(2);
   });
 
+  it("counts a retry once when only its summary, minutes and sounds changed, but saves more lines", async () => {
+    const { practiceId } = await call("get_shadowing_plan");
+    const save = (overrides: object, of = lines) => call("save_shadowing_practice", practice(of, { practiceId, ...overrides }));
+    expect(await save({})).toMatchObject({ status: "saved" });
+    expect(await save({ summaryAr: "ملخص تاني", durationMinutes: 7, weakSounds: [] })).toMatchObject({ status: "already_saved" });
+    expect(await save({}, [...lines, { text: "One more line.", result: "clear" }])).toMatchObject({ status: "saved" });
+  });
+
   it("matches a retry after midnight", async () => {
     const { practiceId } = await call("get_shadowing_plan");
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T21:59:00Z") });

@@ -96,7 +96,7 @@ export function registerShadowingTools(server: McpServer, userId: string): void 
         weakSounds: weakSounds.map(({ sound, ...rest }) => ({ ...rest, phonemeOrPattern: sound, label: sound })),
       });
       if (alreadySaved) {
-        return ok({ status: "already_saved", note: "This practice was saved before. Nothing was added now." });
+        return ok({ status: "already_saved", note: "This practice was saved before. Nothing was added now. For more practice, call get_shadowing_plan for a new set." });
       }
       return ok({ status: "saved", clearLines: clear, linesForNextTime: again, weakSounds: sounds });
     },
