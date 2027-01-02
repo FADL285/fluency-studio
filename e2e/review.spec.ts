@@ -145,6 +145,6 @@ test.describe("flashcard review", () => {
     // Gone, not only hidden: that is what stops its audio.
     await expect(answers).toHaveCount(0);
     await page.getByRole("tab", { name: "Today" }).click();
-    await expect(answers).toHaveCount(1);
+    await expect(page.getByRole("group", { name: "Answer" })).toBeVisible();
   });
 });

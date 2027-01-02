@@ -152,6 +152,12 @@ describe("saving a word", () => {
     expect((await save("https://www.youtube.com/watch?v=GiI3wjFWSXQ&si=share1&utm_source=app")).item.id).toBe(first.item.id);
   });
 
+  it("keeps two pages of a site that routes by hash apart", async () => {
+    const first = await captureAndSchedule({ userId, url: "https://hash.example.com/#/lesson/1" });
+    const second = await captureAndSchedule({ userId, url: "https://hash.example.com/#/lesson/2" });
+    expect([first.status, second.status]).toEqual(["created", "created"]);
+  });
+
   it("finds a saved word by what was typed, even when the AI names its dictionary form", async () => {
     const first = await captureAndSchedule({ userId, text: "mulled over" });
     aiAnswers("mull over");

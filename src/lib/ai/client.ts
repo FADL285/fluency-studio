@@ -620,13 +620,13 @@ function unexplainedCapture(
 
 /** The name of a saved link. It holds the address, or two links from one site would be one item. */
 function linkTerm(url: string): string {
-  const { hostname, pathname, searchParams } = new URL(url);
+  const { host, pathname, searchParams, hash } = new URL(url);
   // Tracking that share buttons add says nothing about the page.
   for (const key of [...searchParams.keys()]) {
     if (/^(utm_.*|fbclid|gclid|igshid|si)$/i.test(key)) searchParams.delete(key);
   }
   const query = searchParams.size > 0 ? `?${searchParams}` : "";
-  return `Note from ${hostname}${pathname.replace(/\/$/, "")}${query}`;
+  return `Note from ${host}${pathname.replace(/\/$/, "")}${query}${hash}`;
 }
 
 /**
