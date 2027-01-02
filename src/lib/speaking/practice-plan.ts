@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { getLessonItemIds } from "@/lib/courses/store";
 import { STUDY_TIME_ZONE } from "@/lib/daily-plan/activity";
 import { getDb, schema } from "@/lib/db";
@@ -9,6 +9,7 @@ import { normalizeLemma } from "@/lib/fsrs/dedup";
 import { findStrugglingWords } from "@/lib/fsrs/struggling-words";
 import { extractUserSpeechFromTranscript } from "@/lib/speaking/analysis";
 import { conversationKey } from "@/lib/speaking/store";
+import { SHADOWING_MODE } from "@/lib/speaking/types";
 
 /**
  * What the learner should practice in their next conversation. The coach on the Speak page
@@ -103,7 +104,7 @@ export async function getPracticePlan(
         createdAt: speakingSessions.createdAt,
       })
       .from(speakingSessions)
-      .where(eq(speakingSessions.userId, userId))
+      .where(and(eq(speakingSessions.userId, userId), ne(speakingSessions.mode, SHADOWING_MODE)))
       .orderBy(desc(speakingSessions.createdAt))
       .limit(RECENT_SESSIONS),
     getLastExamWeakPoints(userId),

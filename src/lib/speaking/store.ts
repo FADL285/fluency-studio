@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, desc, eq, like, sql } from "drizzle-orm";
+import { and, desc, eq, like, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { askAi } from "@/lib/ai/ask";
 import { saveWords } from "@/lib/capture/save-words";
@@ -12,6 +12,7 @@ import {
   type DetectedWeakSound,
   type RuleBasedSpeakingUpgrade,
 } from "@/lib/speaking/analysis";
+import { SHADOWING_MODE } from "@/lib/speaking/types";
 import type {
   JournalEntryDto,
   SpeakingCorrectionDto,
@@ -344,7 +345,7 @@ export async function getSpeakingOverviewForUser(userId: string): Promise<{
     db
       .select()
       .from(schema.speakingSessions)
-      .where(eq(schema.speakingSessions.userId, userId))
+      .where(and(eq(schema.speakingSessions.userId, userId), ne(schema.speakingSessions.mode, SHADOWING_MODE)))
       .orderBy(desc(schema.speakingSessions.createdAt))
       .limit(20),
     db
