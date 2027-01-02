@@ -57,7 +57,7 @@ test("a link pasted in the word field is sent as a link", async ({ page }) => {
   expect(sent).toEqual({ url: "https://youtu.be/GiI3wjFWSXQ", sourceType: "youtube" });
 });
 
-test("a closed sheet forgets its folded fields, and a wrong link is named", async ({ page }) => {
+test("a cancelled sheet forgets its folded fields, and a wrong link is named", async ({ page }) => {
   let sent: unknown;
   await page.route("**/api/capture", async (route) => {
     sent = route.request().postDataJSON();
@@ -73,12 +73,19 @@ test("a closed sheet forgets its folded fields, and a wrong link is named", asyn
   await add.click();
   await more.click();
   await sheet.getByLabel("Where you saw it").fill("An old sentence.");
-  await sheet.getByLabel("Link").fill("not a link");
+  await sheet.getByLabel("Link").fill("someone@example.com");
   await more.click();
   await field.fill("cut corners");
   await field.press("Enter");
   await expect(sheet.getByRole("alert")).toContainText("That link doesn't look right");
   expect(sent).toBeUndefined();
+
+  // Closed by a slip: nothing is lost, and the folded fields show what they hold.
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await add.click();
+  await expect(field).toHaveValue("cut corners");
+  await expect(sheet.getByLabel("Link")).toBeVisible();
   await sheet.getByRole("button", { name: "Cancel" }).click();
   await expect(sheet).toBeHidden();
 
@@ -93,6 +100,23 @@ test("a closed sheet forgets its folded fields, and a wrong link is named", asyn
   await sheet.getByLabel("Link").fill("youtu.be/abc");
   await field.press("Enter");
   await expect.poll(() => sent).toEqual({ text: "cut corners", url: "https://youtu.be/abc", sourceType: "youtube" });
+});
+
+test("a saved link is found by its address and opens from the word list", async ({ page }, testInfo) => {
+  const id = `${testInfo.project.name}${Date.now().toString(36)}`;
+  const url = `https://articles.example.com/${id}`;
+  await page.goto("/learn");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Add a word" }).filter({ visible: true }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Word, idiom, or sentence").fill(url);
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(sheet).toBeHidden();
+
+  await page.goto("/vault?tab=vocab");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("searchbox", { name: "Search vocabulary vault" }).fill(id);
+  await expect(page.getByRole("main").getByRole("link", { name: `articles.example.com/${id}` })).toHaveAttribute("href", url);
 });
 
 test("pressing Enter twice saves the word once", async ({ page }) => {

@@ -33,8 +33,9 @@ function sourceTypeOf(url: string): "manual" | "youtube" | "podcast" | "gemini_a
 function readLink(typed: string): string | null {
   const link = /^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`;
   if (/\s/.test(typed) || !URL.canParse(link)) return null;
-  const { protocol, hostname } = new URL(link);
-  return /^https?:$/.test(protocol) && hostname.includes(".") ? link : null;
+  const { protocol, hostname, username } = new URL(link);
+  // With a username it is an email address.
+  return /^https?:$/.test(protocol) && !username && hostname.includes(".") ? link : null;
 }
 
 export interface QuickCaptureSheetProps {
@@ -70,10 +71,11 @@ export function QuickCaptureSheet({
     setErrorMessage(null);
   };
 
-  // What is left in the folded fields would go out with the next word, unseen.
-  const handleOpenChange = (next: boolean) => {
-    if (!next && !savingRef.current) resetForm();
-    onOpenChange(next);
+  // A swipe or Back can be a slip, so only Cancel drops what was typed. The folded section
+  // opens by itself when it still holds something.
+  const handleCancel = () => {
+    resetForm();
+    onOpenChange(false);
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -157,7 +159,7 @@ export function QuickCaptureSheet({
   };
 
   return (
-    <Drawer open={open} onOpenChange={handleOpenChange} autoFocus>
+    <Drawer open={open} onOpenChange={onOpenChange} autoFocus>
       <DrawerContent>
         <DrawerHeader className="pb-3">
           <DrawerTitle>Add a word</DrawerTitle>
@@ -244,7 +246,7 @@ export function QuickCaptureSheet({
             <Button
               type="button"
               variant="outline"
-              onClick={() => handleOpenChange(false)}
+              onClick={handleCancel}
               disabled={submitting}
             >
               Cancel
@@ -257,7 +259,7 @@ export function QuickCaptureSheet({
 
           <Link
             href="/import"
-            onClick={() => handleOpenChange(false)}
+            onClick={() => onOpenChange(false)}
             className="inline-flex min-h-11 items-center justify-center gap-2 text-sm font-semibold text-primary hover:underline"
           >
             <FileUp className="size-4 shrink-0" aria-hidden="true" />

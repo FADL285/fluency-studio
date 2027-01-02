@@ -485,6 +485,24 @@ describe("review session", () => {
     expect(card?.vocab?.term).toBe("fixed");
   });
 
+  it("keeps a correction made while the cards or a rating were on their way", async () => {
+    const word = (term: string, updatedAt: string) => ({ id: "word-a", term, updatedAt }) as VocabItemDto;
+    server.due = [{ ...view("a"), vocab: word("old", "2026-01-01T00:00:00.000Z") }, view("b")];
+    const session = await open();
+    const fixed = word("fixed", "2026-01-02T00:00:00.000Z");
+    const shownTerm = () => session.getState().queue.find(({ card }) => card.id === "a")?.vocab?.term;
+
+    const refreshing = session.refresh();
+    session.replaceWord(fixed);
+    await refreshing;
+    expect(shownTerm()).toBe("fixed");
+
+    const rating = session.rate("again");
+    session.replaceWord({ ...fixed, term: "fixed again" });
+    await rating;
+    expect(shownTerm()).toBe("fixed again");
+  });
+
   it("leaves the time away from the card out of its study time", async () => {
     const session = await open();
     vi.advanceTimersByTime(4_000);

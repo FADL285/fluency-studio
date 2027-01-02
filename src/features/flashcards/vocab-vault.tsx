@@ -209,6 +209,16 @@ export function VocabVault() {
                       <span>·</span>
                       <span className="font-mono">{item.sourceType}</span>
                     </div>
+                    {/^https?:\/\//i.test(item.sourceUrl ?? "") ? (
+                      <a
+                        href={item.sourceUrl ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex min-h-11 items-center text-xs text-primary underline-offset-2 hover:underline"
+                      >
+                        <span className="line-clamp-1 wrap-anywhere">{item.sourceUrl?.replace(/^https?:\/\/(www\.)?/i, "")}</span>
+                      </a>
+                    ) : null}
                   </div>
 
                   <div className="flex items-center gap-1.5">

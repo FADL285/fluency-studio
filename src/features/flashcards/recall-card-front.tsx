@@ -68,7 +68,7 @@ export function RecallCardFront({ kind, vocab }: RecallCardFrontProps) {
       {vocab.primaryMeaningAr ? (
         <ArText
           as="p"
-          className="font-display text-3xl font-bold text-ink sm:text-4xl text-center"
+          className="wrap-anywhere font-display text-3xl font-bold text-ink sm:text-4xl text-center"
         >
           {vocab.primaryMeaningAr}
         </ArText>
