@@ -88,7 +88,7 @@ export function RecallCardFront({ kind, vocab }: RecallCardFrontProps) {
             <InteractiveText
               text={maskedContext}
               sourceType="fsrs_recall_context"
-              className="text-sm leading-relaxed"
+              className="wrap-anywhere text-sm leading-relaxed"
             />
           </EnText>
         </div>

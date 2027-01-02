@@ -137,14 +137,21 @@ function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }:
 
   // On a phone the session fills the screen, until the learner closes it.
   const [paused, setPaused] = React.useState(false);
+  const cardWaiting = state.loading || Boolean(current && !onBreak);
+  // Closed on its last card, or before an empty queue loaded: there is nothing to continue.
+  if (paused && !cardWaiting) setPaused(false);
   const away = paused || !active;
   React.useEffect(() => session.setPaused(away), [away, session]);
-  const inFocus = !away && (state.loading || Boolean(current && !onBreak));
+  const inFocus = !away && cardWaiting;
 
   React.useEffect(() => {
     const syncOnlineState = () => session.setOnline(navigator.onLine);
     const handleVocabUpdated = (event: Event) => {
-      if (!isSelfFsrsUpdateEvent(event)) void session.refresh();
+      if (isSelfFsrsUpdateEvent(event)) return;
+      // A card that isn't due yet is missing from the fresh list, so the correction comes along.
+      const { corrected } = (event as CustomEvent<{ corrected?: VocabItemDto } | null>).detail ?? {};
+      if (corrected) session.replaceWord(corrected);
+      void session.refresh();
     };
     window.addEventListener("online", syncOnlineState);
     window.addEventListener("offline", syncOnlineState);
@@ -181,6 +188,26 @@ function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }:
     if (isFirstCard) return;
     (flipped ? backRef : frontRef).current?.focus({ preventScroll: true });
   }, [flipped, shownSide]);
+
+  // Closing and continuing remove the focused button too.
+  const playerRef = React.useRef<HTMLDivElement>(null);
+  const continueRef = React.useRef<HTMLButtonElement>(null);
+  const wasPaused = React.useRef(false);
+  React.useEffect(() => {
+    if (wasPaused.current === paused) return;
+    wasPaused.current = paused;
+    // Somewhere else by now, such as in the word list: leave it there.
+    if (!active || document.activeElement !== document.body) return;
+    const shown = paused ? continueRef.current : flipped ? backRef.current : frontRef.current;
+    (shown ?? playerRef.current)?.focus({ preventScroll: true });
+  }, [active, flipped, paused]);
+
+  // Cards may have been reviewed on another device while this tab was covered.
+  const wasActive = React.useRef(active);
+  React.useEffect(() => {
+    if (active && !wasActive.current) void session.refresh();
+    wasActive.current = active;
+  }, [active, session]);
 
   React.useEffect(() => {
     if (scopeLabel) onScopeLabel?.(scopeLabel);
@@ -287,14 +314,14 @@ function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }:
   );
 
   return (
-    <div className="flex flex-col gap-5 focus-mode:gap-3">
+    <div ref={playerRef} tabIndex={-1} className="flex flex-col gap-5 outline-none focus-mode:gap-3">
       <div
         data-focus-mode={inFocus ? "true" : undefined}
         className={cn(
           "flex items-center gap-3 empty:hidden",
           !current && "md:hidden",
           // Takes the place of the app's top bar.
-          "focus-mode:sticky focus-mode:top-0 focus-mode:z-30 focus-mode:-mx-4 focus-mode:bg-canvas focus-mode:px-4 focus-mode:py-2",
+          "focus-mode:sticky focus-mode:top-0 focus-mode:z-30 focus-mode:-mx-4 focus-mode:bg-canvas focus-mode:px-4 focus-mode:py-2 sm:focus-mode:-mx-6 sm:focus-mode:px-6",
         )}
       >
         {inFocus ? exit : null}
@@ -370,7 +397,7 @@ function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }:
         <Card className="p-6 text-center">
           <CardContent className="mx-auto flex max-w-md flex-col items-center gap-3 p-0">
             <p className="text-sm text-ink-muted">Your place is kept.</p>
-            <Button variant="primary" onClick={() => setPaused(false)} className="w-full gap-2">
+            <Button ref={continueRef} variant="primary" onClick={() => setPaused(false)} className="w-full gap-2">
               <Layers className="size-4" aria-hidden="true" />
               Continue review
             </Button>

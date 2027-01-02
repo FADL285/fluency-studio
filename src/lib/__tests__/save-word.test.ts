@@ -152,6 +152,29 @@ describe("saving a word", () => {
     expect((await save("https://www.youtube.com/watch?v=GiI3wjFWSXQ&si=share1&utm_source=app")).item.id).toBe(first.item.id);
   });
 
+  it("keeps a link's address out of its name and out of the text sent to the AI", async () => {
+    const url = `https://docs.example.com/Shared?token=secret1#key=${"k".repeat(9000)}`;
+    const { item } = await captureAndSchedule({ userId, url });
+    expect(item.term).toMatch(/^Note from docs\.example\.com #[0-9a-f]{12}$/);
+    expect(item.sourceUrl).toBe(url);
+    const sentToAi = String(holder.embed.mock.lastCall);
+    expect(sentToAi).toContain(item.term);
+    expect(sentToAi).not.toContain("secret1");
+  });
+
+  it("knows a link again when its parameters come in another order", async () => {
+    const first = await captureAndSchedule({ userId, url: "https://order.example.com/watch?v=abc&t=30" });
+    const again = await captureAndSchedule({ userId, url: "https://order.example.com/watch?t=30&v=abc" });
+    expect(again).toMatchObject({ status: "deduplicated", item: { id: first.item.id } });
+  });
+
+  it("keeps links apart that differ only in letter case, symbols or a site's own parameter", async () => {
+    const urls = ["/wiki/C", "/wiki/c", "/wiki/C++", "/wiki?si=1", "/wiki?si=2"];
+    for (const path of urls) {
+      expect((await captureAndSchedule({ userId, url: `https://case.example.com${path}` })).status).toBe("created");
+    }
+  });
+
   it("keeps two pages of a site that routes by hash apart", async () => {
     const first = await captureAndSchedule({ userId, url: "https://hash.example.com/#/lesson/1" });
     const second = await captureAndSchedule({ userId, url: "https://hash.example.com/#/lesson/2" });

@@ -57,6 +57,44 @@ test("a link pasted in the word field is sent as a link", async ({ page }) => {
   expect(sent).toEqual({ url: "https://youtu.be/GiI3wjFWSXQ", sourceType: "youtube" });
 });
 
+test("a closed sheet forgets its folded fields, and a wrong link is named", async ({ page }) => {
+  let sent: unknown;
+  await page.route("**/api/capture", async (route) => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({ status: 500, json: { error: "Stopped by the test" } });
+  });
+  await page.goto("/learn");
+  await page.waitForLoadState("networkidle");
+  const add = page.getByRole("button", { name: "Add a word" }).filter({ visible: true });
+  const sheet = page.getByRole("dialog");
+  const field = sheet.getByLabel("Word, idiom, or sentence");
+  const more = sheet.getByText("Add a sentence or link");
+
+  await add.click();
+  await more.click();
+  await sheet.getByLabel("Where you saw it").fill("An old sentence.");
+  await sheet.getByLabel("Link").fill("not a link");
+  await more.click();
+  await field.fill("cut corners");
+  await field.press("Enter");
+  await expect(sheet.getByRole("alert")).toContainText("That link doesn't look right");
+  expect(sent).toBeUndefined();
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await expect(sheet).toBeHidden();
+
+  await add.click();
+  await field.fill("cut corners");
+  await field.press("Enter");
+  await expect(sheet.getByRole("alert")).toHaveText("Stopped by the test");
+  expect(sent).toEqual({ text: "cut corners", sourceType: "manual" });
+
+  // People leave out the https.
+  await more.click();
+  await sheet.getByLabel("Link").fill("youtu.be/abc");
+  await field.press("Enter");
+  await expect.poll(() => sent).toEqual({ text: "cut corners", url: "https://youtu.be/abc", sourceType: "youtube" });
+});
+
 test("pressing Enter twice saves the word once", async ({ page }) => {
   let requests = 0;
   let answer = () => {};
@@ -74,7 +112,8 @@ test("pressing Enter twice saves the word once", async ({ page }) => {
   await field.fill("cut corners");
   await field.press("Enter");
   await expect(sheet.getByRole("button", { name: "Saving…" })).toBeVisible();
-  await field.press("Enter");
+  // Enter does nothing by itself while Save is off, so send the form the way a fast second Enter does.
+  await sheet.locator("form").evaluate((form) => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   answer();
   await expect(sheet.getByRole("alert")).toHaveText("Stopped by the test");
   expect(requests).toBe(1);

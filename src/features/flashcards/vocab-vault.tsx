@@ -74,7 +74,7 @@ export function VocabVault() {
     queryClient.setQueriesData<VocabItemDto[]>({ queryKey: ["vocab"] }, (list) =>
       list?.map((item) => (item.id === saved.id ? saved : item)),
     );
-    window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+    window.dispatchEvent(new CustomEvent("fluency:vocab-updated", { detail: { corrected: saved } }));
   };
 
   return (
