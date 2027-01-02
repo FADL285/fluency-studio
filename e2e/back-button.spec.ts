@@ -9,10 +9,10 @@ async function openLearn(page: Page) {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learn");
 }
 
-const quickCapture = (page: Page) => page.getByRole("dialog", { name: /Save a phrase/ });
+const quickCapture = (page: Page) => page.getByRole("dialog", { name: "Add a word" });
 
 async function openQuickCapture(page: Page) {
-  await page.getByRole("button", { name: /^(Quick capture|Add a word)$/ }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "Add a word" }).filter({ visible: true }).first().click();
   await expect(quickCapture(page)).toBeVisible();
 }
 

@@ -305,7 +305,7 @@ export function MediaHub({
         };
 
   return (
-    <div data-page-actions="true" className="mx-auto flex max-w-5xl flex-col gap-7">
+    <div className="mx-auto flex max-w-5xl flex-col gap-7">
       {/* Editorial Header */}
       <motion.header
         {...motionProps(0)}
