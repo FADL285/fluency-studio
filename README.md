@@ -226,7 +226,7 @@ curl -X POST http://localhost:3000/api/capture \
 
 ### Official Remote MCP Server (`/api/mcp`)
 
-Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 17 tools:
+Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) authenticated via OAuth 2.1, `Authorization: Bearer <API_KEY>` or `x-api-key` (or `x-demo-mcp` in Local Demo Mode) with 19 tools:
 
 - `get_today_plan` (the Today page: lesson, next step, and the daily goal with speaking, listening and quiz minutes)
 - `save_vocabulary_item`
@@ -242,6 +242,8 @@ Exposes a stateless Streamable HTTP MCP server (`@modelcontextprotocol/sdk`) aut
 - `record_review` (rates a due card and schedules its next review; a forgotten card is asked again in the same session)
 - `get_speaking_plan` (what to practice speaking today: topic, words, rules and past mistakes, then a second round with the corrections)
 - `save_speaking_session` (saves a practice held in the assistant to the Speak page; its top 3 corrections become cards)
+- `get_shadowing_plan` (lines to listen to and repeat: from past mistakes and the lesson, or from one Media item)
+- `save_shadowing_practice` (saves how each line went; its minutes and weak sounds count, and missed lines come back next time)
 - `save_exam` (an exam taken elsewhere: questions, answers, suggested answers with their explanation, mistakes and weak points)
 - `get_exams` (the saved exams, or one in full to hold it again)
 - `save_exam_retake` (saves an exam held again in the assistant, compared with the first time)

@@ -1,7 +1,8 @@
 import "server-only";
-import { and, count, eq, gte, sql } from "drizzle-orm";
+import { and, count, eq, gte, ne, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/lib/db";
 import { schema } from "@/lib/db";
+import { SHADOWING_MODE } from "@/lib/speaking/types";
 import { STUDY_TIME_ZONE, studyDayKey } from "./study-day";
 
 export { STUDY_TIME_ZONE, studyDayKey };
@@ -56,7 +57,7 @@ export function reviewMsToMinutes(totalMs: number): number {
 
 /**
  * Everything the learner did, as rows of `at`, `ms` and `kind`: card reviews ('review'),
- * conversations, journal entries and exam retakes ('speaking'), and lessons heard in Media ('listening').
+ * conversations, shadowing, journal entries and exam retakes ('speaking'), and lessons heard in Media ('listening').
  */
 export function studyEvents(userId: string) {
   const { reviewLogs: r, speakingSessions: s, journalEntries: j, listeningSessions: l, lessonQuizzes: q, examRetakes: e } = schema;
@@ -87,7 +88,13 @@ export async function countTalksSince(
     db
       .select({ total: count() })
       .from(speakingSessions)
-      .where(and(eq(speakingSessions.userId, userId), gte(speakingSessions.createdAt, since))),
+      .where(
+        and(
+          eq(speakingSessions.userId, userId),
+          gte(speakingSessions.createdAt, since),
+          ne(speakingSessions.mode, SHADOWING_MODE),
+        ),
+      ),
     db
       .select({ total: count() })
       .from(journalEntries)
