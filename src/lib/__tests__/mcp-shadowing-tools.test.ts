@@ -129,16 +129,20 @@ describe("MCP get_shadowing_plan", () => {
     expect((await call("get_shadowing_plan")).lines[0]).toMatchObject({ text, from: "again" });
   });
 
-  it("never offers the note about a mistake, or a line too long to save", async () => {
+  it("leaves out a sentence too long to save", async () => {
     const long = `We mitigate risk ${Array.from({ length: 20 }, () => "x".repeat(25)).join(" ")}`;
-    await call("save_vocabulary_item", { term: "I agree with you", meaningAr: "أنا متفق معاك" });
     await call("save_vocabulary_item", { term: "mitigate risk", meaningAr: "يقلل المخاطر", contextSentence: long });
+    expect(texts(await call("get_shadowing_plan"))).not.toContain(long);
+  });
+
+  it("never offers the note about a mistake as a line", async () => {
+    await call("save_vocabulary_item", { term: "I agree with you", meaningAr: "أنا متفق معاك" });
     await call("log_grammar_mistake", { userSentence: "I am agree with you", correctedSentence: "I agree with you" });
     const items = await getDb().select().from(schema.vocabItems);
     expect(items.flatMap((item) => item.sourceContexts).some(({ sentence }) => sentence.startsWith("Mistake:"))).toBe(true);
     const lines = texts(await call("get_shadowing_plan"));
     expect(lines).toContain("I agree with you");
-    expect(lines.filter((line) => line.includes("I am agree") || line === long)).toEqual([]);
+    expect(lines.filter((line) => line.includes("I am agree"))).toEqual([]);
   });
 
   it("still has lines when every line came out right", async () => {
