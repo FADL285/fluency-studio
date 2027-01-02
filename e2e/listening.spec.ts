@@ -242,3 +242,14 @@ test("shadowing is one tap from Speak, and its tab is on the screen", async ({ p
   await page.getByRole("button", { name: "Next line" }).click();
   await expect(page.getByText("Line 2 of 6")).toBeVisible();
 });
+
+test("a lesson added from Shadowing opens on Shadowing", async ({ page }) => {
+  await page.goto("/media?mode=shadowing");
+  await page.getByRole("button", { name: "Add a lesson" }).click();
+  await page.getByRole("button", { name: "Article", exact: false }).last().click();
+  await page.locator("#media-import-title").fill("Ordering lunch");
+  await page.locator("#media-import-text").fill("Hi, could I get a table for two?\nSure, please follow me.\nThanks, can we see the menu?");
+  await page.getByRole("button", { name: "Add the lesson" }).click();
+  await expect(page).toHaveURL(/\/media\/[^/]+\?mode=shadowing$/);
+  await expect(page.getByRole("button", { name: "Hear the line" })).toBeVisible();
+});

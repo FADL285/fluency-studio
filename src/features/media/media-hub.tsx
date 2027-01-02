@@ -209,7 +209,7 @@ export function MediaHub({
       toast.success("Imported! Opening your lesson…");
       // The library list is server-rendered and kept in the router cache: drop it first.
       router.refresh();
-      router.push(`/media/${body.item.id}`);
+      router.push(`/media/${body.item.id}${shadowing ? "?mode=shadowing" : ""}`);
     } catch {
       toast.error("Network error while importing media.");
     } finally {
