@@ -31,3 +31,5 @@ Words that mean one exact thing in this app, and the module that decides it.
 - **Playback source**: what a media lesson is heard from: its video, its episode, or the
   device voice reading the lines. Only one at a time. Decided in `src/lib/media/playback.ts`,
   played by `src/features/media/use-media-player.ts`.
+- **Drill**: a media lesson whose lines are ours, read by the device voice, even when a video on
+  the same topic sits beside it. Decided by `mediaKind` in `src/lib/media/playback.ts`.

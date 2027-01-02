@@ -3,7 +3,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { takeSound } from "@/lib/media/one-sound";
-import { lineAt, playbackSource, readYoutubeMessage } from "@/lib/media/playback";
+import { lessonDurationSec, lineAt, playbackSource, readYoutubeMessage } from "@/lib/media/playback";
 import type { MediaItemDto } from "@/lib/media/types";
 import { speak, stopSpeaking } from "@/lib/speech/device-voice";
 import { useListeningTime } from "./use-listening-time";
@@ -16,6 +16,8 @@ const YT_PAUSED = 2;
 const TICK_MS = 250;
 /** A video that hasn't started by then needs a tap on the video itself (some phones insist on it). */
 const VIDEO_START_MS = 6_000;
+/** How long the last line may run over its time. Some browsers never say that a voice has finished. */
+const LAST_LINE_EXTRA_MS = 20_000;
 
 /**
  * Plays one media lesson. Only one thing is heard at a time: the video, the episode, or the device
@@ -40,7 +42,6 @@ export function useMediaPlayer(item: MediaItemDto) {
   /** The device voice was heard since Play was pressed. */
   const [lessonHeard, setLessonHeard] = React.useState(false);
   // A lesson read by the device voice has short gaps between lines; they are part of the lesson.
-  // After its last line the clock can run on to the length of the original recording, in silence.
   const hasLinesLeft = currentTimeSec < (segments.at(-1)?.endSec ?? 0);
   const readingLesson = source === "voice" && isPlaying && lessonHeard && hasLinesLeft;
   useListeningTime(item.id, readingLesson || voiceOn || audioOn || videoOn);
@@ -58,7 +59,7 @@ export function useMediaPlayer(item: MediaItemDto) {
   /** Until then, a video that starts was asked to before the learner chose something else. */
   const ignoreStartUntilRef = React.useRef(0);
 
-  const totalDurationSec = recordingSec ?? Math.max(segments.at(-1)?.endSec ?? 0, item.durationSec ?? 0, 30);
+  const totalDurationSec = recordingSec ?? lessonDurationSec(item);
 
   const moveClock = React.useCallback((sec: number) => {
     timeRef.current = sec;
@@ -186,11 +187,14 @@ export function useMediaPlayer(item: MediaItemDto) {
       readLine(segments[line].textEn);
     };
     readFrom(timeRef.current);
+    let extraMs = 0;
     const timer = setInterval(() => {
       const next = timeRef.current + (TICK_MS / 1000) * speed;
       // A slow voice finishes its line before the next one starts.
       if (speakingRef.current && lineAt(segments, next) !== spokenLineRef.current) return;
       if (next >= totalDurationSec) {
+        // The last line is still being read.
+        if (speakingRef.current && (extraMs += TICK_MS) < LAST_LINE_EXTRA_MS) return;
         stop();
         moveClock(0);
         return;
@@ -244,6 +248,7 @@ export function useMediaPlayer(item: MediaItemDto) {
   };
 
   return {
+    source,
     isPlaying,
     currentTimeSec,
     totalDurationSec,
