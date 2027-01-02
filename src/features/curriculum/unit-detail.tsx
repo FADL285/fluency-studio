@@ -18,10 +18,12 @@ import {
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
 import { InteractiveText } from "@/components/interactive-text/interactive-text";
+import { SaveAllWords } from "@/components/interactive-text/save-all-words";
 import { SaveWordButton } from "@/components/interactive-text/save-word-button";
 import { ArText, EnText } from "@/components/layout/bidi-text";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -100,6 +102,7 @@ function wordToSave(unit: CurriculumUnitDto, item: CurriculumVocabSeed): NewWord
 }
 
 export function UnitDetail({ unitId }: UnitDetailProps) {
+  const { refreshSession } = useStudioSession();
   const [unit, setUnit] = React.useState<CurriculumUnitDto | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -195,6 +198,8 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
       setUnit(body.unit);
       setQuizSubmitted(true);
       setQuizFeedbackAr(body.messageAr ?? null);
+      // Today shows the next lesson of the path once this one is finished.
+      void refreshSession();
 
       if (score >= 60) {
         toast.success(`Unit completed! Mastery score: ${score}%`);
@@ -488,7 +493,7 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
               or add the word to your review.
             </p>
           </div>
-          <Badge variant="mono">{unit.vocab.length} items</Badge>
+          <SaveAllWords words={unit.vocab.map((item) => wordToSave(unit, item))} />
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -760,6 +765,14 @@ export function UnitDetail({ unitId }: UnitDetailProps) {
                 <ArText as="p" className="text-sm font-semibold text-ink">
                   {quizFeedbackAr}
                 </ArText>
+              </div>
+            ) : null}
+            {quizSubmitted ? (
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <SaveAllWords words={unit.vocab.map((item) => wordToSave(unit, item))} />
+                <Link href="/" className={buttonVariants({ variant: "outline", size: "lg" })}>
+                  Back to Today
+                </Link>
               </div>
             ) : null}
           </CardContent>

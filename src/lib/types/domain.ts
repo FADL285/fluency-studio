@@ -183,8 +183,12 @@ export interface DailyPlanSummary {
   weaknessFocusAr: string;
   /** All cards the learner owns (due or not), to tell "empty vault" from "all caught up". */
   totalCardsCount?: number;
+  /** False until the learner's first review ever, so Today can lead them to it. */
+  hasReviewed?: boolean;
   /** False until an IELTS attempt or benchmark exists, so the UI can hide a guessed band. */
   hasBandEvidence?: boolean;
+  /** The next lesson of the A1–C2 path; null while the level isn't set, or when none is left. */
+  pathLesson?: { unitId: string; title: string; cefrLevel: CefrLevel } | null;
   /** The learner's own courses; null when course data could not be loaded. */
   courseHome?: {
     courseCount: number;

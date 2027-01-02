@@ -6,7 +6,8 @@ import {
   NotebookPen,
   Quote,
 } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { LearnTabs } from "@/features/curriculum/learn-tabs";
 import { CoursesHub } from "@/features/courses/courses-hub";
 import { BusinessTechHub } from "@/features/business-tech/business-tech-hub";
 import { CurriculumHub } from "@/features/curriculum/curriculum-hub";
@@ -18,7 +19,9 @@ export const metadata: Metadata = { title: "Learn" };
 const TRACK_TABS = ["path", "expressions", "business-tech", "slang"] as const;
 type LearnTabKey = "course" | (typeof TRACK_TABS)[number];
 
-function normalizeTab(tab?: string): LearnTabKey {
+/** The tab a link asks for. Undefined when it names none. */
+function normalizeTab(tab?: string): LearnTabKey | undefined {
+  if (!tab) return undefined;
   return TRACK_TABS.find((key) => key === tab) ?? "course";
 }
 
@@ -42,7 +45,7 @@ export default async function LearnPage({
         </p>
       </header>
 
-      <Tabs defaultValue={initialTab}>
+      <LearnTabs initialTab={initialTab}>
         <TabsList aria-label="Learn studio tracks">
           <TabsTrigger value="course">
             <NotebookPen className="size-4" aria-hidden="true" />
@@ -85,7 +88,7 @@ export default async function LearnPage({
         <TabsContent value="slang" className="pt-2">
           <SlangHub />
         </TabsContent>
-      </Tabs>
+      </LearnTabs>
     </div>
   );
 }

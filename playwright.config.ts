@@ -10,6 +10,8 @@ const runningServer = process.env.E2E_BASE_URL;
 const projects = [
   { name: "mobile", device: devices["Pixel 7"], port },
   { name: "desktop", device: devices["Desktop Chrome"], port: port + 1 },
+  // An account as it is right after sign-up, for its own tests only.
+  { name: "new-learner", device: devices["Pixel 7"], port: port + 2, demoLearner: "new", testMatch: "new-learner.spec.ts" },
 ].map((project) => ({ ...project, baseURL: runningServer ?? `http://localhost:${project.port}` }));
 
 /**
@@ -35,8 +37,9 @@ export default defineConfig({
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH }
       : {},
   },
-  projects: projects.map(({ name, device, baseURL }) => ({
+  projects: projects.map(({ name, device, baseURL, testMatch }) => ({
     name,
+    ...(testMatch ? { testMatch } : { testIgnore: "new-learner.spec.ts" }),
     workers: 1,
     use: { ...device, baseURL },
   })),
@@ -49,6 +52,6 @@ export default defineConfig({
         reuseExistingServer: false,
         timeout: 60_000,
         // Demo Mode: never pass real credentials to the test server.
-        env: { DATABASE_URL: "", GEMINI_API_KEY: "", NEXT_TELEMETRY_DISABLED: "1" },
+        env: { DEMO_LEARNER: project.demoLearner ?? "", DATABASE_URL: "", GEMINI_API_KEY: "", NEXT_TELEMETRY_DISABLED: "1" },
       })),
 });

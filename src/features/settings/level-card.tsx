@@ -14,7 +14,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { CEFR_LEVELS, knownLevel, sameLevelForAllSkills } from "@/lib/levels";
+import { CEFR_LEVELS, knownLevel } from "@/lib/levels";
+import { saveLevel } from "@/lib/query/save-level";
 import type { CefrLevel } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -31,13 +32,7 @@ export function LevelCard() {
     if (saving || next === level) return;
     setSaving(next);
     try {
-      const response = await fetch("/api/profile", {
-        method: "PATCH",
-        signal: AbortSignal.timeout(15_000),
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cefrBySkill: sameLevelForAllSkills(next) }),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      await saveLevel(next);
       await refreshSession();
       toast.success(`Your level is ${next}.`);
     } catch {
@@ -89,10 +84,10 @@ export function LevelCard() {
           من بره حسب مستواك، والأصعب بيستنى دوره ومش بيتمسح.
         </ArText>
         <Link
-          href="/ielts?tab=placement"
+          href="/start"
           className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary hover:underline"
         >
-          Not sure? Take the 12-minute test
+          Not sure? Find your level in 3 minutes
           <ArrowRight className="size-3.5" aria-hidden="true" />
         </Link>
       </CardContent>

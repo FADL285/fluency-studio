@@ -8,7 +8,16 @@ type Path = Extract<NextStep, { kind: "path" }>;
 type Lesson = NonNullable<NonNullable<DailyPlanSummary["courseHome"]>["continueLesson"]>;
 
 /** Today in order: the lesson, its cards, a finished lesson's quiz, then talking with its words. One step stands out. */
-export function TodayPath({ path, lesson }: { path: Path; lesson: Lesson | null }) {
+export function TodayPath({
+  path,
+  lesson,
+  pathLesson = null,
+}: {
+  path: Path;
+  lesson: Lesson | null;
+  /** What to study next for a learner without a course of their own. */
+  pathLesson?: DailyPlanSummary["pathLesson"];
+}) {
   const { review, quiz, speak, next } = path;
   const lessonIsEmpty = lesson?.itemCount === 0;
   return (
@@ -37,6 +46,23 @@ export function TodayPath({ path, lesson }: { path: Path; lesson: Lesson | null 
           {lessonIsEmpty ? (
             <span className="block text-sm text-ink-muted">Add this lesson&apos;s words and grammar</span>
           ) : null}
+        </Link>
+      ) : null}
+
+      {!lesson && pathLesson ? (
+        <Link href={`/learn/${pathLesson.unitId}`} className="group min-w-0 space-y-0.5">
+          <span className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+            <NotebookPen className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+            Next lesson · {pathLesson.cefrLevel}
+          </span>
+          <span
+            className={cn(
+              "block font-display font-bold text-ink underline-offset-4 group-hover:underline",
+              next === null ? "text-base" : "text-xl sm:text-2xl",
+            )}
+          >
+            {pathLesson.title}
+          </span>
         </Link>
       ) : null}
 

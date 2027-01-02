@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { ArText, EnText } from "@/components/layout/bidi-text";
+import { useStudioSession } from "@/components/layout/studio-session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,9 +25,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import type { CurriculumLevelSummary } from "@/lib/curriculum/store";
 import type { CurriculumUnitDto } from "@/lib/curriculum/types";
 import type { CefrLevel } from "@/lib/types/domain";
+import { knownLevel } from "@/lib/levels";
 import { cn } from "@/lib/utils";
 
 const CEFR_FILTERS: Array<"ALL" | CefrLevel> = [
@@ -39,18 +40,8 @@ const CEFR_FILTERS: Array<"ALL" | CefrLevel> = [
   "C2",
 ];
 
-const CEFR_DESCRIPTIONS: Record<CefrLevel, string> = {
-  A1: "Foundations",
-  A2: "Everyday Basics",
-  B1: "Independent Flow",
-  B2: "Fluency & Work",
-  C1: "Nuance & Precision",
-  C2: "Mastery",
-};
-
 interface CurriculumResponse {
   units: CurriculumUnitDto[];
-  summaryByLevel: CurriculumLevelSummary[];
 }
 
 function getSourceShortLabel(label: string): string {
@@ -60,12 +51,10 @@ function getSourceShortLabel(label: string): string {
 
 export function CurriculumHub() {
   const [units, setUnits] = React.useState<CurriculumUnitDto[]>([]);
-  const [summaryByLevel, setSummaryByLevel] = React.useState<
-    CurriculumLevelSummary[]
-  >([]);
-  const [selectedCefr, setSelectedCefr] = React.useState<"ALL" | CefrLevel>(
-    "ALL",
-  );
+  const { profile, isLoadingSession } = useStudioSession();
+  // Opens on the learner's own level, until they tap another one.
+  const [pickedCefr, setSelectedCefr] = React.useState<"ALL" | CefrLevel | null>(null);
+  const selectedCefr = pickedCefr ?? knownLevel(profile?.cefrBySkill) ?? "ALL";
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [reloadToken, setReloadToken] = React.useState(0);
@@ -94,7 +83,6 @@ export function CurriculumHub() {
 
         const data = body as CurriculumResponse;
         setUnits(data.units ?? []);
-        setSummaryByLevel(data.summaryByLevel ?? []);
         setError(null);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
@@ -122,7 +110,7 @@ export function CurriculumHub() {
   const overallPercent =
     totalUnits > 0 ? Math.round((completedCount / totalUnits) * 100) : 0;
 
-  if (isLoading) {
+  if (isLoading || isLoadingSession) {
     return (
       <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-surface p-8 text-center">
         <Loader2
@@ -190,44 +178,6 @@ export function CurriculumHub() {
           </div>
         </CardHeader>
 
-        <CardContent className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-          {summaryByLevel.map((level) => {
-            const isSelected = selectedCefr === level.cefrLevel;
-            return (
-              <button
-                key={level.cefrLevel}
-                type="button"
-                onClick={() =>
-                  setSelectedCefr(isSelected ? "ALL" : level.cefrLevel)
-                }
-                aria-pressed={isSelected}
-                className={cn(
-                  "flex min-h-11 cursor-pointer flex-col gap-2 rounded-xl border p-3 text-left transition-colors",
-                  isSelected
-                    ? "border-primary bg-primary-soft/60"
-                    : "border-border bg-surface-muted/40 hover:border-border-strong hover:bg-surface-muted",
-                )}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-display text-sm font-bold text-ink">
-                    {level.cefrLevel}
-                  </span>
-                  <span className="font-mono text-[11px] text-ink-muted">
-                    {level.completedUnits}/{level.totalUnits}
-                  </span>
-                </div>
-                <Progress
-                  value={level.percentComplete}
-                  className="h-1.5"
-                  label={`${level.cefrLevel} progress`}
-                />
-                <span className="truncate text-[11px] text-ink-muted">
-                  {CEFR_DESCRIPTIONS[level.cefrLevel]}
-                </span>
-              </button>
-            );
-          })}
-        </CardContent>
       </Card>
 
       {/* CEFR Filter Pills */}
@@ -238,10 +188,8 @@ export function CurriculumHub() {
       >
         {CEFR_FILTERS.map((filter) => {
           const active = selectedCefr === filter;
-          const count =
-            filter === "ALL"
-              ? units.length
-              : units.filter((u) => u.cefrLevel === filter).length;
+          const inFilter = filter === "ALL" ? units : units.filter((u) => u.cefrLevel === filter);
+          const done = inFilter.filter((u) => u.status === "completed").length;
           return (
             <button
               key={filter}
@@ -264,7 +212,7 @@ export function CurriculumHub() {
                     : "bg-surface-muted text-ink-muted",
                 )}
               >
-                {count}
+                {done}/{inFilter.length}
               </span>
             </button>
           );
