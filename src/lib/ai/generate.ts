@@ -46,8 +46,11 @@ export function thinkingLevelFor(task: AiTask, model: string): ThinkingLevel | u
 }
 
 /** One line per call, so the logs show which feature spends the tokens. Never logs content. */
-function logUsage(task: AiTask, model: string, response: GenerateContentResponse): void {
-  const usage = response.usageMetadata;
+function logUsage(
+  task: AiTask,
+  model: string,
+  usage: GenerateContentResponse["usageMetadata"],
+): void {
   console.info(
     "[ai-usage]",
     JSON.stringify({
@@ -81,6 +84,64 @@ export async function generateForTask(
       ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
     },
   });
-  logUsage(task, request.model, response);
+  logUsage(task, request.model, response.usageMetadata);
   return response;
+}
+
+export interface StreamHandlers {
+  onText: (text: string) => void;
+  /** A piece of the model's summary of its thinking. Models that don't think never call it. */
+  onThought: (text: string) => void;
+}
+
+/**
+ * `generateForTask` for an answer that is shown while it is written. Returns the whole text.
+ * `idleMs` limits the silence, not the whole answer: a long one may keep going.
+ */
+export async function streamForTask(
+  ai: GoogleGenAI,
+  userId: string,
+  task: AiTask,
+  request: GenerateContentParameters,
+  handlers: StreamHandlers,
+  idleMs: number,
+): Promise<string> {
+  await claimAiRequest(userId);
+  const thinkingLevel = thinkingLevelFor(task, request.model);
+  const silence = new AbortController();
+  let timer = setTimeout(() => silence.abort(), idleMs);
+  let answer = "";
+  let usage: GenerateContentResponse["usageMetadata"];
+  try {
+    const stream = await ai.models.generateContentStream({
+      ...request,
+      config: {
+        ...request.config,
+        ...(thinkingLevel ? { thinkingConfig: { thinkingLevel, includeThoughts: true } } : {}),
+        abortSignal: silence.signal,
+      },
+    });
+    for await (const chunk of stream) {
+      clearTimeout(timer);
+      timer = setTimeout(() => silence.abort(), idleMs);
+      usage = chunk.usageMetadata ?? usage;
+      for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
+        if (!part.text) continue;
+        if (part.thought) {
+          handlers.onThought(part.text);
+        } else {
+          answer += part.text;
+          handlers.onText(part.text);
+        }
+      }
+    }
+  } catch (error) {
+    // The SDK's own abort error differs by stage; the fallback looks for this one.
+    if (silence.signal.aborted) throw new DOMException(`${request.model} went silent.`, "TimeoutError");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+  logUsage(task, request.model, usage);
+  return answer;
 }

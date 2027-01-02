@@ -5,12 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import {
-  ArrowRight,
   CheckCircle2,
   Clock,
-  FileText,
   Headphones,
   Loader2,
+  Mic,
   PlayCircle,
   Plus,
   Radio,
@@ -42,6 +41,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { lessonDurationSec, mediaKind, type MediaKind } from "@/lib/media/playback";
 import type {
   MediaItemDto,
   PodcastFeedSource,
@@ -49,8 +49,9 @@ import type {
 } from "@/lib/media/types";
 import type { AccentPreference, CefrLevel } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
+import { MEDIA_KINDS } from "./media-kinds";
 
-type MediaTypeFilter = "all" | "youtube" | "podcast" | "article";
+type MediaTypeFilter = "all" | MediaKind;
 type ImportSourceMode = "youtube" | "podcast" | "article";
 
 const CEFR_OPTIONS: CefrLevel[] = ["B1", "B2", "C1", "C2"];
@@ -63,23 +64,13 @@ function formatDuration(seconds?: number | null): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-function getSourceIcon(sourceType: MediaItemDto["sourceType"]) {
-  if (sourceType === "youtube") return PlayCircle;
-  if (sourceType === "podcast") return Headphones;
-  return FileText;
-}
-
-function getSourceLabel(sourceType: MediaItemDto["sourceType"]): string {
-  if (sourceType === "youtube") return "YouTube";
-  if (sourceType === "podcast") return "Podcast";
-  return "Article";
-}
-
 export interface MediaHubProps {
   initialItems: MediaItemDto[];
   podcastFeeds: PodcastFeedSource[];
   youtubeChannels: YouTubeChannelSource[];
   initialSubscribedFeedIds?: string[];
+  /** Opened from Speak: each lesson opens on Shadowing. */
+  shadowing?: boolean;
 }
 
 export function MediaHub({
@@ -87,6 +78,7 @@ export function MediaHub({
   podcastFeeds,
   youtubeChannels,
   initialSubscribedFeedIds = [],
+  shadowing = false,
 }: MediaHubProps) {
   const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
@@ -146,7 +138,7 @@ export function MediaHub({
   const filteredItems = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      if (filterType !== "all" && item.sourceType !== filterType) {
+      if (filterType !== "all" && mediaKind(item) !== filterType) {
         return false;
       }
       if (!q) return true;
@@ -162,15 +154,16 @@ export function MediaHub({
     });
   }, [items, filterType, searchQuery]);
 
-  const counts = React.useMemo(
-    () => ({
-      all: items.length,
-      youtube: items.filter((i) => i.sourceType === "youtube").length,
-      podcast: items.filter((i) => i.sourceType === "podcast").length,
-      article: items.filter((i) => i.sourceType === "article").length,
-    }),
-    [items],
+  const counts = React.useMemo(() => {
+    const total = { all: items.length, video: 0, podcast: 0, article: 0, drill: 0 };
+    for (const item of items) total[mediaKind(item)] += 1;
+    return total;
+  }, [items]);
+  // A kind without lessons would only take room on a phone.
+  const filters = (["all", "video", "podcast", "article", "drill"] as const).filter(
+    (kind) => kind === "all" || kind === filterType || counts[kind] > 0,
   );
+
 
   const handleImportSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -213,10 +206,10 @@ export function MediaHub({
       setImportUrl("");
       setImportTitle("");
       setImportTranscript("");
-      toast.success("Imported! Opening your 3-Step Listening Ladder…");
+      toast.success("Imported! Opening your lesson…");
       // The library list is server-rendered and kept in the router cache: drop it first.
       router.refresh();
-      router.push(`/media/${body.item.id}`);
+      router.push(`/media/${body.item.id}${shadowing ? "?mode=shadowing" : ""}`);
     } catch {
       toast.error("Network error while importing media.");
     } finally {
@@ -312,31 +305,20 @@ export function MediaHub({
         };
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-7">
+    <div data-page-actions="true" className="mx-auto flex max-w-5xl flex-col gap-7">
       {/* Editorial Header */}
       <motion.header
         {...motionProps(0)}
-        className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between"
+        className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
       >
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="primary" className="gap-1">
-              <Headphones className="size-3" aria-hidden="true" />
-              Media Hub · No-Subtitle Immersion
-            </Badge>
-            <Badge variant="accent">3-Step Listening Ladder</Badge>
-          </div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            Train Your Ear on Real Native Speech
+        <div className="space-y-1.5">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+            {shadowing ? "Shadowing" : "Media"}
           </h1>
-          <p className="max-w-2xl text-sm text-ink-muted leading-relaxed">
-            Watch YouTube, listen to podcasts, or read articles through the
-            3-Step Listening Ladder: Blind Listen first, Comprehension Check
-            second, then decode connected speech &amp; shadow line by line.
-          </p>
-          <ArText as="p" className="text-xs text-ink-muted">
-            اتمرّن تسمع أفلام وبودكاست من غير ترجمة خطوة بخطوة، واكشف الكلمات
-            المخففة والربط السريع بالعامية المصرية.
+          <ArText as="p" className="text-sm text-ink-muted">
+            {shadowing
+              ? "اختار درس: هتسمع كل جملة، تقلّدها بصوتك، وتقارن نفسك بيها."
+              : "اختار درس: اسمعه من غير ما تقرأ، وبعدها اكتب اللي سمعته أو قلّده بصوتك."}
           </ArText>
         </div>
 
@@ -361,7 +343,7 @@ export function MediaHub({
             className="gap-2"
           >
             <Plus className="size-4" aria-hidden="true" />
-            Import URL / RSS / Article
+            Add a lesson
           </Button>
         </div>
       </motion.header>
@@ -373,20 +355,13 @@ export function MediaHub({
             value={filterType}
             onValueChange={(next) => setFilterType(next as MediaTypeFilter)}
           >
-            <TabsList aria-label="Filter media library by source type">
-              <TabsTrigger value="all">All ({counts.all})</TabsTrigger>
-              <TabsTrigger value="youtube">
-                <PlayCircle className="size-3.5" aria-hidden="true" />
-                YouTube ({counts.youtube})
-              </TabsTrigger>
-              <TabsTrigger value="podcast">
-                <Headphones className="size-3.5" aria-hidden="true" />
-                Podcasts ({counts.podcast})
-              </TabsTrigger>
-              <TabsTrigger value="article">
-                <FileText className="size-3.5" aria-hidden="true" />
-                Articles ({counts.article})
-              </TabsTrigger>
+            <TabsList aria-label="Filter lessons by kind">
+              {filters.map((kind) => (
+                <TabsTrigger key={kind} value={kind} className="flex-auto gap-1 px-2 sm:px-3.5">
+                  {kind === "all" ? "All" : MEDIA_KINDS[kind].plural}
+                  <span className="text-xs tabular-nums">{counts[kind]}</span>
+                </TabsTrigger>
+              ))}
             </TabsList>
           </Tabs>
 
@@ -419,7 +394,10 @@ export function MediaHub({
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {filteredItems.map((item) => {
-              const Icon = getSourceIcon(item.sourceType);
+              const { label, Icon } = MEDIA_KINDS[mediaKind(item)];
+              const listen = { href: `/media/${item.id}`, label: "Listen", Icon: Headphones };
+              const shadow = { href: `/media/${item.id}?mode=shadowing`, label: "Shadowing", Icon: Mic };
+              const [main, other] = shadowing ? [shadow, listen] : [listen, shadow];
               return (
                 <Card
                   key={item.id}
@@ -431,7 +409,7 @@ export function MediaHub({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge variant="primary" className="gap-1">
                           <Icon className="size-3" aria-hidden="true" />
-                          {getSourceLabel(item.sourceType)}
+                          {label}
                         </Badge>
                         <Badge variant="mono">{item.cefrLevel}</Badge>
                         {item.accent ? (
@@ -441,7 +419,7 @@ export function MediaHub({
 
                       <span className="inline-flex items-center gap-1 font-mono text-xs text-ink-muted">
                         <Clock className="size-3" aria-hidden="true" />
-                        {formatDuration(item.durationSec)}
+                        {formatDuration(lessonDurationSec(item))}
                       </span>
                     </div>
 
@@ -450,7 +428,7 @@ export function MediaHub({
                     </CardTitle>
                     <CardDescription className="text-xs">
                       {item.creatorName ?? "Curated Lesson"} ·{" "}
-                      {item.segments.length} timed segments
+                      {item.segments.length} lines
                     </CardDescription>
                   </CardHeader>
 
@@ -458,33 +436,30 @@ export function MediaHub({
                     {item.segments[0]?.textEn ? (
                       <EnText
                         as="p"
-                        className="line-clamp-2 rounded-xl border border-border bg-surface-muted/55 px-3 py-2 text-xs text-ink-muted leading-relaxed"
+                        className="rounded-xl border border-border bg-surface-muted/55 px-3 py-2 text-xs text-ink-muted leading-relaxed"
                       >
-                        “{item.segments[0].textEn}”
+                        <span className="line-clamp-2">“{item.segments[0].textEn}”</span>
                       </EnText>
                     ) : null}
 
-                    {item.tags.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {item.tags.slice(0, 4).map((tag) => (
-                          <Badge
-                            key={tag}
-                            variant="outline"
-                            className="text-[11px]"
-                          >
-                            {tag}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    <Link
-                      href={`/media/${item.id}`}
-                      className="inline-flex min-h-11 w-full items-center justify-between rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-2xs transition-colors hover:bg-primary-hover"
-                    >
-                      <span>Open 3-Step Listening Ladder</span>
-                      <ArrowRight className="size-4" aria-hidden="true" />
-                    </Link>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Link
+                        href={main.href}
+                        aria-label={`${main.label}: ${item.title}`}
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground shadow-2xs transition-colors hover:bg-primary-hover"
+                      >
+                        <main.Icon className="size-4" aria-hidden="true" />
+                        {main.label}
+                      </Link>
+                      <Link
+                        href={other.href}
+                        aria-label={`${other.label}: ${item.title}`}
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+                      >
+                        <other.Icon className="size-4" aria-hidden="true" />
+                        {other.label}
+                      </Link>
+                    </div>
                   </CardContent>
                 </Card>
               );
@@ -660,9 +635,8 @@ export function MediaHub({
               </div>
               <DrawerTitle>Import YouTube, Podcast RSS, or Article</DrawerTitle>
               <DrawerDescription>
-                Paste any URL or raw English transcript to launch the 3-Step
-                Listening Ladder, Dictation Lab, Auto-Quiz, and Shadowing
-                Studio.
+                Paste any URL or raw English transcript to get a lesson
+                with listening, dictation, a quiz and shadowing.
               </DrawerDescription>
             </DrawerHeader>
 
@@ -819,7 +793,7 @@ export function MediaHub({
                 ) : (
                   <>
                     <Sparkles className="size-4" aria-hidden="true" />
-                    Import &amp; Launch Listening Ladder
+                    Add the lesson
                   </>
                 )}
               </Button>

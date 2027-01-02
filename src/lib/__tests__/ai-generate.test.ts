@@ -2,7 +2,7 @@ import { ThinkingLevel, type GoogleGenAI } from "@google/genai";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generateForTask, thinkingLevelFor } from "@/lib/ai/generate";
+import { generateForTask, streamForTask, thinkingLevelFor } from "@/lib/ai/generate";
 
 const claimAiRequest = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/ai/quota", () => ({ claimAiRequest }));
@@ -88,5 +88,56 @@ describe("buildHighlightActionPrompt", () => {
     expect(buildHighlightActionPrompt({ ...base, action: "practice_now" })).toContain("microDrill");
     expect(buildHighlightActionPrompt({ ...base, action: "ask_ai" })).not.toContain("microDrill");
     expect(buildHighlightActionPrompt({ ...base, action: "more_examples" })).not.toContain("microDrill");
+  });
+});
+
+describe("streamForTask", () => {
+  const request = { model: "gemini-helium", contents: "x" };
+  const chunk = (text: string, thought = false) => ({ candidates: [{ content: { parts: [{ text, thought }] } }] });
+  function streamingClient(answer: (signal: AbortSignal) => AsyncGenerator<unknown>) {
+    const generateContentStream = vi.fn(async (params: { config: { abortSignal: AbortSignal } }) =>
+      answer(params.config.abortSignal),
+    );
+    return { ai: { models: { generateContentStream } } as unknown as GoogleGenAI, generateContentStream };
+  }
+
+  it("keeps the thinking apart from the answer and logs the tokens of the last piece", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { ai, generateContentStream } = streamingClient(async function* () {
+      yield chunk("Checking the tenses", true);
+      yield chunk("one ");
+      yield { ...chunk("two"), usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 2 } };
+    });
+    const onText = vi.fn();
+    const onThought = vi.fn();
+    const answer = await streamForTask(ai, "learner-1", "assistant_chat", request, { onText, onThought }, 1000);
+    expect(answer).toBe("one two");
+    expect(onText.mock.calls.flat()).toEqual(["one ", "two"]);
+    expect(onThought.mock.calls.flat()).toEqual(["Checking the tenses"]);
+    expect(generateContentStream.mock.calls[0][0].config).toMatchObject({
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW, includeThoughts: true },
+    });
+    expect(info.mock.calls[0][1]).toContain('"output":2');
+  });
+
+  it("gives up on a model that goes silent, not on one that is slow but still writing", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const handlers = { onText: () => {}, onThought: () => {} };
+    const slow = streamingClient(async function* () {
+      for (const text of ["a", "b", "c", "d"]) {
+        await wait(40);
+        yield chunk(text);
+      }
+    });
+    expect(await streamForTask(slow.ai, "learner-1", "assistant_chat", request, handlers, 100)).toBe("abcd");
+
+    const silent = streamingClient(async function* (signal) {
+      yield chunk("a");
+      await new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("sdk abort"))));
+    });
+    await expect(
+      streamForTask(silent.ai, "learner-1", "assistant_chat", request, handlers, 50),
+    ).rejects.toMatchObject({ name: "TimeoutError" });
   });
 });

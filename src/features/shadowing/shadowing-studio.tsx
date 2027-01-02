@@ -7,17 +7,14 @@ import {
   ArrowLeftRight,
   ChevronLeft,
   ChevronRight,
-  Headphones,
   Loader2,
   Mic,
-  Pause,
   Play,
   Repeat,
   RotateCcw,
   Sparkles,
   Square,
   Volume2,
-  Waves,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
@@ -483,33 +480,6 @@ export function ShadowingStudio({
     }
   };
 
-  const handlePlayNativeSingle = async () => {
-    if (!activeSegment) return;
-    if (playbackPhase === "playing_native") {
-      stopAllPlayback();
-      return;
-    }
-    takeSound(stopAllPlayback);
-    stopAllPlayback();
-    const sessionId = ++playbackSessionRef.current;
-    try {
-      await playNativeSegmentOnce(
-        activeSegment.textEn,
-        activeAccent,
-        sessionId,
-        "playing_native",
-      );
-    } catch {
-      if (sessionId === playbackSessionRef.current) {
-        toast.error("Pronunciation audio is unavailable in this browser.");
-      }
-    } finally {
-      if (sessionId === playbackSessionRef.current) {
-        setPlaybackPhase("idle");
-      }
-    }
-  };
-
   const handlePlayMine = async () => {
     if (!activeRecording) return;
     if (playbackPhase === "playing_mine") {
@@ -854,29 +824,38 @@ export function ShadowingStudio({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Studio Header & Segment A-B Loop Navigation */}
       <Card>
-        <CardHeader className="gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="primary">
-                <Headphones className="size-3.5" aria-hidden="true" />
-                Shadowing Studio
-              </Badge>
-              <Badge variant="mono">
-                {formatTimestamp(activeSegment.startSec)} –{" "}
-                {formatTimestamp(activeSegment.endSec)}
-              </Badge>
-              <Badge variant="outline">
-                Segment {safeIndex + 1} / {segments.length}
-              </Badge>
+        <CardContent className="flex flex-col gap-5 p-4 sm:p-6">
+          {/* Which line, and whose accent */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={safeIndex === 0}
+                onClick={() => handleSelectSegment(safeIndex - 1)}
+                aria-label="Previous line"
+              >
+                <ChevronLeft className="size-5" aria-hidden="true" />
+              </Button>
+              <span className="min-w-20 text-center text-sm font-semibold text-ink" aria-live="polite">
+                Line {safeIndex + 1} of {segments.length}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={safeIndex >= segments.length - 1}
+                onClick={() => handleSelectSegment(safeIndex + 1)}
+                aria-label="Next line"
+              >
+                <ChevronRight className="size-5" aria-hidden="true" />
+              </Button>
             </div>
 
-            {/* Accent Model Switcher (US / UK) */}
             <div
               className="inline-flex items-center rounded-full border border-border bg-surface-muted p-0.5"
               role="group"
-              aria-label="Target native accent"
+              aria-label="Accent"
             >
               {(["US", "UK"] as const).map((option) => {
                 const selected = activeAccent === option;
@@ -890,284 +869,135 @@ export function ShadowingStudio({
                       setAccentOverride(option);
                     }}
                     className={cn(
-                      "min-h-11 cursor-pointer rounded-full px-3.5 text-xs font-semibold transition-colors",
+                      "min-h-11 min-w-11 cursor-pointer rounded-full px-3 text-xs font-semibold transition-colors",
                       selected
                         ? "bg-primary text-primary-foreground shadow-xs"
                         : "text-ink-muted hover:text-ink",
                     )}
                   >
-                    {option} Accent
+                    {option}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div className="flex flex-col gap-1">
-            <CardTitle className="text-xl">{mediaTitle}</CardTitle>
-            <ArText as="p" className="text-sm text-ink-muted">
-              اسمع الجملة على تكرار A–B، ظبّط السرعة، سجّل صوتك وقارنه بالنيتيف
-              مباشرة.
-            </ArText>
+          {/* One mark per line: green was checked, amber has a recording */}
+          <div className="flex gap-1" aria-hidden="true">
+            {segments.map((seg, idx) => (
+              <span
+                key={seg.id}
+                className={cn(
+                  "h-1.5 flex-1 rounded-full",
+                  idx === safeIndex
+                    ? "bg-primary"
+                    : evaluationsBySegment[seg.id]
+                      ? "bg-success"
+                      : recordingsBySegment[seg.id]
+                        ? "bg-accent"
+                        : "bg-surface-muted",
+                )}
+              />
+            ))}
           </div>
-        </CardHeader>
 
-        <CardContent className="flex flex-col gap-5">
-          {/* Segment Stepper & Quick Pills */}
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="md"
-                  disabled={safeIndex === 0}
-                  onClick={() => handleSelectSegment(safeIndex - 1)}
-                  aria-label="Previous segment"
+          <div className="space-y-1">
+            <EnText as="div" className="pb-2">
+              <InteractiveText
+                text={activeSegment.textEn}
+                sourceType="shadowing"
+                className="text-xl font-semibold leading-relaxed sm:text-2xl"
+              />
+            </EnText>
+            {activeSegment.translationAr ? (
+              <>
+                {showArabicMeaning ? (
+                  <ArText as="p" className="text-sm text-ink-muted">
+                    {activeSegment.translationAr}
+                  </ArText>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setShowArabicMeaning((prev) => !prev)}
+                  className="-ml-2 min-h-11 cursor-pointer rounded-lg px-2 text-xs font-medium text-primary hover:bg-primary-soft"
                 >
-                  <ChevronLeft className="size-4" aria-hidden="true" />
-                  Prev
-                </Button>
-                <Button
-                  variant="outline"
-                  size="md"
-                  disabled={safeIndex >= segments.length - 1}
-                  onClick={() => handleSelectSegment(safeIndex + 1)}
-                  aria-label="Next segment"
-                >
-                  Next
-                  <ChevronRight className="size-4" aria-hidden="true" />
-                </Button>
-              </div>
+                  {showArabicMeaning ? "Hide meaning" : "Show meaning"}
+                </button>
+              </>
+            ) : null}
+          </div>
 
+          {/* 1. Hear it */}
+          <div className="space-y-3 border-t border-border pt-4">
+            <div className="flex gap-2">
+              <Button
+                variant={isNativePlaying ? "danger" : "primary"}
+                size="lg"
+                onClick={() => void handleToggleNativePlayback()}
+                className="flex-1"
+              >
+                {isNativePlaying ? (
+                  <Square className="size-4 fill-current" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="size-5" aria-hidden="true" />
+                )}
+                {isNativePlaying ? "Stop" : "Hear the line"}
+              </Button>
               <button
                 type="button"
                 aria-pressed={loopEnabled}
                 onClick={() => setLoopEnabled((prev) => !prev)}
                 className={cn(
-                  "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors",
+                  "inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm font-semibold transition-colors",
                   loopEnabled
                     ? "border-primary bg-primary-soft text-primary"
-                    : "border-border bg-surface-muted text-ink-muted hover:border-border-strong hover:text-ink",
+                    : "border-border bg-surface-muted text-ink-muted hover:text-ink",
                 )}
               >
                 <Repeat className="size-4" aria-hidden="true" />
-                <span>A–B Loop: {loopEnabled ? "ON" : "OFF"}</span>
+                Repeat
               </button>
             </div>
-
-            {segments.length > 1 ? (
-              <div
-                className="flex items-center gap-1.5 overflow-x-auto pb-1"
-                role="tablist"
-                aria-label="Transcript segments"
-              >
-                {segments.map((seg, idx) => {
-                  const isCurrent = idx === safeIndex;
-                  const hasEval = Boolean(evaluationsBySegment[seg.id]);
-                  const hasRec = Boolean(recordingsBySegment[seg.id]);
-                  return (
-                    <button
-                      key={seg.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isCurrent}
-                      onClick={() => handleSelectSegment(idx)}
-                      className={cn(
-                        "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
-                        isCurrent
-                          ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                          : "border-border bg-surface-muted text-ink-muted hover:border-border-strong hover:text-ink",
-                      )}
-                    >
-                      <span>#{idx + 1}</span>
-                      <span className="font-mono text-[11px] opacity-80">
-                        {formatTimestamp(seg.startSec)}
-                      </span>
-                      {hasEval ? (
-                        <span
-                          className="size-2 rounded-full bg-success"
-                          aria-label="Evaluated"
-                        />
-                      ) : hasRec ? (
-                        <span
-                          className="size-2 rounded-full bg-accent"
-                          aria-label="Recorded"
-                        />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-
-          {/* Active Segment Interactive English Stage */}
-          <div className="rounded-2xl border border-border bg-surface-elevated p-4 sm:p-6">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                Tap any word for Egyptian Arabic meaning
-              </span>
-              {activeSegment.translationAr ? (
+            <div className="flex gap-1.5" role="group" aria-label="Speed">
+              {SPEED_OPTIONS.map((opt) => (
                 <button
+                  key={opt.label}
                   type="button"
-                  onClick={() => setShowArabicMeaning((prev) => !prev)}
-                  className="min-h-11 cursor-pointer rounded-lg px-2.5 text-xs font-medium text-primary hover:bg-primary-soft"
+                  aria-pressed={speed === opt.value}
+                  onClick={() => setSpeed(opt.value)}
+                  className={cn(
+                    "min-h-11 flex-1 cursor-pointer rounded-full border font-mono text-xs font-medium transition-colors",
+                    speed === opt.value
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-border bg-surface-muted text-ink-muted hover:text-ink",
+                  )}
                 >
-                  {showArabicMeaning ? "Hide meaning" : "Show meaning"}
+                  {opt.label}
                 </button>
-              ) : null}
+              ))}
             </div>
-
-            <EnText as="div">
-              <InteractiveText
-                text={activeSegment.textEn}
-                sourceType="shadowing"
-                className="text-lg font-medium leading-relaxed sm:text-xl"
-              />
-            </EnText>
-
-            {activeSegment.translationAr && showArabicMeaning ? (
-              <div className="mt-4 rounded-xl border border-border/80 bg-surface-muted/70 px-4 py-3">
-                <ArText as="p" className="text-sm text-ink-muted">
-                  {activeSegment.translationAr}
-                </ArText>
-              </div>
-            ) : null}
-
-            {activeSegment.vocabHighlights &&
-            activeSegment.vocabHighlights.length > 0 ? (
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <span className="text-xs font-medium text-ink-muted">
-                  Key phrases:
-                </span>
-                {activeSegment.vocabHighlights.map((phrase) => (
-                  <Badge key={phrase} variant="accent">
-                    <EnText>{phrase}</EnText>
-                  </Badge>
-                ))}
-              </div>
-            ) : null}
           </div>
 
-          {/* Speed Control + Native Loop Playback */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface-muted/50 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              className="flex flex-wrap items-center gap-1.5"
-              role="group"
-              aria-label="Playback speed"
-            >
-              <span className="mr-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                Speed
-              </span>
-              {SPEED_OPTIONS.map((opt) => {
-                const selected = speed === opt.value;
-                return (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setSpeed(opt.value)}
-                    className={cn(
-                      "min-h-11 min-w-14 cursor-pointer rounded-full border px-3.5 text-xs font-semibold transition-colors",
-                      selected
-                        ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                        : "border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink",
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <Button
-              variant={isNativePlaying ? "danger" : "primary"}
-              size="md"
-              onClick={() => void handleToggleNativePlayback()}
-              className="w-full sm:w-auto"
-            >
-              {playbackPhase === "playing_native" ? (
-                <>
-                  <Pause className="size-4" aria-hidden="true" />
-                  <span>Stop Native ({activeAccent})</span>
-                </>
-              ) : (
-                <>
-                  <Volume2 className="size-4" aria-hidden="true" />
-                  <span>
-                    {loopEnabled ? "Loop Native" : "Play Native"} ({activeAccent}
-                    )
-                  </span>
-                </>
-              )}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Record & Compare Card */}
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Badge variant={isRecording ? "danger" : "accent"}>
-                <Mic className="size-3.5" aria-hidden="true" />
-                {isRecording ? "Recording Live" : "Record & Compare"}
-              </Badge>
-              {isRecording ? (
-                <Badge variant="mono" className="border-danger/30 text-danger">
-                  0:{recordingSeconds.toString().padStart(2, "0")}
-                </Badge>
-              ) : activeRecording ? (
-                <Badge variant="success">
-                  Take ready ({activeRecording.durationSec}s)
-                </Badge>
-              ) : null}
-            </div>
-            {isComparing ? (
-              <Badge variant="primary">
-                <Waves className="size-3.5" aria-hidden="true" />
-                {playbackPhase === "comparing_native"
-                  ? "Step 1/2: Playing Native..."
-                  : "Step 2/2: Playing Yours..."}
-              </Badge>
-            ) : null}
-          </div>
-
-          <CardTitle className="mt-1">Mirror the Native Rhythm</CardTitle>
-          <ArText as="p" className="text-sm text-ink-muted">
-            سجّل نفسك وأنت بتكرر الجملة بنفس السرعة والنغمة، وبعدها شغّل صوتك ورا
-            صوت النيتيف عشان تلقط الفرق بودانك.
-          </ArText>
-        </CardHeader>
-
-        <CardContent className="flex flex-col gap-4">
-          {micError ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-xl border border-danger/35 bg-danger-soft/70 p-3.5 text-sm text-danger"
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <div className="flex flex-col gap-1">
-                <span>{micError}</span>
-                <ArText className="text-xs">
-                  تقدر برضه تضغط على زرار تحليل الجملة تحت عشان تعرف أهم مخارج
-                  الحروف والدمج فيها.
-                </ArText>
-              </div>
-            </div>
-          ) : null}
-
-          {/* Animated Waveform Indicator while recording */}
-          {isRecording ? (
-            <div
-              className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-danger/30 bg-danger-soft/35 p-5"
-              aria-live="polite"
-            >
+          {/* 2. Say it */}
+          <div className="flex flex-col items-center gap-3 border-t border-border pt-5">
+            {micError ? (
               <div
-                className="flex h-14 items-center justify-center gap-1.5"
-                aria-hidden="true"
+                role="alert"
+                className="flex w-full items-start gap-2.5 rounded-xl border border-danger/35 bg-danger-soft/70 p-3.5 text-sm text-danger"
               >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <div className="flex flex-col gap-1">
+                  <span>{micError}</span>
+                  <ArText className="text-xs">
+                    تقدر برضه تضغط على &quot;Tips for this line&quot; تحت عشان تعرف أهم مخارج الحروف
+                    والدمج فيها.
+                  </ArText>
+                </div>
+              </div>
+            ) : null}
+
+            {isRecording ? (
+              <div className="flex h-14 items-center justify-center gap-1.5" aria-hidden="true">
                 {waveformLevels.map((level, idx) => (
                   <motion.span
                     key={idx}
@@ -1176,145 +1006,101 @@ export function ShadowingStudio({
                     animate={
                       prefersReducedMotion
                         ? { height: 22, opacity: 0.85 }
-                        : {
-                            height: Math.round(12 + level * 40),
-                            opacity: 0.7 + level * 0.3,
-                          }
+                        : { height: Math.round(12 + level * 40), opacity: 0.7 + level * 0.3 }
                     }
                     transition={
-                      prefersReducedMotion
-                        ? { duration: 0 }
-                        : { duration: 0.14, ease: "easeOut" }
+                      prefersReducedMotion ? { duration: 0 } : { duration: 0.14, ease: "easeOut" }
                     }
                   />
                 ))}
               </div>
-              <p className="text-xs font-semibold text-danger">
-                Listening... tap Stop when finished
-              </p>
-            </div>
-          ) : null}
-
-          {/* Primary Recording + Comparison Controls */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {isRecording ? (
-              <Button
-                variant="danger"
-                size="md"
-                onClick={stopRecording}
-                className="w-full sm:w-auto"
-              >
-                <Square className="size-4 fill-current" aria-hidden="true" />
-                <span>Stop Recording</span>
-              </Button>
-            ) : (
-              <Button
-                variant={activeRecording ? "outline" : "primary"}
-                size="md"
-                onClick={() => void startRecording()}
-                className="w-full sm:w-auto"
-              >
-                <Mic className="size-4" aria-hidden="true" />
-                <span>
-                  {activeRecording ? "Re-record Voice" : "Record My Voice"}
-                </span>
-              </Button>
-            )}
-
-            {activeRecording && !isRecording ? (
-              <>
-                <Button
-                  variant={
-                    playbackPhase === "playing_native" ? "primary" : "secondary"
-                  }
-                  size="md"
-                  onClick={() => void handlePlayNativeSingle()}
-                >
-                  <Volume2 className="size-4" aria-hidden="true" />
-                  <span>
-                    {playbackPhase === "playing_native"
-                      ? "Stop Native"
-                      : "Play Native"}
-                  </span>
-                </Button>
-
-                <Button
-                  variant={
-                    playbackPhase === "playing_mine" ? "primary" : "secondary"
-                  }
-                  size="md"
-                  onClick={() => void handlePlayMine()}
-                >
-                  <Play className="size-4" aria-hidden="true" />
-                  <span>
-                    {playbackPhase === "playing_mine"
-                      ? "Stop Mine"
-                      : "Play Mine"}
-                  </span>
-                </Button>
-
-                <Button
-                  variant={isComparing ? "danger" : "accent"}
-                  size="md"
-                  onClick={() => void handleCompareBackToBack()}
-                >
-                  <ArrowLeftRight className="size-4" aria-hidden="true" />
-                  <span>
-                    {isComparing ? "Stop Compare" : "Compare Back-to-Back"}
-                  </span>
-                </Button>
-
-                <Button
-                  variant="ghost"
-                  size="md"
-                  onClick={handleClearRecording}
-                  aria-label="Clear recording"
-                >
-                  <RotateCcw className="size-4" aria-hidden="true" />
-                  <span>Clear</span>
-                </Button>
-              </>
             ) : null}
-          </div>
 
-          {/* Evaluate with AI Coach Trigger */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => (isRecording ? stopRecording() : void startRecording())}
+              className="group flex cursor-pointer flex-col items-center gap-2 text-sm font-semibold text-ink"
+            >
+              <span
+                className={cn(
+                  "flex size-16 items-center justify-center rounded-full shadow-md transition-colors",
+                  isRecording
+                    ? "bg-danger text-white"
+                    : activeRecording
+                      ? "border border-border-strong bg-surface text-ink group-hover:bg-surface-muted"
+                      : "bg-primary text-primary-foreground group-hover:bg-primary-hover",
+                )}
+              >
+                {isRecording ? (
+                  <Square className="size-6 fill-current" aria-hidden="true" />
+                ) : (
+                  <Mic className="size-7" aria-hidden="true" />
+                )}
+              </span>
+              {isRecording
+                ? `Stop (${formatTimestamp(recordingSeconds)})`
+                : activeRecording
+                  ? "Record again"
+                  : "Now say it yourself"}
+            </button>
+
+            {/* 3. Compare */}
+            {activeRecording && !isRecording ? (
+              <div className="w-full space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant={playbackPhase === "playing_mine" ? "danger" : "secondary"}
+                    onClick={() => void handlePlayMine()}
+                  >
+                    <Play className="size-4" aria-hidden="true" />
+                    {playbackPhase === "playing_mine" ? "Stop" : `My voice (${activeRecording.durationSec}s)`}
+                  </Button>
+                  <Button
+                    variant={isComparing ? "danger" : "secondary"}
+                    onClick={() => void handleCompareBackToBack()}
+                  >
+                    <ArrowLeftRight className="size-4" aria-hidden="true" />
+                    {playbackPhase === "comparing_native"
+                      ? "Stop (1/2)"
+                      : playbackPhase === "comparing_mine"
+                        ? "Stop (2/2)"
+                        : "Compare both"}
+                  </Button>
+                </div>
+                <Button
+                  size="lg"
+                  className="w-full"
+                  disabled={evaluating}
+                  onClick={() => void handleEvaluatePronunciation(true)}
+                >
+                  {evaluating ? (
+                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="size-4" aria-hidden="true" />
+                  )}
+                  {evaluating ? "Checking…" : "Check my pronunciation"}
+                </Button>
+                <Button variant="ghost" size="sm" className="w-full" onClick={handleClearRecording}>
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                  Delete recording
+                </Button>
+              </div>
+            ) : null}
+
+            {!activeRecording && !isRecording ? (
               <Button
-                variant="primary"
-                size="md"
-                disabled={evaluating || isRecording || !activeRecording}
-                onClick={() => void handleEvaluatePronunciation(true)}
+                variant="ghost"
+                disabled={evaluating}
+                onClick={() => void handleEvaluatePronunciation(false)}
               >
                 {evaluating ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                    <span>Evaluating Pronunciation...</span>
-                  </>
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 ) : (
-                  <>
-                    <Sparkles className="size-4" aria-hidden="true" />
-                    <span>Evaluate My Pronunciation</span>
-                  </>
-                )}
-              </Button>
-
-              {!activeRecording ? (
-                <Button
-                  variant="soft"
-                  size="md"
-                  disabled={evaluating || isRecording}
-                  onClick={() => void handleEvaluatePronunciation(false)}
-                >
                   <Sparkles className="size-4" aria-hidden="true" />
-                  <span>Analyze Sentence Tips</span>
-                </Button>
-              ) : null}
-            </div>
-
-            <ArText as="span" className="text-xs text-ink-muted">
-              تقييم فوري للنبرة والربط ومخارج الحروف بالعامية المصرية
-            </ArText>
+                )}
+                Tips for this line
+              </Button>
+            ) : null}
           </div>
         </CardContent>
       </Card>
