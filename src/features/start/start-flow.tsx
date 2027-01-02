@@ -58,7 +58,7 @@ export function StartFlow() {
             />
           ) : null}
         </div>
-        <Link href="/" aria-label="Close" className={buttonVariants({ variant: "ghost", size: "icon" })}>
+        <Link href="/" replace aria-label="Close" className={buttonVariants({ variant: "ghost", size: "icon" })}>
           <X className="size-5" aria-hidden="true" />
         </Link>
       </div>

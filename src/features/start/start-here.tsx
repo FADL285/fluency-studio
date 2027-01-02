@@ -42,9 +42,9 @@ export function StartHere({ level, dueCards, pathLesson, courseHome, onAddWord }
         <Step
           number={2}
           state={hasWords ? "done" : needsLevel ? "later" : "now"}
-          href={lesson.href}
-          title={hasWords ? "First words added" : needsLevel ? "Do your first lesson" : lesson.title}
-          ar={hasWords ? "تقدر ترجع للدرس وتكمله" : courseLesson ? "اكتب كلمات الدرس أو استورد صفحته" : "قاعدة وكام كلمة، وضيف كلماته للمراجعة"}
+          href={hasWords && !courseLesson ? "/learn?tab=path" : lesson.href}
+          title={hasWords ? "Added to your review" : needsLevel ? "Do your first lesson" : lesson.title}
+          ar={hasWords ? "تقدر ترجع لدروسك في أي وقت" : courseLesson ? "اكتب كلمات الدرس أو استورد صفحته" : "قاعدة وكام كلمة، وضيف كلماته للمراجعة"}
         />
         <Step
           number={3}

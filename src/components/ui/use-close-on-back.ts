@@ -9,7 +9,7 @@ interface CloseWatcherLike {
 }
 interface BrowserWithClosing {
   CloseWatcher?: new () => CloseWatcherLike;
-  navigation?: EventTarget;
+  navigation?: EventTarget & { currentEntry?: { index: number } | null };
 }
 
 type Close = () => void;
@@ -17,10 +17,16 @@ type Close = () => void;
 /** What is open now, the one on top last. */
 const openLayers: Close[] = [];
 
-/** Browser Back (or Forward) while something is open: close it and stay on the page. */
+/** Browser Back while something is open: close it and stay on the page. Forward leaves as usual. */
 function handleNavigate(event: Event) {
-  if ((event as Event & { navigationType?: string }).navigationType !== "traverse") return;
-  if (event.cancelable) {
+  const { navigationType, destination } = event as Event & {
+    navigationType?: string;
+    destination?: { index: number };
+  };
+  if (navigationType !== "traverse") return;
+  const here = (window as unknown as BrowserWithClosing).navigation?.currentEntry?.index ?? 0;
+  const isForward = (destination?.index ?? -1) > here;
+  if (event.cancelable && !isForward) {
     event.preventDefault();
     openLayers.at(-1)?.();
   } else {

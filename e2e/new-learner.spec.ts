@@ -55,3 +55,11 @@ test("a level that could not be saved can be tried again", async ({ page }) => {
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("link", { name: "Start the lesson" })).toHaveAttribute("href", "/learn/gen-b1-1");
 });
+
+test("adding a lesson's words again does not count as looking them up", async ({ page }) => {
+  const word = { term: "keepsake", primaryMeaningAr: "تذكار", repeatable: true };
+  const first = await (await page.request.post("/api/vocab", { data: word })).json();
+  const again = await (await page.request.post("/api/vocab", { data: word })).json();
+  expect(again.item.id).toBe(first.item.id);
+  expect(again.item.lookupStruggleCount).toBe(0);
+});

@@ -82,7 +82,8 @@ export function LevelResult({ level, onChange }: { level: CefrLevel; onChange: (
         </Link>
       ) : null}
       {state === "saved" && !dailySummary?.courseHome?.continueLesson ? (
-        <FirstLesson lesson={dailySummary?.pathLesson ?? null} />
+        // A plan from before the change can still hold the old level's lesson.
+        <FirstLesson lesson={dailySummary?.pathLesson?.cefrLevel === level ? dailySummary.pathLesson : null} />
       ) : null}
     </>
   );

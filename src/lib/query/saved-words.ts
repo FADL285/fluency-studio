@@ -14,9 +14,12 @@ export type NewWord = Omit<IncomingVocabPayload, "id" | "typedTerm" | "primaryMe
 
 /**
  * Saves a word from any screen and tells the rest of the app, so Today and Review count it at once.
- * Throws an Error with a message to show.
+ * With `repeatable`, a word that is saved already keeps its review date. Throws an Error with a message to show.
  */
-export async function saveWordToReview(word: NewWord): Promise<CaptureResponse> {
+export async function saveWordToReview(
+  word: NewWord,
+  { repeatable = false }: { repeatable?: boolean } = {},
+): Promise<CaptureResponse> {
   let response: Response;
   try {
     response = await fetch("/api/vocab", {
@@ -24,7 +27,7 @@ export async function saveWordToReview(word: NewWord): Promise<CaptureResponse> 
       // Long enough for the AI to write a missing meaning, so a stalled request can be tried again.
       signal: AbortSignal.timeout(45_000),
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(word),
+      body: JSON.stringify({ ...word, repeatable }),
     });
   } catch {
     throw new Error("No connection. Try again.");

@@ -23,6 +23,7 @@ import { InteractiveText } from "@/components/interactive-text/interactive-text"
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { PendingExplanation } from "@/components/layout/pending-explanation";
 import { useStudioSession } from "@/components/layout/studio-session";
+import { knownLevel } from "@/lib/levels";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -125,7 +126,7 @@ export function FsrsPlayer(props: FsrsPlayerProps) {
 
 function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }: FsrsPlayerProps & { userId: string }) {
   const prefersReducedMotion = useReducedMotion();
-  const { dailySummary, openQuickCapture } = useStudioSession();
+  const { dailySummary, profile, openQuickCapture } = useStudioSession();
   const isScoped = Boolean(scope?.lessonId || scope?.courseId);
   const [editing, setEditing] = React.useState<VocabItemDto | null>(null);
 
@@ -450,7 +451,13 @@ function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }:
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
               <Link
-                href={dailySummary?.pathLesson ? `/learn/${dailySummary.pathLesson.unitId}` : "/start"}
+                href={
+                  dailySummary?.pathLesson
+                    ? `/learn/${dailySummary.pathLesson.unitId}`
+                    : knownLevel(profile?.cefrBySkill)
+                      ? "/learn?tab=path"
+                      : "/start"
+                }
                 className={buttonVariants({ variant: "primary" })}
               >
                 Start with a lesson

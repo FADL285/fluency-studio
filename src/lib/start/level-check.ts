@@ -52,10 +52,10 @@ export const LEVEL_QUESTIONS: LevelQuestion[] = [
   {
     id: "b2-3",
     level: "B2",
-    text: "The meeting has been put off until Monday.",
-    prompt: "What happened to the meeting?",
-    options: ["It was cancelled", "It will be later than planned", "It already took place", "It moved online"],
-    answer: "It will be later than planned",
+    text: "We barely made it to the airport on time.",
+    prompt: "What happened?",
+    options: ["They arrived very early", "They were almost late", "They missed their flight", "They never left home"],
+    answer: "They were almost late",
   },
 
   {
@@ -84,9 +84,9 @@ export const LEVEL_QUESTIONS: LevelQuestion[] = [
   {
     id: "c2-1",
     level: "C2",
-    prompt: "Had it not been for her advice, I ___ the wrong job now.",
-    options: ["will be doing", "would be doing", "had been doing", "am doing"],
-    answer: "would be doing",
+    prompt: "Try ___ he might, he couldn't get the door open.",
+    options: ["like", "so", "as", "even"],
+    answer: "as",
   },
   {
     id: "c2-2",

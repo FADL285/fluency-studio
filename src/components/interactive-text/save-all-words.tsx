@@ -21,11 +21,14 @@ export function SaveAllWords({ words }: { words: NewWord[] }) {
     let count = 0;
     try {
       for (const word of missing) {
-        await saveWordToReview(word);
-        count += 1;
+        // Safe to send again: the list of saved words can be missing, or a reply can get lost.
+        const saved = await saveWordToReview(word, { repeatable: true });
+        if (saved.status === "created") count += 1;
         setAdded((terms) => new Set(terms).add(word.term));
       }
-      toast.success(`${count} ${count === 1 ? "word" : "words"} added to your review`);
+      toast.success(
+        count > 0 ? `${count} ${count === 1 ? "word" : "words"} added to your review` : "These words are in your review already",
+      );
     } catch (error) {
       toast.error((error as Error).message);
     } finally {
