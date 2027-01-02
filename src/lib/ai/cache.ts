@@ -35,7 +35,7 @@ export interface ExecuteWithCacheAndFallbackResult<T> {
 /**
  * Detects HTTP 429 / RESOURCE_EXHAUSTED / quota errors so we can immediately retry on the lite model.
  */
-function isRateLimitError(error: unknown): boolean {
+export function isRateLimitError(error: unknown): boolean {
   if (!error || typeof error !== "object") {
     return typeof error === "string" && /429|resource_exhausted/i.test(error);
   }

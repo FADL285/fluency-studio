@@ -53,19 +53,6 @@ export interface IeltsAttemptDto {
   createdAt: string;
 }
 
-export interface AssistantMessageDto {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  suggestedVocab?: Array<{
-    term: string;
-    meaningAr: string;
-    exampleEn: string;
-  }>;
-  citations?: string[];
-  createdAt: string;
-}
-
 export interface WeaknessInsightDto {
   id: string;
   category: "grammar" | "pronunciation" | "ielts" | "vocab";
@@ -98,6 +85,8 @@ export interface BandEstimatorDto {
 export interface AssistantSnapshotSummary {
   /** Null until the learner picks a level or takes a test. */
   overallCefr: CefrLevel | null;
+  /** False while the band is a starting guess: no attempt or level test yet. */
+  hasBandEvidence: boolean;
   estimatedIeltsBand: number;
   targetIeltsBand: number;
   ieltsTrack: IeltsTrack;

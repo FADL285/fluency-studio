@@ -7,7 +7,7 @@ import { BottomNav } from "@/components/layout/bottom-nav";
 import { QuickCaptureSheet } from "@/components/layout/quick-capture-sheet";
 import { TopBar } from "@/components/layout/top-bar";
 import { useResendListening } from "@/features/media/use-listening-time";
-import { RagTutorDrawer } from "@/features/assistant/rag-tutor-drawer";
+import { TutorDrawer } from "@/features/assistant/tutor-drawer";
 import {
   ACTIVE_USER_KEY,
   QueryProvider,
@@ -241,13 +241,7 @@ function StudioShell({
         }}
       />
 
-      <RagTutorDrawer
-        open={tutorOpen}
-        onOpenChange={setTutorOpen}
-        onVocabSaved={() => {
-          loadSession();
-        }}
-      />
+      <TutorDrawer open={tutorOpen} onOpenChange={setTutorOpen} />
     </StudioSessionContext.Provider>
   );
 }

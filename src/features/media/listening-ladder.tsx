@@ -13,7 +13,6 @@ import {
   Ear,
   Eye,
   EyeOff,
-  FileText,
   Headphones,
   HelpCircle,
   Loader2,
@@ -48,15 +47,23 @@ import {
   type ConnectedSpeechPattern,
   type DictationDiffResult,
 } from "@/lib/media/dictation";
+import { mediaKind } from "@/lib/media/playback";
 import type {
   MediaItemDto,
   MediaQuizQuestionDto,
 } from "@/lib/media/types";
 import type { AccentPreference } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
+import { MEDIA_KINDS } from "./media-kinds";
 import { YOUTUBE_ORIGIN, useMediaPlayer } from "./use-media-player";
 
-type StudioModeTab = "ladder" | "dictation" | "quiz" | "shadowing";
+const STUDY_MODES = [
+  { value: "ladder", label: "Listen", Icon: Headphones },
+  { value: "dictation", label: "Dictation", Icon: Ear },
+  { value: "quiz", label: "Quiz", Icon: HelpCircle },
+  { value: "shadowing", label: "Shadowing", Icon: Mic },
+] as const;
+type StudyMode = (typeof STUDY_MODES)[number]["value"];
 type LadderStep = 1 | 2 | 3;
 
 const PLAYBACK_SPEEDS = [0.75, 0.85, 1.0, 1.15] as const;
@@ -66,20 +73,6 @@ function formatTimecode(sec: number): string {
   const mins = Math.floor(safe / 60);
   const rem = safe % 60;
   return `${mins}:${String(rem).padStart(2, "0")}`;
-}
-
-function SourceTypeIcon({
-  sourceType,
-}: {
-  sourceType: MediaItemDto["sourceType"];
-}) {
-  if (sourceType === "youtube") {
-    return <PlayCircle className="size-3" aria-hidden="true" />;
-  }
-  if (sourceType === "podcast") {
-    return <Headphones className="size-3" aria-hidden="true" />;
-  }
-  return <FileText className="size-3" aria-hidden="true" />;
 }
 
 interface QuizQuestionListProps {
@@ -188,15 +181,22 @@ function QuizQuestionList({
 
 export interface ListeningLadderProps {
   item: MediaItemDto;
+  /** The tab it opens on: one of the study modes. */
+  initialMode?: string;
 }
 
-export function ListeningLadder({ item }: ListeningLadderProps) {
+export function ListeningLadder({ item, initialMode }: ListeningLadderProps) {
+  const kind = MEDIA_KINDS[mediaKind(item)];
   const segments = item.segments;
   const preferredAccent: AccentPreference =
     item.accent === "UK" ? "UK" : "US";
 
   // Top-level studio mode tabs
-  const [activeTab, setActiveTab] = React.useState<StudioModeTab>("ladder");
+  const [activeTab, setActiveTab] = React.useState<StudyMode>(
+    STUDY_MODES.find(({ value }) => value === initialMode)?.value ?? "ladder",
+  );
+  /** The video beside a drill, once it was asked for. */
+  const [videoOpen, setVideoOpen] = React.useState(false);
 
   // 3-Step Listening Ladder state
   const [ladderStep, setLadderStep] = React.useState<LadderStep>(1);
@@ -207,6 +207,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
   >({});
 
   const {
+    source,
     isPlaying,
     currentTimeSec,
     totalDurationSec,
@@ -370,9 +371,9 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
   const currentDictationSegment = segments[dictationSegIdx];
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+    <div data-page-actions="true" className="mx-auto flex max-w-5xl flex-col gap-5">
       {/* Breadcrumb & Header */}
-      <header className="space-y-3 border-b border-border pb-5">
+      <header className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/media"
@@ -383,9 +384,9 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
           </Link>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="primary" className="gap-1 capitalize">
-              <SourceTypeIcon sourceType={item.sourceType} />
-              {item.sourceType}
+            <Badge variant="primary" className="gap-1">
+              <kind.Icon className="size-3" aria-hidden="true" />
+              {kind.label}
             </Badge>
             <Badge variant="mono">{item.cefrLevel}</Badge>
             {item.accent ? (
@@ -398,10 +399,10 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
           </div>
         </div>
 
-        <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+        <h1 className="font-display text-xl font-bold tracking-tight text-ink sm:text-3xl">
           <EnText>{item.title}</EnText>
         </h1>
-        {item.creatorName ? (
+        {item.creatorName && activeTab !== "shadowing" ? (
           <p className="text-xs text-ink-muted">
             Source: <span className="font-semibold text-ink">{item.creatorName}</span>
             {item.sourceUrl ? (
@@ -414,7 +415,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                   rel="noreferrer"
                   className="text-primary underline-offset-2 hover:underline"
                 >
-                  Open Original
+                  {kind === MEDIA_KINDS.drill ? "Related page" : "Open original"}
                 </a>
               </>
             ) : null}
@@ -422,9 +423,9 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
         ) : null}
       </header>
 
-      {/* Synced Media Player Surface */}
-      <Card className="overflow-hidden border-border-strong/70">
-        {item.sourceType === "youtube" && item.youtubeVideoId ? (
+      {/* Shadowing has its own sound buttons. Hidden, not removed: a video must still say it paused. */}
+      <Card className={cn("overflow-hidden", activeTab === "shadowing" && source === "voice" && "hidden")}>
+        {item.youtubeVideoId && (source === "video" || videoOpen) ? (
           <div className="aspect-video w-full bg-black">
             <iframe
               ref={iframeRef}
@@ -450,53 +451,45 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
           />
         ) : null}
 
-        {/* Sticky / Unified Playback Speed & 5s Rewind Controls */}
-        <CardContent className="sticky top-0 z-20 flex flex-col gap-3 border-t border-border/80 bg-surface/95 p-4 backdrop-blur-md">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                onClick={toggle}
-                aria-label={isPlaying ? "Pause playback" : "Play media audio"}
-                className="gap-2"
-              >
-                {isPlaying ? (
-                  <Pause className="size-4" aria-hidden="true" />
-                ) : (
-                  <Play className="size-4" aria-hidden="true" />
-                )}
-                {isPlaying ? "Pause" : "Play Audio"}
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="md"
-                onClick={rewind}
-                aria-label="Rewind 5 seconds"
-                className="gap-1.5 font-mono text-xs"
-              >
-                <RotateCcw className="size-3.5" aria-hidden="true" />
-                -5s
-              </Button>
-
-              <span className="font-mono text-xs text-ink-muted">
-                {formatTimecode(currentTimeSec)} /{" "}
-                {formatTimecode(totalDurationSec)}
-              </span>
-            </div>
-
-            {/* Playback Speed Controls */}
-            <div
-              className="flex flex-wrap items-center gap-1.5"
-              role="group"
-              aria-label="Playback speed"
+        <CardContent className="flex flex-col gap-4 p-4 sm:p-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggle}
+              aria-label={isPlaying ? "Pause playback" : "Play media audio"}
+              className="flex size-14 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-colors hover:bg-primary-hover"
             >
-              <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Speed
-              </span>
+              {isPlaying ? (
+                <Pause className="size-6 fill-current" aria-hidden="true" />
+              ) : (
+                <Play className="size-6 translate-x-0.5 fill-current" aria-hidden="true" />
+              )}
+            </button>
+
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-sm font-semibold text-ink">
+                  Line {activeLine + 1} of {segments.length || 1}
+                </span>
+                <span className="font-mono text-xs text-ink-muted">
+                  {formatTimecode(currentTimeSec)} / {formatTimecode(totalDurationSec)}
+                </span>
+              </div>
+              <Progress value={currentTimeSec} max={totalDurationSec} label="Media playback progress" />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={rewind}
+              aria-label="Rewind 5 seconds"
+              className="inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full border border-border-strong px-2 font-mono text-xs text-ink transition-colors hover:bg-surface-muted sm:flex-none sm:px-4"
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              -5s
+            </button>
+            <div className="flex flex-[4] gap-1.5 sm:flex-none" role="group" aria-label="Playback speed">
               {PLAYBACK_SPEEDS.map((speed) => (
                 <button
                   key={speed}
@@ -504,23 +497,32 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                   aria-pressed={playbackSpeed === speed}
                   onClick={() => setSpeed(speed)}
                   className={cn(
-                    "min-h-9 cursor-pointer rounded-full border px-2.5 py-1 font-mono text-xs font-medium transition-colors",
+                    "min-h-11 flex-1 cursor-pointer rounded-full border px-1 font-mono text-xs font-medium transition-colors sm:px-4",
                     playbackSpeed === speed
                       ? "border-primary bg-primary-soft text-primary"
                       : "border-border bg-surface-muted text-ink-muted hover:text-ink",
                   )}
                 >
-                  {speed.toFixed(2).replace(/\.00$/, ".0")}x
+                  {speed}x
                 </button>
               ))}
             </div>
           </div>
 
-          <Progress
-            value={currentTimeSec}
-            max={totalDurationSec}
-            label="Media playback progress"
-          />
+          {source === "voice" ? (
+            <div className="space-y-2 border-t border-border pt-3">
+              <ArText as="p" className="text-xs text-ink-muted">
+                ده تمرين صوت: جهازك هو اللي بيقرا الجمل.
+                {item.youtubeVideoId ? " وفيه فيديو عن نفس الموضوع، بس كلامه مختلف عن الجمل دي." : null}
+              </ArText>
+              {item.youtubeVideoId && !videoOpen ? (
+                <Button variant="outline" size="sm" onClick={() => setVideoOpen(true)}>
+                  <PlayCircle className="size-4" aria-hidden="true" />
+                  Watch the related video
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -529,47 +531,42 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
         value={activeTab}
         onValueChange={(next) => {
           stop();
-          setActiveTab(next as StudioModeTab);
+          setActiveTab(next as StudyMode);
         }}
       >
-        <TabsList aria-label="Media study modes">
-          <TabsTrigger value="ladder">
-            <Headphones className="size-4" aria-hidden="true" />
-            3-Step Listening Ladder
-          </TabsTrigger>
-          <TabsTrigger value="dictation">
-            <Ear className="size-4" aria-hidden="true" />
-            Dictation Mode
-          </TabsTrigger>
-          <TabsTrigger value="quiz">
-            <HelpCircle className="size-4" aria-hidden="true" />
-            Auto-Quiz
-          </TabsTrigger>
-          <TabsTrigger value="shadowing">
-            <Mic className="size-4" aria-hidden="true" />
-            Shadowing Studio
-          </TabsTrigger>
+        {/* All four fit a phone: a tab off the screen is a tab nobody finds. */}
+        <TabsList aria-label="Media study modes" className="grid grid-cols-4 gap-0">
+          {STUDY_MODES.map(({ value, label, Icon }) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className="flex-col gap-1 px-1 text-xs sm:flex-row sm:gap-1.5 sm:text-sm"
+            >
+              <Icon className="size-5 sm:size-4" aria-hidden="true" />
+              {label}
+            </TabsTrigger>
+          ))}
         </TabsList>
 
         {/* TAB 1: 3-Step Listening Ladder */}
         <TabsContent value="ladder" className="space-y-5 pt-2">
           {/* Stepper Bar */}
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-3 gap-2">
             {(
               [
                 {
                   step: 1 as LadderStep,
-                  title: "Step 1 · Blind Listen",
+                  title: "1 · Listen",
                   desc: "Zero subtitles — train your raw ear first",
                 },
                 {
                   step: 2 as LadderStep,
-                  title: "Step 2 · Comprehension",
+                  title: "2 · Check",
                   desc: "Test what you caught before reading",
                 },
                 {
                   step: 3 as LadderStep,
-                  title: "Step 3 · Reveal & Decode",
+                  title: "3 · Read",
                   desc: "Synced transcript + fast speech reductions",
                 },
               ] as const
@@ -582,7 +579,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                   aria-pressed={active}
                   onClick={() => setLadderStep(s.step)}
                   className={cn(
-                    "flex min-h-14 cursor-pointer flex-col items-start rounded-2xl border p-3.5 text-left transition-colors",
+                    "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-2xl border p-2 text-center transition-colors sm:items-start sm:p-3.5 sm:text-left",
                     active
                       ? "border-primary bg-primary-soft/70 text-ink"
                       : "border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink",
@@ -590,13 +587,13 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                 >
                   <span
                     className={cn(
-                      "text-xs font-bold uppercase tracking-wider",
+                      "text-sm font-bold",
                       active ? "text-primary" : "text-ink-muted",
                     )}
                   >
                     {s.title}
                   </span>
-                  <span className="mt-0.5 text-xs text-ink-muted">
+                  <span className="mt-0.5 hidden text-xs text-ink-muted sm:block">
                     {s.desc}
                   </span>
                 </button>
@@ -608,34 +605,18 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
           {ladderStep === 1 ? (
             <Card className="border-primary/25 bg-gradient-to-br from-surface via-surface to-primary-soft/30">
               <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Badge variant="primary" className="gap-1">
-                    <EyeOff className="size-3" aria-hidden="true" />
-                    Step 1 · Zero Subtitles Mode
-                  </Badge>
-                  <Badge variant="mono">
-                    Segment {activeLine + 1} / {segments.length || 1}
-                  </Badge>
-                </div>
-                <CardTitle className="text-xl">
-                  Blind Listen — Pure Ear Training
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <EyeOff className="size-4 text-primary" aria-hidden="true" />
+                  Listen without reading
                 </CardTitle>
-                <CardDescription>
-                  The transcript is intentionally hidden so your brain stops
-                  relying on reading English subtitles.
-                </CardDescription>
+                <ArText as="p" className="text-sm text-ink-muted">
+                  اسمع المقطع من غير ما تشوف ولا كلمة. لو حتة فاتتك اضغط{" "}
+                  <EnText className="font-mono font-bold">-5s</EnText> أو بطّأ السرعة لـ{" "}
+                  <EnText className="font-mono font-bold">0.85x</EnText> واسمعها تاني.
+                </ArText>
               </CardHeader>
 
               <CardContent className="space-y-5">
-                <div className="rounded-2xl border border-primary/20 bg-primary-soft/50 p-4">
-                  <ArText as="p" className="text-sm font-medium text-ink">
-                    اسمع المقطع من غير ما تشوف ولا كلمة. لو حتة فاتتك اضغط{" "}
-                    <EnText className="font-mono font-bold">-5s</EnText> أو بطّأ
-                    السرعة لـ <EnText className="font-mono font-bold">0.85x</EnText>{" "}
-                    واسمعها مرتين قبل ما تروح للخطوة التانية.
-                  </ArText>
-                </div>
-
                 {/* Segment Progress Chips WITHOUT revealing any English words */}
                 <div className="flex flex-wrap gap-2">
                   {segments.map((seg, idx) => (
@@ -656,27 +637,15 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                   ))}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={rewind}
-                    className="gap-1.5"
-                  >
-                    <RotateCcw className="size-4" aria-hidden="true" />
-                    Rewind 5s
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={() => setLadderStep(2)}
-                    className="gap-2"
-                  >
-                    Next: Comprehension Check
-                    <ArrowRight className="size-4" aria-hidden="true" />
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => setLadderStep(2)}
+                  className="w-full sm:w-auto"
+                >
+                  Next: check what you understood
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Button>
               </CardContent>
             </Card>
           ) : null}
@@ -710,7 +679,7 @@ export function ListeningLadder({ item }: ListeningLadderProps) {
                 {step2Questions.length === 0 ? (
                   <div className="rounded-xl border border-border bg-surface-muted/50 p-4 text-sm text-ink-muted">
                     No pre-seeded check questions for this custom clip yet — jump
-                    to Step 3 or open the Auto-Quiz tab to generate questions
+                    to Step 3 or open the Quiz tab to generate questions
                     instantly.
                   </div>
                 ) : (

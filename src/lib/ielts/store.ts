@@ -12,7 +12,6 @@ import {
   type BenchmarkDueStatus,
 } from "@/lib/ielts/scoring";
 import type {
-  AssistantMessageDto,
   BandEstimatorDto,
   BenchmarkTestDto,
   IeltsAttemptDto,
@@ -21,39 +20,6 @@ import type {
 import { DEFAULT_CEFR_BY_SKILL } from "@/lib/levels";
 import { getSpeakingOverviewForUser } from "@/lib/speaking/store";
 import type { CefrLevel, IeltsTrack } from "@/lib/types/domain";
-
-
-
-/** Seed thread for Local Demo Mode. Also used by assistant.ts. */
-export function createSeededAssistantMessages(): AssistantMessageDto[] {
-  const now = new Date(Date.now() - 2 * 3_600_000).toISOString();
-  return [
-    {
-      id: "seed-assistant-welcome",
-      role: "assistant",
-      content:
-        "أهلاً يا بطل! أنا الكوتش الشخصي بتاعك في Fluency Studio. شايف من بياناتك إن مستواك العام B2 وسكور الـ IELTS التقديري 7.0 (وهدفك 8.0)، بس آخر امتحان EF SET كان من 34 يوم وكمان عندنا كام كلمة زي figure out و bottleneck محتاجين تلميع. اسألني أي سؤال عن غلطاتك أو خطتك للـ Band 8!",
-      citations: [
-        "Profile: B2 · IELTS 7.0 → 8.0",
-        "Benchmark: EF SET C1 (34d ago · due)",
-        "Vocab Struggle: figure out (2x), bottleneck (1x)",
-      ],
-      suggestedVocab: [
-        {
-          term: "bottleneck",
-          meaningAr: "عنق الزجاجة / النقطة اللي معطلة الشغل",
-          exampleEn: "Indexing that table removed our main performance bottleneck.",
-        },
-        {
-          term: "barring",
-          meaningAr: "ما لم يحدث / باستثناء لو حصل مانع",
-          exampleEn: "Barring any last-minute bugs, we'll ship on Thursday.",
-        },
-      ],
-      createdAt: now,
-    },
-  ];
-}
 
 // ============================================================================
 // Benchmarks Repository

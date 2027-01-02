@@ -7,7 +7,12 @@ export const metadata: Metadata = { title: "Media" };
 
 export const dynamic = "force-dynamic";
 
-export default async function MediaPage() {
+export default async function MediaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string | string[] }>;
+}) {
+  const { mode } = await searchParams;
   const user = await getCurrentUser();
   const catalog = await listMediaLibrary({
     userId: user?.id ?? DEMO_USER.id,
@@ -19,6 +24,7 @@ export default async function MediaPage() {
       podcastFeeds={catalog.podcastFeeds}
       youtubeChannels={catalog.youtubeChannels}
       initialSubscribedFeedIds={catalog.subscribedFeedIds}
+      shadowing={mode === "shadowing"}
     />
   );
 }

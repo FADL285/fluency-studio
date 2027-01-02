@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { ChevronRight, Repeat } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DailyJournal } from "@/features/speaking/daily-journal";
 import { VoiceCoach } from "@/features/speaking/voice-coach";
@@ -32,6 +34,20 @@ export function SpeakView() {
             </TabsTrigger>
           ))}
         </TabsList>
+
+        {talking ? null : (
+          <Link
+            href="/media?mode=shadowing"
+            className="flex min-h-14 items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-2.5 transition-colors hover:bg-surface-muted"
+          >
+            <Repeat className="size-5 shrink-0 text-primary" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-ink">Shadowing</span>
+              <span className="block text-xs text-ink-muted">Hear a line, repeat it, compare your voice</span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
+          </Link>
+        )}
 
         <TabsContent value="talk" className="pt-2">
           <VoiceCoach
