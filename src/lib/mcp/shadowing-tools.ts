@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { fail, ok } from "@/lib/mcp/answer";
 import { getKnownLevel } from "@/lib/profile/known-level";
-import { getShadowingPlan, MAX_TITLE_LENGTH, saveShadowingPractice } from "@/lib/speaking/shadowing-practice";
+import { getShadowingPlan, MAX_LINE_LENGTH, MAX_TITLE_LENGTH, saveShadowingPractice } from "@/lib/speaking/shadowing-practice";
 
 const HOW_TO_SHADOW = [
   "If the learner is typing, show the lines as a short numbered list with their Arabic meaning, translating into Egyptian Arabic where meaningAr is null. Then tell them in one Egyptian Arabic sentence to open voice mode in this same chat and say \"start\". Add nothing else.",
@@ -57,14 +57,14 @@ export function registerShadowingTools(server: McpServer, userId: string): void 
     {
       title: "Save a Shadowing Practice",
       description:
-        "Save a shadowing practice you just had with the learner. Its minutes count toward their daily goal, sounds they missed go to Speak > Sounds, and lines marked again come first next time. Call it once, at the end, only for lines they really said aloud. Don't also call save_speaking_session for it.",
+        "Save a shadowing practice you just had with the learner. Its minutes count toward their daily goal, sounds they missed go to Speak > Sounds, and lines marked again come first next time. Call it once, at the end, only for lines they really said aloud. If they go on with the same set after you saved it, send only the new lines, minutes and sounds. Don't also call save_speaking_session for it.",
       inputSchema: z.object({
-        practiceId: z.string().trim().min(1).max(100).optional().describe("The practiceId from get_shadowing_plan."),
+        practiceId: z.string().trim().min(1).max(100).describe("The practiceId from get_shadowing_plan, the same one when you retry."),
         title: z.string().trim().min(1).max(MAX_TITLE_LENGTH).describe("The title from get_shadowing_plan."),
         lines: z
           .array(
             z.object({
-              text: z.string().trim().min(1).max(500).describe("The line, exactly as get_shadowing_plan gave it."),
+              text: z.string().trim().min(1).max(MAX_LINE_LENGTH).describe("The line, exactly as get_shadowing_plan gave it."),
               result: z.enum(["clear", "again"]).describe("clear if it came out right in the end, again if not."),
             }),
           )

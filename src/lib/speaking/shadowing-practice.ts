@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { studyDayKey } from "@/lib/daily-plan/study-day";
+import { MISTAKE_NOTE } from "@/lib/capture/capture-service";
 import { getDb, schema } from "@/lib/db";
 import { normalizeLemma } from "@/lib/fsrs/dedup";
 import { maskTermInSentence } from "@/lib/fsrs/recall-prompts";
@@ -25,6 +25,8 @@ const MAX_MISTAKES = 2;
 const MAX_MEDIA_CHOICES = 20;
 /** The longest title a practice is saved under. */
 export const MAX_TITLE_LENGTH = 200;
+/** The longest line a practice can be saved with. */
+export const MAX_LINE_LENGTH = 500;
 /** Practices read to know how each line went last time: months of them, a few short rows each. */
 const RECENT_PRACTICES = 200;
 
@@ -52,10 +54,17 @@ type LineResult = "clear" | "again";
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Something to say aloud: a sentence, not a single word, a link or a whole paragraph. */
+/** Something to say aloud: a sentence, not a single word, a link, a note or a whole paragraph. */
 function isSayable(text: string): boolean {
-  const words = oneLine(text).split(" ").length;
-  return words >= 3 && words <= 30 && !/https?:|www\./i.test(text);
+  const line = oneLine(text);
+  const words = line.split(" ").length;
+  return (
+    words >= 3 &&
+    words <= 30 &&
+    line.length <= MAX_LINE_LENGTH &&
+    !line.startsWith(MISTAKE_NOTE) &&
+    !/https?:|www\./i.test(line)
+  );
 }
 
 const LINE_LABEL: Record<LineResult, string> = { clear: "Clear", again: "Again" };
@@ -75,13 +84,11 @@ async function getLastResults(userId: string): Promise<Map<string, { text: strin
     .limit(RECENT_PRACTICES);
   const results = new Map<string, { text: string; result: LineResult }>();
   for (const { transcript } of practices) {
-    // A sentence can come twice in one practice: how it went the last time counts.
-    const inPractice: typeof results = new Map();
     for (const row of transcript.split("\n")) {
       const [, label, text] = /^(Clear|Again): (.+)$/.exec(row) ?? [];
-      if (text) inPractice.set(normalizeLemma(text), { text, result: label === LINE_LABEL.clear ? "clear" : "again" });
+      const key = text && normalizeLemma(text);
+      if (key && !results.has(key)) results.set(key, { text, result: label === LINE_LABEL.clear ? "clear" : "again" });
     }
-    for (const [key, line] of inPractice) if (!results.has(key)) results.set(key, line);
   }
   return results;
 }
@@ -204,8 +211,8 @@ async function planFromStudy(userId: string): Promise<ShadowingPlan> {
 }
 
 export interface ShadowingPracticeInput {
-  /** The plan's, when the assistant sends it. */
-  practiceId?: string;
+  /** The plan's: a retry of the same save has the same one. */
+  practiceId: string;
   title: string;
   lines: { text: string; result: LineResult }[];
   durationSec: number;
@@ -224,17 +231,18 @@ export async function saveShadowingPractice(
 ): Promise<{ alreadySaved: boolean; clear: number; again: string[]; weakSounds: string[] }> {
   const db = getDb();
   const { speakingSessions, userProfile } = schema;
-  const transcript = toTranscript(input.lines);
-  const now = new Date();
-  // With a practiceId, a retry matches by its line results: the assistant may word the summary, minutes or
-  // sounds differently, and other lines or results are more practice. Without one, the day and all of it count.
-  const key = JSON.stringify(input.practiceId ? [userId, input.practiceId, transcript] : [userId, studyDayKey(now), input]);
+  // A sentence can come twice in one practice: how it went the last time counts.
+  const lines = [...new Map(input.lines.map((line) => [normalizeLemma(line.text), line])).values()];
+  const transcript = toTranscript(lines);
+  // A retry matches by its line results: the assistant may word the summary, minutes or sounds
+  // differently. Other lines or results of the same plan are more practice.
+  const key = JSON.stringify([userId, input.practiceId, transcript]);
   const id = `shadowing-${createHash("sha256").update(key).digest("hex")}`;
   const isSaved = async () =>
     (await db.select({ id: speakingSessions.id }).from(speakingSessions).where(eq(speakingSessions.id, id))).length > 0;
   const result = {
-    clear: input.lines.filter((line) => line.result === "clear").length,
-    again: input.lines.filter((line) => line.result === "again").map((line) => oneLine(line.text)),
+    clear: lines.filter((line) => line.result === "clear").length,
+    again: lines.filter((line) => line.result === "again").map((line) => oneLine(line.text)),
     weakSounds: [
       ...new Map(
         input.weakSounds.map(({ phonemeOrPattern }) => [weakSoundKey(phonemeOrPattern), weakSoundName(phonemeOrPattern)]),
@@ -258,7 +266,7 @@ export async function saveShadowingPractice(
         transcript,
         durationSec: Math.max(1, Math.round(input.durationSec)),
         feedbackAr: input.summaryAr,
-        createdAt: now,
+        createdAt: new Date(),
       }),
       ...weakSoundQueries(userId, input.weakSounds),
     ]);

@@ -122,6 +122,9 @@ export async function loadUserVaultSnapshot(userId: string): Promise<{
   };
 }
 
+/** How a context that quotes a mistake starts. It is a note, not an example sentence. */
+export const MISTAKE_NOTE = 'Mistake: "';
+
 /** The vault item that makes a corrected mistake come back in review. */
 export function correctionCard(mistake: {
   userSentence: string;
@@ -141,7 +144,7 @@ export function correctionCard(mistake: {
     cefrLevel: "B2",
     tags: ["correction", errorType, "mcp"],
     sourceType: "speaking",
-    contextSentence: `Mistake: "${userSentence}" → Better: "${correctedSentence}"`,
+    contextSentence: `${MISTAKE_NOTE}${userSentence}" → Better: "${correctedSentence}"`,
   };
 }
 
