@@ -85,7 +85,11 @@ export function QuickCaptureSheet({
 
     const typed = text.trim();
     // A link pasted in the word field is a link.
-    const typedIsLink = !url.trim() && /^https?:\/\/\S+$/i.test(typed);
+    const typedIsLink = /^https?:\/\/\S+$/i.test(typed);
+    if (typedIsLink && url.trim()) {
+      setErrorMessage("There are two links here. Keep one of them.");
+      return;
+    }
     const trimmedText = typedIsLink ? "" : typed;
     const typedUrl = typedIsLink ? typed : url.trim();
     const trimmedUrl = typedUrl && readLink(typedUrl);

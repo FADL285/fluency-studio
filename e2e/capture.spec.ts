@@ -86,6 +86,10 @@ test("a cancelled sheet forgets its folded fields, and a wrong link is named", a
   await add.click();
   await expect(field).toHaveValue("cut corners");
   await expect(sheet.getByLabel("Link")).toBeVisible();
+  await field.fill("https://example.com/another");
+  await field.press("Enter");
+  await expect(sheet.getByRole("alert")).toContainText("two links");
+  expect(sent).toBeUndefined();
   await sheet.getByRole("button", { name: "Cancel" }).click();
   await expect(sheet).toBeHidden();
 
@@ -115,8 +119,14 @@ test("a saved link is found by its address and opens from the word list", async 
 
   await page.goto("/vault?tab=vocab");
   await page.waitForLoadState("networkidle");
-  await page.getByRole("searchbox", { name: "Search vocabulary vault" }).fill(id);
-  await expect(page.getByRole("main").getByRole("link", { name: `articles.example.com/${id}` })).toHaveAttribute("href", url);
+  const link = page.getByRole("main").getByRole("link", { name: `articles.example.com/${id}` });
+  const cards = page.getByRole("main").getByRole("button", { name: /^Edit / });
+  const search = page.getByRole("searchbox", { name: "Search vocabulary vault" });
+  await search.fill("no such address");
+  await expect(cards).toHaveCount(0);
+  await search.fill(id);
+  await expect(cards).toHaveCount(1);
+  await expect(link).toHaveAttribute("href", url);
 });
 
 test("pressing Enter twice saves the word once", async ({ page }) => {
