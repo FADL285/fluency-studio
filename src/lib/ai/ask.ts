@@ -12,7 +12,7 @@ import {
   type AiCacheStore,
 } from "@/lib/ai/cache";
 import { FALLBACK_GEMINI_MODEL, getGeminiClient, PRIMARY_GEMINI_MODEL } from "@/lib/ai/gemini";
-import { generateForTask, type AiTask } from "@/lib/ai/generate";
+import { generateForTask, streamForTask, type AiTask, type StreamHandlers } from "@/lib/ai/generate";
 import { buildEgyptianArabicSystemPrompt, type PromptTaskContext } from "@/lib/ai/prompts";
 import { AiQuotaExceededError, aiQuotaMessage } from "@/lib/ai/quota";
 
@@ -33,6 +33,11 @@ export interface AiQuestion<T> {
   timeoutMs?: number;
   /** For text that is saved: refuse an answer with letters of another script that the prompt does not have. */
   rejectForeignLetters?: boolean;
+  /**
+   * Reports the answer while it is written, as raw JSON. `onStart` is called for each model: what
+   * an earlier one wrote is void. `timeoutMs` then limits the silence, not the whole answer.
+   */
+  stream?: StreamHandlers & { onStart: () => void };
   /** For a conversation or a personal document, which nobody asks about twice. */
   uncached?: boolean;
 }
@@ -118,6 +123,8 @@ function parseAnswer<T>(text: string, shape: z.ZodType<T>, model: string): T {
   return parsed.data;
 }
 
+const DEFAULT_STREAM_SILENCE_MS = 20_000;
+
 const NO_CACHE: AiCacheStore = { get: async () => null, set: async () => undefined };
 
 /** A cache that forgets answers saved for an older shape. */
@@ -180,18 +187,35 @@ export async function askAi<T>(question: AiQuestion<T>): Promise<AiAnswer<T>> {
       primaryModel: PRIMARY_GEMINI_MODEL,
       fallbackModel: FALLBACK_GEMINI_MODEL,
       runModel: async (model) => {
-        const response = await generateForTask(ai, question.userId, task, {
-          model,
-          contents,
-          config: {
-            ...(systemInstruction ? { systemInstruction } : {}),
-            responseMimeType: "application/json",
-            ...(responseJsonSchema ? { responseJsonSchema } : {}),
-            temperature: question.temperature ?? 0.3,
-            ...(question.timeoutMs ? { abortSignal: AbortSignal.timeout(question.timeoutMs) } : {}),
-          },
-        });
-        const data = parseAnswer(response.text ?? "", shape, model);
+        const config = {
+          ...(systemInstruction ? { systemInstruction } : {}),
+          responseMimeType: "application/json",
+          ...(responseJsonSchema ? { responseJsonSchema } : {}),
+          temperature: question.temperature ?? 0.3,
+        };
+        let text: string;
+        if (question.stream) {
+          question.stream.onStart();
+          text = await streamForTask(
+            ai,
+            question.userId,
+            task,
+            { model, contents, config },
+            question.stream,
+            question.timeoutMs ?? DEFAULT_STREAM_SILENCE_MS,
+          );
+        } else {
+          const response = await generateForTask(ai, question.userId, task, {
+            model,
+            contents,
+            config: {
+              ...config,
+              ...(question.timeoutMs ? { abortSignal: AbortSignal.timeout(question.timeoutMs) } : {}),
+            },
+          });
+          text = response.text ?? "";
+        }
+        const data = parseAnswer(text, shape, model);
         if (question.rejectForeignLetters && addsForeignLetters(JSON.stringify(data), prompt)) {
           throw new UnusableAnswerError(`${model} mixed letters of another script into its answer.`);
         }

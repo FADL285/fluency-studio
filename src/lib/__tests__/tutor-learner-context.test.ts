@@ -4,7 +4,7 @@ import { updateCurriculumProgressForUser } from "@/lib/curriculum/store";
 import { getDb, schema } from "@/lib/db";
 import { ALL_SEED_UNITS } from "@/lib/db/seed-data";
 import { DEMO_USER_ID } from "@/lib/demo/seed-data";
-import { buildRagContextAndRetrieve } from "@/lib/ielts/assistant";
+import { buildRagContextAndRetrieve } from "@/lib/assistant/learner-context";
 
 beforeAll(() => {
   vi.stubEnv("DATABASE_URL", "");

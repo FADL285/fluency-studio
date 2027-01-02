@@ -13,17 +13,21 @@ const EMBEDDING_TIMEOUT_MS = 8_000;
  */
 export async function generateEmbedding768(
   text: string,
+  timeoutMs = EMBEDDING_TIMEOUT_MS,
 ): Promise<number[] | null> {
   const normalized = text.trim();
   if (!normalized) return null;
-  return (await generateEmbeddings768([normalized]))?.[0] ?? null;
+  return (await generateEmbeddings768([normalized], timeoutMs))?.[0] ?? null;
 }
 
 /**
  * Embeds several texts in one call, in order. Returns `null` when Gemini is
  * unavailable, slow, or answers with anything but one vector per text.
  */
-export async function generateEmbeddings768(texts: string[]): Promise<number[][] | null> {
+export async function generateEmbeddings768(
+  texts: string[],
+  timeoutMs = EMBEDDING_TIMEOUT_MS,
+): Promise<number[][] | null> {
   const apiKey = geminiApiKey();
   if (!apiKey || texts.length === 0) return null;
 
@@ -34,7 +38,7 @@ export async function generateEmbeddings768(texts: string[]): Promise<number[][]
       contents: texts,
       config: {
         outputDimensionality: EMBEDDING_DIMENSIONS,
-        abortSignal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
+        abortSignal: AbortSignal.timeout(timeoutMs),
       },
     });
     const vectors = (response.embeddings ?? []).map((embedding) => embedding.values ?? []);
