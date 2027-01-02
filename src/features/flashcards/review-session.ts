@@ -419,8 +419,13 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
           view === shown || fresh.has(view.card.id) || retryIds.has(view.card.id) || taught.has(view.card.id),
       )
       .map((view) => {
-        const latest = fresh.get(view.card.id);
-        if (!latest) return view;
+        const listed = fresh.get(view.card.id);
+        if (!listed) return view;
+        // The list can also be from before a correction made here.
+        const latest =
+          view.vocab && listed.vocab && view.vocab.updatedAt > listed.vocab.updatedAt
+            ? { ...listed, vocab: view.vocab }
+            : listed;
         // The list can be from before the card's last rating: then only its text is news.
         return unsent.has(view.card.id) || latest.card.reps < view.card.reps
           ? { ...latest, card: view.card, previewIntervals: view.previewIntervals }
@@ -519,8 +524,10 @@ export function createReviewSession(options: ReviewSessionOptions): ReviewSessio
         retryIds.add(cardId);
         answered.set(cardId, timesAnswered(current) + 1);
       } else retryIds.delete(cardId);
+      // The word may have been corrected while the rating was on its way.
+      const vocab = state.queue.find(({ card }) => card.id === cardId)?.vocab ?? reviewed.vocab;
       const queue = comesBack
-        ? queueWithLater(reviewed)
+        ? queueWithLater({ ...reviewed, vocab })
         : state.queue.filter(({ card }) => card.id !== cardId);
       const counted = isGone || comesBack ? 0 : 1;
       update({

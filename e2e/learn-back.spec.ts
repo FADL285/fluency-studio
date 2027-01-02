@@ -19,7 +19,7 @@ test("Back from a lesson returns to the same tab, level and place", async ({ pag
 
 test("settings open on Study, and keep the section on reload", async ({ page }) => {
   await page.goto("/settings#review-pace");
-  await expect(page.getByText("Daily review pace")).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Daily review pace" })).toBeInViewport();
   await page.getByRole("tab", { name: "Connections" }).click();
   await page.reload();
   await expect(page.getByRole("tab", { name: "Connections" })).toHaveAttribute("aria-selected", "true");

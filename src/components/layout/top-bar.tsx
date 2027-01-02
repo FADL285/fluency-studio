@@ -263,7 +263,7 @@ function AccountMenu({
       </button>
       <div
         hidden={!open}
-        className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-surface p-2 text-ink shadow-lg"
+        className="absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-5rem)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-border bg-surface p-2 text-ink shadow-lg"
       >
         <div className="mb-1 border-b border-border px-3 py-3 wrap-anywhere">
           <p className="font-display font-semibold">{userName || "Account"}</p>

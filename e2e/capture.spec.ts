@@ -57,6 +57,69 @@ test("a link pasted in the word field is sent as a link", async ({ page }) => {
   expect(sent).toEqual({ url: "https://youtu.be/GiI3wjFWSXQ", sourceType: "youtube" });
 });
 
+test("a cancelled sheet forgets its folded fields, and a wrong link is named", async ({ page }) => {
+  let sent: unknown;
+  await page.route("**/api/capture", async (route) => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({ status: 500, json: { error: "Stopped by the test" } });
+  });
+  await page.goto("/learn");
+  await page.waitForLoadState("networkidle");
+  const add = page.getByRole("button", { name: "Add a word" }).filter({ visible: true });
+  const sheet = page.getByRole("dialog");
+  const field = sheet.getByLabel("Word, idiom, or sentence");
+  const more = sheet.getByText("Add a sentence or link");
+
+  await add.click();
+  await more.click();
+  await sheet.getByLabel("Where you saw it").fill("An old sentence.");
+  await sheet.getByLabel("Link").fill("someone@example.com");
+  await more.click();
+  await field.fill("cut corners");
+  await field.press("Enter");
+  await expect(sheet.getByRole("alert")).toContainText("That link doesn't look right");
+  expect(sent).toBeUndefined();
+
+  // Closed by a slip: nothing is lost, and the folded fields show what they hold.
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await add.click();
+  await expect(field).toHaveValue("cut corners");
+  await expect(sheet.getByLabel("Link")).toBeVisible();
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await expect(sheet).toBeHidden();
+
+  await add.click();
+  await field.fill("cut corners");
+  await field.press("Enter");
+  await expect(sheet.getByRole("alert")).toHaveText("Stopped by the test");
+  expect(sent).toEqual({ text: "cut corners", sourceType: "manual" });
+
+  // People leave out the https.
+  await more.click();
+  await sheet.getByLabel("Link").fill("youtu.be/abc");
+  await field.press("Enter");
+  await expect.poll(() => sent).toEqual({ text: "cut corners", url: "https://youtu.be/abc", sourceType: "youtube" });
+});
+
+test("a saved link is found by its address and opens from the word list", async ({ page }, testInfo) => {
+  const id = `${testInfo.project.name}${Date.now().toString(36)}`;
+  const url = `https://articles.example.com/${id}`;
+  await page.goto("/learn");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Add a word" }).filter({ visible: true }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Word, idiom, or sentence").fill(url);
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(sheet).toBeHidden();
+
+  await page.goto("/vault?tab=vocab");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("searchbox", { name: "Search your words" }).fill(id);
+  await page.getByRole("main").getByRole("heading", { name: /^Note from/ }).first().getByRole("button").click();
+  await expect(page.getByRole("main").getByRole("link", { name: `articles.example.com/${id}` })).toHaveAttribute("href", url);
+});
+
 test("pressing Enter twice saves the word once", async ({ page }) => {
   let requests = 0;
   let answer = () => {};
@@ -74,7 +137,8 @@ test("pressing Enter twice saves the word once", async ({ page }) => {
   await field.fill("cut corners");
   await field.press("Enter");
   await expect(sheet.getByRole("button", { name: "Saving…" })).toBeVisible();
-  await field.press("Enter");
+  // Enter does nothing by itself while Save is off, so send the form the way a fast second Enter does.
+  await sheet.locator("form").evaluate((form) => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   answer();
   await expect(sheet.getByRole("alert")).toHaveText("Stopped by the test");
   expect(requests).toBe(1);

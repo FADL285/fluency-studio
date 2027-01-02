@@ -83,7 +83,7 @@ export function VocabVault() {
     queryClient.setQueriesData<VocabItemDto[]>({ queryKey: ["vocab"] }, (list) =>
       list?.map((item) => (item.id === saved.id ? saved : item)),
     );
-    window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
+    window.dispatchEvent(new CustomEvent("fluency:vocab-updated", { detail: { corrected: saved } }));
   };
 
   return (
@@ -253,6 +253,16 @@ function WordDetails({ item, onEdit }: { item: VocabItemDto; onEdit: (item: Voca
         </Button>
       </div>
       {item.primaryMeaningAr ? null : <PendingExplanation />}
+      {/^https?:\/\//i.test(item.sourceUrl ?? "") ? (
+        <a
+          href={item.sourceUrl ?? undefined}
+          target="_blank"
+          rel="noreferrer"
+          className="flex min-h-11 items-center text-sm text-primary underline-offset-2 hover:underline"
+        >
+          <span className="line-clamp-1 wrap-anywhere">{item.sourceUrl?.replace(/^https?:\/\/(www\.)?/i, "")}</span>
+        </a>
+      ) : null}
       {item.nuanceAr ? (
         <ArText as="p" className="text-sm text-ink">
           {item.nuanceAr}

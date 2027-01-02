@@ -29,6 +29,15 @@ function sourceTypeOf(url: string): "manual" | "youtube" | "podcast" | "gemini_a
   return "article";
 }
 
+/** The typed link as an address, or null when it isn't one. People leave out the https. */
+function readLink(typed: string): string | null {
+  const link = /^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`;
+  if (/\s/.test(typed) || !URL.canParse(link)) return null;
+  const { protocol, hostname, username } = new URL(link);
+  // With a username it is an email address.
+  return /^https?:$/.test(protocol) && !username && hostname.includes(".") ? link : null;
+}
+
 export interface QuickCaptureSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -62,6 +71,13 @@ export function QuickCaptureSheet({
     setErrorMessage(null);
   };
 
+  // A swipe or Back can be a slip, so only Cancel drops what was typed. The folded section
+  // opens by itself when it still holds something.
+  const handleCancel = () => {
+    resetForm();
+    onOpenChange(false);
+  };
+
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (savingRef.current) return;
@@ -71,9 +87,14 @@ export function QuickCaptureSheet({
     // A link pasted in the word field is a link.
     const typedIsLink = !url.trim() && /^https?:\/\/\S+$/i.test(typed);
     const trimmedText = typedIsLink ? "" : typed;
-    const trimmedUrl = typedIsLink ? typed : url.trim();
+    const typedUrl = typedIsLink ? typed : url.trim();
+    const trimmedUrl = typedUrl && readLink(typedUrl);
     const trimmedContext = contextSentence.trim();
 
+    if (trimmedUrl === null) {
+      setErrorMessage("That link doesn't look right. Check it, or remove it.");
+      return;
+    }
     if (!trimmedText && !trimmedUrl) {
       setErrorMessage("Type a word or paste a link first.");
       return;
@@ -147,7 +168,8 @@ export function QuickCaptureSheet({
           </DrawerDescription>
         </DrawerHeader>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3 pb-2">
+        {/* The browser can't point at a wrong link in a folded section, so the sheet says it. */}
+        <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-3 pb-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor={textId} className="text-sm font-medium text-ink">
               Word, idiom, or sentence
@@ -170,7 +192,7 @@ export function QuickCaptureSheet({
             />
           </div>
 
-          <Disclosure title="Add a sentence or link">
+          <Disclosure title="Add a sentence or link" defaultOpen={Boolean(url || contextSentence)}>
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor={contextId} className="text-sm font-medium text-ink">
@@ -224,7 +246,7 @@ export function QuickCaptureSheet({
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={handleCancel}
               disabled={submitting}
             >
               Cancel
