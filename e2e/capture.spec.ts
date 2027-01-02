@@ -61,6 +61,10 @@ test("a link pasted in the word field is sent as a link", async ({ page }) => {
     ["e.g.", { text: "e.g.", sourceType: "manual" }],
     ["and/or", { text: "and/or", sourceType: "manual" }],
     ["a.m./p.m.", { text: "a.m./p.m.", sourceType: "manual" }],
+    ["docs.example.com:8443/a?b=1", { url: "https://docs.example.com:8443/a?b=1", sourceType: "article" }],
+    ["B.Sc/M.Sc", { text: "B.Sc/M.Sc", sourceType: "manual" }],
+    ["docs.example.com?b=1", { url: "https://docs.example.com?b=1", sourceType: "article" }],
+    ["Node.js/React", { text: "Node.js/React", sourceType: "manual" }],
   ] as const) {
     await field.fill(typed);
     await field.press("Enter");

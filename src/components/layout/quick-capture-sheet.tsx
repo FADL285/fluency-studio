@@ -29,8 +29,11 @@ function sourceTypeOf(url: string): "manual" | "youtube" | "podcast" | "gemini_a
   return "article";
 }
 
-/** A whole text that is one link: with https, or a site and a path ("youtu.be/abc", not "e.g." or "and/or"). */
-const LINK_ONLY = /^(https?:\/\/\S+|([a-z\d-]+\.)+[a-z]{2,}\/\S*)$/i;
+/**
+ * A whole text that is one link: with https, or a lowercase site followed by a path, port or
+ * query ("youtu.be/abc"). "e.g.", "and/or", "B.Sc/M.Sc" and "Node.js/React" are text.
+ */
+const LINK_ONLY = /^([Hh][Tt][Tt][Pp][Ss]?:\/\/\S+|([a-z\d-]+\.)+([a-z]{2,}|xn--[a-z\d-]+)(:\d+(\/\S*)?|\/\S*|[?#]\S+))$/;
 
 /** The typed link as an address, or null when it isn't one. People leave out the https. */
 function readLink(typed: string): string | null {
