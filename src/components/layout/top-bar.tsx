@@ -14,6 +14,7 @@ import { queryKeys } from "@/lib/query/keys";
 import { BarChart3, ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useCloseOnBack } from "@/components/ui/use-close-on-back";
 import type { CefrLevel } from "@/lib/types/domain";
 
 export interface TopBarProps {
@@ -163,6 +164,10 @@ function AccountMenu({
   const trigger = React.useRef<HTMLButtonElement>(null);
   const startLast = React.useRef(false);
   const menuId = React.useId();
+  useCloseOnBack(open, () => {
+    setOpen(false);
+    trigger.current?.focus();
+  });
   const names = userName?.trim().split(/\s+/) ?? [];
   const initials = names
     .map((name) => Array.from(name.replace(/^[^\p{L}\p{N}]+/u, ""))[0])
