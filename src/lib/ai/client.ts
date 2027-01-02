@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { askAi, type NoAnswerReason } from "@/lib/ai/ask";
 import { buildAiCacheKey, createRuntimeAiCacheStore } from "@/lib/ai/cache";
@@ -619,6 +620,23 @@ function unexplainedCapture(
 }
 
 /**
+ * The name of a saved link: its site, and a short code that tells two of its links apart. The
+ * name is sent to the AI and is a database key, so the address, which can be long or hold a
+ * private token, stays out of it.
+ */
+function linkTerm(url: string): string {
+  const { host, pathname, searchParams, hash } = new URL(url);
+  // Tracking that share buttons add says nothing about the page.
+  const shareKeys = /(^|\.)(youtube\.com|youtu\.be|spotify\.com)$/.test(host) ? ["si"] : [];
+  for (const key of [...searchParams.keys()]) {
+    if (/^(utm_.*|fbclid|gclid|igshid)$/i.test(key) || shareKeys.includes(key)) searchParams.delete(key);
+  }
+  searchParams.sort();
+  const address = `${host}${pathname.replace(/\/$/, "")}?${searchParams}${hash}`;
+  return `Note from ${host} #${createHash("sha256").update(address).digest("hex").slice(0, 12)}`;
+}
+
+/**
  * Enriches raw quick-captured text or URL into a structured `IncomingVocabPayload`
  * ready for deduplication and FSRS scheduling.
  */
@@ -631,7 +649,7 @@ export async function classifyCapturedContent(params: {
 }): Promise<IncomingVocabPayload> {
   const rawTerm =
     params.text?.trim() ||
-    (params.url ? `Note from ${new URL(params.url).hostname}` : "Captured expression");
+    (params.url ? linkTerm(params.url) : "Captured expression");
   const dict = findDictionaryEntry(rawTerm);
 
   if (isGeminiConfigured() && params.text?.trim()) {

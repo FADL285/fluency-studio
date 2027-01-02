@@ -2,9 +2,8 @@ import { expect, test } from "@playwright/test";
 import { toNextQuestion } from "./review-page";
 
 test("a wrong explanation can be corrected from the vault", async ({ page }) => {
-  await page.goto("/vault");
+  await page.goto("/vault?tab=vocab");
   await page.waitForLoadState("networkidle");
-  await page.getByRole("tab", { name: "Words" }).click();
 
   const main = page.getByRole("main");
   await main.getByRole("button", { name: /^Edit / }).first().click();

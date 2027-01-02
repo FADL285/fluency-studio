@@ -102,6 +102,15 @@
   --scrollbar-track: #16191D;
 }
 
+/* On a phone, while a page marks itself with data-focus-mode: the app's bars make room for it. */
+@custom-variant focus-mode {
+  @media (width < 48rem) {
+    body:has([data-focus-mode]) & {
+      @slot;
+    }
+  }
+}
+
 @theme inline {
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);

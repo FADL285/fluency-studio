@@ -3,7 +3,6 @@
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { QuickCaptureSheet } from "@/components/layout/quick-capture-sheet";
 import { TopBar } from "@/components/layout/top-bar";
@@ -201,6 +200,7 @@ function StudioShell({
         showLevelBadge={dailySummary?.hasBandEvidence === true}
         targetIeltsBand={targetIeltsBand}
         isDemoMode={isDemoMode}
+        onQuickCapture={() => setCaptureOpen(true)}
         onOpenTutor={() => setTutorOpen(true)}
       />
 
@@ -216,30 +216,13 @@ function StudioShell({
           className={cn(
             "min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-7",
             "pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:pb-12",
+            "focus-mode:pt-0 focus-mode:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]",
             "focus-visible:outline-none",
           )}
         >
           {children}
         </main>
       </div>
-
-      {/* Floating Quick Capture FAB positioned cleanly above the mobile bottom nav */}
-      <button
-        type="button"
-        aria-label="Quick capture"
-        onClick={() => setCaptureOpen(true)}
-        className={cn(
-          "fixed z-35 inline-flex size-14 cursor-pointer items-center justify-center rounded-2xl",
-          "bg-primary text-primary-foreground shadow-lg transition-[transform,background-color,box-shadow] duration-150",
-          "hover:bg-primary-hover hover:shadow-xl active:scale-95",
-          "motion-reduce:transition-colors motion-reduce:active:scale-100",
-          // Pages with their own buttons in this corner keep it free.
-          "[body:has([data-page-actions])_&]:hidden",
-          "right-4 bottom-[calc(5.1rem+env(safe-area-inset-bottom,0px))] md:right-7 md:bottom-7 md:hidden",
-        )}
-      >
-        <Plus className="size-6" aria-hidden="true" />
-      </button>
 
       <React.Suspense fallback={null}>
         <VisitedPageSaver

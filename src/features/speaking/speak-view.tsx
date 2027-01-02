@@ -22,7 +22,7 @@ export function SpeakView() {
   const [talking, setTalking] = React.useState(false);
 
   return (
-    <div data-page-actions="true" className="mx-auto flex max-w-3xl flex-col gap-4">
+    <div className="mx-auto flex max-w-3xl flex-col gap-4">
       <h1 className="font-display text-2xl font-bold tracking-tight text-ink">Speak</h1>
 
       <Tabs value={tab} onValueChange={setTab}>

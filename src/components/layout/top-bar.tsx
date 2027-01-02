@@ -11,7 +11,7 @@ import { signOut } from "@/lib/auth/client";
 import { forgetThisDeviceOnSignOut } from "@/lib/reminders/client";
 import { removePersistedQueryCache } from "@/lib/query/persister";
 import { queryKeys } from "@/lib/query/keys";
-import { BarChart3, ChevronDown, LogIn, LogOut, User, Bot, Moon, Settings, Sparkles, Sun } from "lucide-react";
+import { BarChart3, ChevronDown, LogIn, LogOut, User, Bot, Moon, Plus, Settings, Sparkles, Sun } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCloseOnBack } from "@/components/ui/use-close-on-back";
@@ -29,6 +29,7 @@ export interface TopBarProps {
   isOwner?: boolean;
   isLoadingSession?: boolean;
   isDemoMode?: boolean;
+  onQuickCapture?: () => void;
   onOpenTutor?: () => void;
 }
 
@@ -37,21 +38,14 @@ export function TopBar({
   estimatedIeltsBand = 7.0,
   targetIeltsBand = 8.0,
   showLevelBadge = true,
+  onQuickCapture,
   onOpenTutor,
   ...account
 }: TopBarProps) {
   const { isDemoMode } = account;
-  const { resolvedTheme, setTheme } = useTheme();
-  const mounted = useHydrated();
-
-  const isDark = mounted && resolvedTheme === "dark";
-
-  const handleToggleTheme = () => {
-    setTheme(isDark ? "light" : "dark");
-  };
 
   return (
-    <header className="sticky top-0 z-50 border-b border-border bg-canvas/88 backdrop-blur-md">
+    <header className="sticky top-0 z-50 border-b border-border bg-canvas/88 backdrop-blur-md focus-mode:hidden">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Link
@@ -77,7 +71,7 @@ export function TopBar({
                 <path d="M8 11h5" />
               </svg>
             </span>
-            <span className="truncate font-display text-lg font-semibold tracking-tight">
+            <span className="sr-only truncate font-display text-lg font-semibold tracking-tight sm:not-sr-only">
               Fluency Studio
             </span>
           </Link>
@@ -110,6 +104,20 @@ export function TopBar({
             </Badge>
           ) : null}
 
+          {/* Wider screens have "Add a word" in the side rail. */}
+          {onQuickCapture ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="icon"
+              onClick={onQuickCapture}
+              aria-label="Add a word"
+              className="rounded-xl md:hidden"
+            >
+              <Plus className="size-5" aria-hidden="true" />
+            </Button>
+          ) : null}
+
           {onOpenTutor ? (
             <Button
               type="button"
@@ -125,25 +133,6 @@ export function TopBar({
             </Button>
           ) : null}
 
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleToggleTheme}
-            aria-label="Toggle theme"
-            aria-pressed={mounted ? isDark : undefined}
-            className="rounded-xl text-ink-muted hover:text-ink"
-          >
-            {mounted ? (
-              isDark ? (
-                <Sun className="size-5" aria-hidden="true" />
-              ) : (
-                <Moon className="size-5" aria-hidden="true" />
-              )
-            ) : (
-              <Sun className="size-5 opacity-70" aria-hidden="true" />
-            )}
-          </Button>
-
           <AccountMenu {...account} />
         </div>
       </div>
@@ -158,6 +147,8 @@ function AccountMenu({
 }: TopBarProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { resolvedTheme, setTheme } = useTheme();
+  const isDark = useHydrated() && resolvedTheme === "dark";
   const [open, setOpen] = React.useState(false);
   const [pending, setPending] = React.useState(false);
   const root = React.useRef<HTMLDivElement>(null);
@@ -272,7 +263,7 @@ function AccountMenu({
       </button>
       <div
         hidden={!open}
-        className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-surface p-2 text-ink shadow-lg"
+        className="absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-5rem)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-border bg-surface p-2 text-ink shadow-lg"
       >
         <div className="mb-1 border-b border-border px-3 py-3 wrap-anywhere">
           <p className="font-display font-semibold">{userName || "Account"}</p>
@@ -304,6 +295,20 @@ function AccountMenu({
           >
             <Settings size={18} aria-hidden /> Settings &amp; Preferences
           </Link>
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            className={itemClass}
+            onClick={() => {
+              setTheme(isDark ? "light" : "dark");
+              trigger.current?.focus();
+              setOpen(false);
+            }}
+          >
+            {isDark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
+            {isDark ? "Light mode" : "Dark mode"}
+          </button>
           {isDemoMode ? (
             <Link
               role="menuitem"

@@ -34,6 +34,10 @@ test.describe("pages", () => {
     await nav.getByRole("link", { name: /^Review/ }).click();
     await expect(page).toHaveURL(/\/vault$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+    // On a phone a review fills the screen: closing it brings the navigation back.
+    const close = page.getByRole("button", { name: "Close review" });
+    await expect(close.or(nav).first()).toBeVisible();
+    if (await close.isVisible()) await close.click();
     await nav.getByRole("link", { name: /^Learn/ }).click();
     await expect(page).toHaveURL(/\/learn$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learn");

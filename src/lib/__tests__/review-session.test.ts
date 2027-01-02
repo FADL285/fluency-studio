@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FsrsDueCardView } from "@/lib/types/domain";
+import type { FsrsDueCardView, VocabItemDto } from "@/lib/types/domain";
 
 /** The saved copies on this device: object stores as maps. */
 const stores = vi.hoisted(() => ({
@@ -474,5 +474,46 @@ describe("review session", () => {
     expect(queueOf(session)).toEqual(["a", "b", "c"]);
     await session.rate("good");
     expect(queueOf(await open())).toEqual(["b", "c"]);
+  });
+
+  it("shows a corrected word on a forgotten card that isn't due yet", async () => {
+    const session = await open();
+    await session.rate("again");
+    session.replaceWord({ id: "word-a", term: "fixed" } as VocabItemDto);
+    await session.refresh();
+    const card = session.getState().queue.find((entry) => entry.card.id === "a");
+    expect(card?.vocab?.term).toBe("fixed");
+  });
+
+  it("keeps a correction made while the cards or a rating were on their way", async () => {
+    const word = (term: string, updatedAt: string) => ({ id: "word-a", term, updatedAt }) as VocabItemDto;
+    server.due = [{ ...view("a"), vocab: word("old", "2026-01-01T00:00:00.000Z") }, view("b")];
+    const session = await open();
+    const fixed = word("fixed", "2026-01-02T00:00:00.000Z");
+    const shownTerm = () => session.getState().queue.find(({ card }) => card.id === "a")?.vocab?.term;
+
+    const refreshing = session.refresh();
+    session.replaceWord(fixed);
+    await refreshing;
+    expect(shownTerm()).toBe("fixed");
+
+    const rating = session.rate("again");
+    session.replaceWord({ ...fixed, term: "fixed again" });
+    await rating;
+    expect(shownTerm()).toBe("fixed again");
+  });
+
+  it("leaves the time away from the card out of its study time", async () => {
+    const session = await open();
+    vi.advanceTimersByTime(4_000);
+    session.setPaused(true);
+    vi.advanceTimersByTime(200_000);
+    session.setPaused(false);
+    vi.advanceTimersByTime(3_000);
+    await session.rate("good");
+    const review = vi.mocked(fetch).mock.calls.find(([url]) => url === "/api/fsrs/review");
+    const { durationMs } = JSON.parse(String(review?.[1]?.body));
+    expect(durationMs).toBeGreaterThanOrEqual(7_000);
+    expect(durationMs).toBeLessThan(20_000);
   });
 });

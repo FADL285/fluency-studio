@@ -371,7 +371,7 @@ export function ListeningLadder({ item, initialMode }: ListeningLadderProps) {
   const currentDictationSegment = segments[dictationSegIdx];
 
   return (
-    <div data-page-actions="true" className="mx-auto flex max-w-5xl flex-col gap-5">
+    <div className="mx-auto flex max-w-5xl flex-col gap-5">
       {/* Breadcrumb & Header */}
       <header className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -79,6 +79,8 @@ function filterVocabItems(
         ...item.tags,
         ...item.examples.map((ex) => `${ex.sentenceEn} ${ex.meaningAr}`),
         ...item.sourceContexts.map((ctx) => ctx.sentence),
+        // A bare link has no word of its own: people look for it by its address.
+        item.term.startsWith("Note from ") ? (item.sourceUrl ?? "") : "",
       ]
         .join(" ")
         .toLowerCase();

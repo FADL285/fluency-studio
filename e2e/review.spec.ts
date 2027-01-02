@@ -107,4 +107,76 @@ test.describe("flashcard review", () => {
     await reloaded;
     expect(await reviewedCount(page)).toBe(1);
   });
+
+  test("on a phone a review fills the screen and keeps its place when closed", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "mobile", "Wider screens keep the navigation beside the card");
+    await openReview(page);
+    const nav = page.getByRole("navigation", { name: "Primary" }).filter({ visible: true });
+    await expect(nav).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Words" })).toBeHidden();
+    // The card takes the room: its button sits at the bottom of the screen, by the thumb.
+    const flipButton = (await page.getByRole("button", { name: /^Show the / }).boundingBox())!;
+    const screen = page.viewportSize()!;
+    expect(flipButton.y + flipButton.height).toBeLessThanOrEqual(screen.height);
+    expect(flipButton.y + flipButton.height).toBeGreaterThan(screen.height - 80);
+    await flipAndRate(page, "Good");
+    await expect.poll(() => reviewedCount(page)).toBe(1);
+    await toNextQuestion(page);
+    const card = page.getByRole("group", { name: "Card", exact: true });
+    const question = await card.innerText();
+
+    await page.getByRole("button", { name: "Close review" }).click();
+    await expect(card).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Continue review" })).toBeFocused();
+    await expect(nav).toHaveCount(1);
+    await expect(page.getByRole("tab", { name: "Words" })).toBeVisible();
+    // The card is out of sight, so its keys must not reach it. Space on Continue would press it.
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.keyboard.press("Space");
+    await page.getByRole("tab", { name: "Words" }).click();
+    await expect(page.getByRole("searchbox", { name: "Search vocabulary vault" })).toBeVisible();
+    await page.getByRole("tab", { name: "Today" }).click();
+    await page.getByRole("button", { name: "Continue review" }).click();
+    expect(await reviewedCount(page)).toBe(1);
+    await expect(card).toBeFocused();
+    expect(await card.innerText()).toBe(question);
+    await expect(page.getByRole("group", { name: "Answer" })).toHaveCount(0);
+  });
+
+  test("closing while the last card is being saved leaves nothing to continue", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "mobile", "Only phones have the close button");
+    await page.route("**/api/fsrs/cards*", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, dueCards: body.dueCards.slice(0, 1) } });
+    });
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/fsrs/review", async (route) => {
+      await held;
+      await route.fulfill({ json: {} });
+    });
+    await openReview(page);
+    await flipAndRate(page, "Good");
+    await page.getByRole("button", { name: "Close review" }).click();
+    await expect(page.getByRole("button", { name: "Continue review" })).toBeVisible();
+    answer();
+    await expect(page.getByRole("heading", { name: "Session complete!" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue review" })).toHaveCount(0);
+  });
+
+  test("opening another tab takes the card away and keeps its place", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === "mobile", "Phones hide the tabs during a review");
+    await openReview(page);
+    await page.getByRole("button", { name: /^Show the / }).click();
+    const answers = page.getByRole("group", { name: "Answer", includeHidden: true });
+    await expect(answers).toHaveCount(1);
+    const answer = await answers.innerText();
+    await page.getByRole("tab", { name: "Words" }).click();
+    // Gone, not only hidden: that is what stops its audio.
+    await expect(answers).toHaveCount(0);
+    await page.getByRole("tab", { name: "Today" }).click();
+    await expect(page.getByRole("group", { name: "Answer" })).toBeVisible();
+    expect(await answers.innerText()).toBe(answer);
+  });
 });
