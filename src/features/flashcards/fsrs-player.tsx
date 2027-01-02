@@ -23,8 +23,9 @@ import { InteractiveText } from "@/components/interactive-text/interactive-text"
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { PendingExplanation } from "@/components/layout/pending-explanation";
 import { useStudioSession } from "@/components/layout/studio-session";
+import { knownLevel } from "@/lib/levels";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { containsArabic } from "@/lib/courses/parse";
@@ -125,7 +126,7 @@ export function FsrsPlayer(props: FsrsPlayerProps) {
 
 function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }: FsrsPlayerProps & { userId: string }) {
   const prefersReducedMotion = useReducedMotion();
-  const { openQuickCapture } = useStudioSession();
+  const { dailySummary, profile, openQuickCapture } = useStudioSession();
   const isScoped = Boolean(scope?.lessonId || scope?.courseId);
   const [editing, setEditing] = React.useState<VocabItemDto | null>(null);
 
@@ -471,18 +472,30 @@ function PlayerSession({ userId, scope, active = true, exitHref, onScopeLabel }:
                 Your review deck is empty
               </h2>
               <ArText as="p" className="text-base text-ink-muted text-center">
-                ضيف أي كلمة أو تعبير سمعته أو قريته، وهنعملك منه كارت بالمعنى
-                بالمصري والنطق، ونفكّرك بيه في الوقت المناسب عشان ما تنساهوش.
+                ابدأ بدرس وضيف كلماته، أو ضيف أي كلمة سمعتها. هنفكّرك بيها في
+                الوقت المناسب عشان ما تنساهاش.
               </ArText>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <Link
+                href={
+                  dailySummary?.pathLesson
+                    ? `/learn/${dailySummary.pathLesson.unitId}`
+                    : knownLevel(profile?.cefrBySkill)
+                      ? "/learn?tab=path"
+                      : "/start"
+                }
+                className={buttonVariants({ variant: "primary" })}
+              >
+                Start with a lesson
+              </Link>
               <Button
-                variant="primary"
+                variant="outline"
                 onClick={openQuickCapture}
                 className="gap-2"
               >
                 <Plus className="size-4" aria-hidden="true" />
-                Add your first word
+                Add a word
               </Button>
             </div>
             <p className="text-xs text-ink-muted">

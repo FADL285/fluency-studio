@@ -10,18 +10,18 @@ test("a captured phrase is saved and shows up in the vault", async ({ page }, te
   await page.goto("/capture");
   await page.getByPlaceholder(/cut to the chase/).fill(term);
   await page.getByPlaceholder(/Paste the exact sentence/).fill(sentence);
-  await page.getByRole("button", { name: "Capture & Schedule FSRS" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
 
-  await expect(page.getByText("Saved to Vault")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("main").getByText(`Saved "${term}" to your vault`),
+    page.getByRole("main").getByText(`Saved "${term}" to your review`),
   ).toBeVisible();
 
   await page.goto("/vault?tab=vocab");
   await page.waitForLoadState("networkidle");
-  await page.getByRole("searchbox", { name: "Search vocabulary vault" }).fill(term);
+  await page.getByRole("searchbox", { name: "Search your words" }).fill(term);
   const main = page.getByRole("main");
-  await expect(main.getByRole("heading", { name: term, exact: true })).toBeVisible();
+  await main.getByRole("heading", { name: term }).getByRole("button").click();
   await expect(main.getByText(sentence).first()).toBeVisible();
 });
 
@@ -115,7 +115,8 @@ test("a saved link is found by its address and opens from the word list", async 
 
   await page.goto("/vault?tab=vocab");
   await page.waitForLoadState("networkidle");
-  await page.getByRole("searchbox", { name: "Search vocabulary vault" }).fill(id);
+  await page.getByRole("searchbox", { name: "Search your words" }).fill(id);
+  await page.getByRole("main").getByRole("heading", { name: /^Note from/ }).first().getByRole("button").click();
   await expect(page.getByRole("main").getByRole("link", { name: `articles.example.com/${id}` })).toHaveAttribute("href", url);
 });
 

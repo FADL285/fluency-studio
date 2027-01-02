@@ -6,31 +6,25 @@ import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
   BookOpen,
-  BookOpenText,
   GraduationCap,
   Headphones,
   Mic,
   NotebookPen,
-  Plus,
   RefreshCw,
   Target,
 } from "lucide-react";
-import { AudioButton } from "@/components/interactive-text/audio-button";
-import { InteractiveText } from "@/components/interactive-text/interactive-text";
 import { useStudioSession } from "@/components/layout/studio-session";
 import { ArText } from "@/components/layout/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { TodayGoalCard } from "@/features/progress/today-goal-card";
 import { TodayPath } from "@/features/progress/today-path";
+import { StartHere } from "@/features/start/start-here";
 import { resolveNextStep } from "@/lib/daily-plan/next-step";
 import { useHydrated } from "@/lib/use-hydrated";
+import { cn } from "@/lib/utils";
 import { knownLevel } from "@/lib/levels";
 import { useDailyPlan } from "@/lib/query/study-queries";
-
-const INTERACTIVE_PASSAGE = `Before our afternoon architecture sync, the team was completely swamped with last-minute release tickets. Instead of rambling through twenty Jira items, Sara decided to cut to the chase and isolate the real bottleneck in our API hydration layer.
-
-Once we figure out why the cold-start cache misses happen under load, we can keep the rollout plan flexible and play it by ear for Friday's deployment window. Honestly, shipping clean code calmly beats rushing a fragile hotfix every single time.`;
 
 function getEditorialGreeting(): string {
   const hour = new Date().getHours();
@@ -45,24 +39,28 @@ const MORE_PRACTICE = [
     title: "Speak",
     description: "Talk for a minute and get feedback in Egyptian Arabic.",
     icon: Mic,
+    inBottomNav: true,
   },
   {
     href: "/media",
     title: "Watch & listen",
     description: "YouTube videos with tap-to-translate transcripts.",
     icon: Headphones,
+    inBottomNav: true,
   },
   {
     href: "/learn",
     title: "Lessons & grammar",
     description: "Step-by-step path from A1 to C2.",
     icon: BookOpen,
+    inBottomNav: true,
   },
   {
     href: "/ielts",
     title: "IELTS practice",
     description: "Timed writing and speaking with a band estimate.",
     icon: GraduationCap,
+    inBottomNav: false,
   },
 ] as const;
 
@@ -88,6 +86,10 @@ export default function TodayHomePage() {
   const level = knownLevel(profile?.cefrBySkill);
   const insights = summary?.weaknessInsights ?? [];
   const nextStep = resolveNextStep(loading, summary);
+  // Until the first review, Today is the first steps, without empty numbers around them.
+  const isNew =
+    nextStep.kind === "empty-deck" ||
+    (nextStep.kind === "path" && nextStep.next === "review" && summary?.hasReviewed === false);
 
   const itemMotion = (delayIndex: number) =>
     prefersReducedMotion
@@ -137,9 +139,11 @@ export default function TodayHomePage() {
       <motion.section {...itemMotion(1)} aria-label="Today's path">
         <Card className="border-primary/30 bg-gradient-to-br from-surface via-surface to-primary-soft/50">
           <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-              Today
-            </span>
+            {isNew ? null : (
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Today
+              </span>
+            )}
 
             {nextStep.kind === "loading" ? (
               <div className="space-y-3">
@@ -160,52 +164,30 @@ export default function TodayHomePage() {
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
               </div>
-            ) : nextStep.kind === "empty-deck" ? (
-              <>
-                <div className="space-y-2">
-                  <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">
-                    Save your first words
-                  </h2>
-                  <ArText as="p" className="text-sm leading-relaxed text-ink-muted sm:text-base">
-                    أي كلمة أو تعبير سمعته في الكورس أو في الشغل، ضيفه هنا. هنكتبلك
-                    المعنى بالمصري والنطق، ونفكّرك تراجعه قبل ما تنساه.
-                  </ArText>
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <Button onClick={openQuickCapture} className="gap-2 sm:w-auto">
-                    <Plus className="size-4" aria-hidden="true" />
-                    Add a word
-                  </Button>
-                  {summary?.courseHome?.continueLesson ? (
-                    <Link
-                      href={`/lessons/${summary.courseHome.continueLesson.lessonId}`}
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
-                    >
-                      Or fill {summary.courseHome.continueLesson.lessonTitle}
-                      <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
-                    </Link>
-                  ) : (
-                    <a
-                      href="#try-reader"
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
-                    >
-                      Or tap words in a sample text
-                    </a>
-                  )}
-                </div>
-              </>
-            ) : (
+            ) : isNew ? (
+              <StartHere
+                level={level}
+                dueCards={summary?.dueCardsCount ?? 0}
+                pathLesson={summary?.pathLesson ?? null}
+                courseHome={summary?.courseHome ?? null}
+                onAddWord={openQuickCapture}
+              />
+            ) : nextStep.kind === "path" ? (
               <div className="space-y-3">
-                <TodayPath path={nextStep} lesson={summary?.courseHome?.continueLesson ?? null} />
+                <TodayPath
+                  path={nextStep}
+                  lesson={summary?.courseHome?.continueLesson ?? null}
+                  pathLesson={summary?.pathLesson ?? null}
+                />
                 <NewCardsWaiting summary={summary} />
               </div>
-            )}
+            ) : null}
           </CardContent>
         </Card>
       </motion.section>
 
       {/* No lesson yet: invite the learner to add their own course */}
-      {!loading && summary?.courseHome && !summary.courseHome.continueLesson ? (
+      {!loading && !isNew && summary?.courseHome && !summary.courseHome.continueLesson ? (
         <motion.section {...itemMotion(2)} aria-label="Your course">
           <Link
             href="/learn?tab=course"
@@ -230,46 +212,48 @@ export default function TodayHomePage() {
       ) : null}
 
       {/* Compact progress strip */}
-      <motion.section
-        {...itemMotion(2)}
-        aria-label="Your progress"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-3"
-      >
-        <TodayGoalCard fallbackGoal={dailyGoalMinutes} />
+      {isNew ? null : (
+        <motion.section
+          {...itemMotion(2)}
+          aria-label="Your progress"
+          className="grid grid-cols-2 gap-3 sm:grid-cols-3"
+        >
+          <TodayGoalCard fallbackGoal={dailyGoalMinutes} />
 
-        <Card className="col-span-2 sm:col-span-1">
-          <CardContent className="flex flex-col gap-1 p-4">
-            <span className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
-              <Target className="size-3.5 text-primary" aria-hidden="true" />
-              Level
-            </span>
-            {loading ? (
-              <div className="h-7 w-24 rounded bg-surface-muted motion-safe:animate-pulse" />
-            ) : level ? (
-              <Link
-                href="/settings#level"
-                aria-label={`Your level is ${level}. Change it`}
-                className="flex min-h-11 items-center font-display text-2xl font-semibold text-ink hover:text-primary"
-              >
-                {level}
-              </Link>
-            ) : (
-              <Link
-                href="/settings#level"
-                className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary hover:underline"
-              >
-                Set your level
-                <ArrowRight className="size-3.5" aria-hidden="true" />
-              </Link>
-            )}
-            {!loading && hasBandEvidence ? (
-              <span className="text-sm text-ink-muted">
-                IELTS {estimatedBand.toFixed(1)} → {targetBand.toFixed(1)}
+          <Card className="col-span-2 sm:col-span-1">
+            <CardContent className="flex flex-col gap-1 p-4">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                <Target className="size-3.5 text-primary" aria-hidden="true" />
+                Level
               </span>
-            ) : null}
-          </CardContent>
-        </Card>
-      </motion.section>
+              {loading ? (
+                <div className="h-7 w-24 rounded bg-surface-muted motion-safe:animate-pulse" />
+              ) : level ? (
+                <Link
+                  href="/settings#level"
+                  aria-label={`Your level is ${level}. Change it`}
+                  className="flex min-h-11 items-center font-display text-2xl font-semibold text-ink hover:text-primary"
+                >
+                  {level}
+                </Link>
+              ) : (
+                <Link
+                  href="/start"
+                  className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                >
+                  Set your level
+                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                </Link>
+              )}
+              {!loading && hasBandEvidence ? (
+                <span className="text-sm text-ink-muted">
+                  IELTS {estimatedBand.toFixed(1)} → {targetBand.toFixed(1)}
+                </span>
+              ) : null}
+            </CardContent>
+          </Card>
+        </motion.section>
+      )}
 
       {/* Weekly focus: only when it comes from the learner's own mistakes */}
       {!loading && insights.length > 0 ? (
@@ -308,14 +292,14 @@ export default function TodayHomePage() {
       {/* More practice: simple list instead of a grid of buttons */}
       <motion.section {...itemMotion(4)} className="space-y-3">
         <h2 className="font-display text-lg font-semibold tracking-tight text-ink">
-          More practice
+          {isNew ? "Or look around" : "More practice"}
         </h2>
         <Card>
           <ul className="flex flex-col divide-y divide-border/70">
             {MORE_PRACTICE.map((item) => {
               const Icon = item.icon;
               return (
-                <li key={item.href}>
+                <li key={item.href} className={cn(item.inBottomNav && !isNew && "hidden md:block")}>
                   <Link
                     href={item.href}
                     className="group flex min-h-16 items-center gap-3.5 px-4 py-3 transition-colors hover:bg-surface-muted/60"
@@ -340,45 +324,6 @@ export default function TodayHomePage() {
               );
             })}
           </ul>
-        </Card>
-      </motion.section>
-
-      {/* Sample reader */}
-      <motion.section {...itemMotion(5)} id="try-reader" className="scroll-mt-20 space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="space-y-0.5">
-            <h2 className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-ink">
-              <BookOpenText className="size-4.5 text-primary" aria-hidden="true" />
-              Try it: tap any word
-            </h2>
-            <p className="text-xs text-ink-muted">
-              Tap a word for its meaning, or select a phrase to ask about it.
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <AudioButton
-              text={INTERACTIVE_PASSAGE}
-              accent="US"
-              label="Listen US"
-              size="sm"
-            />
-            <AudioButton
-              text={INTERACTIVE_PASSAGE}
-              accent="UK"
-              label="UK"
-              size="sm"
-              variant="outline"
-            />
-          </div>
-        </div>
-        <Card>
-          <CardContent className="p-5 sm:p-6">
-            <InteractiveText
-              text={INTERACTIVE_PASSAGE}
-              sourceType="home_reader"
-              className="text-base sm:text-[1.05rem]"
-            />
-          </CardContent>
         </Card>
       </motion.section>
     </div>

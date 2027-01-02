@@ -3,17 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  ArrowRight,
   Briefcase,
   Check,
-  CheckCircle2,
   Copy,
   Loader2,
   Mic,
-  RefreshCw,
   Send,
   Sparkles,
-  Terminal,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AudioButton } from "@/components/interactive-text/audio-button";
@@ -21,7 +17,7 @@ import { InteractiveText } from "@/components/interactive-text/interactive-text"
 import { SaveWordButton } from "@/components/interactive-text/save-word-button";
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -29,19 +25,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Textarea } from "@/components/ui/textarea";
-import type {
-  BusinessWritingPrompt,
-  CurriculumUnitDto,
-} from "@/lib/curriculum/types";
+import type { BusinessWritingPrompt } from "@/lib/curriculum/types";
+import { useCurriculum } from "@/lib/query/use-curriculum";
 import type { NewWord } from "@/lib/query/saved-words";
 import type { CefrLevel } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
-
-interface CurriculumApiResponse {
-  units: CurriculumUnitDto[];
-  writingPrompts: BusinessWritingPrompt[];
-}
+import { TrackError, TrackLoading } from "@/features/curriculum/track-state";
+import { UnitList } from "@/features/curriculum/unit-row";
 
 interface RewriteResultDto {
   rewrittenEn: string;
@@ -98,13 +90,28 @@ function wordToSave(phrase: {
 }
 
 export function BusinessTechHub() {
-  const [units, setUnits] = React.useState<CurriculumUnitDto[]>([]);
-  const [prompts, setPrompts] = React.useState<BusinessWritingPrompt[]>([]);
-  const [isLoading, setIsLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [reloadToken, setReloadToken] = React.useState(0);
+  const track = useCurriculum("business_tech");
+  if (track.isPending) return <TrackLoading />;
+  if (!track.data) return <TrackError onRetry={() => void track.refetch()} />;
 
-  // Async Writing Coach state
+  return (
+    <div className="space-y-4">
+      <UnitList units={track.data.units ?? []} />
+      <Link
+        href="/speak?persona=swe_interviewer"
+        className={buttonVariants({ variant: "outline", className: "w-full sm:w-auto" })}
+      >
+        <Mic className="size-4" aria-hidden="true" />
+        Practice a job interview
+      </Link>
+      <Disclosure title="Fix a work message before you send it">
+        <WritingCoach prompts={track.data.writingPrompts ?? []} />
+      </Disclosure>
+    </div>
+  );
+}
+
+function WritingCoach({ prompts }: { prompts: BusinessWritingPrompt[] }) {
   const [selectedPromptId, setSelectedPromptId] =
     React.useState<string>("bwp-slack-update");
   const [targetTone, setTargetTone] =
@@ -114,55 +121,6 @@ export function BusinessTechHub() {
   const [rewriteResult, setRewriteResult] =
     React.useState<RewriteResultDto | null>(null);
   const [copiedRewrite, setCopiedRewrite] = React.useState(false);
-
-  React.useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadBusinessTech() {
-      try {
-        const response = await fetch("/api/curriculum?track=business_tech", {
-          signal: controller.signal,
-        });
-        const body = (await response.json().catch(() => null)) as
-          | CurriculumApiResponse
-          | { error?: string }
-          | null;
-
-        if (!response.ok) {
-          setError(
-            (body && "error" in body && body.error) ||
-              "Could not load Business Tech units.",
-          );
-          setIsLoading(false);
-          return;
-        }
-
-        const data = body as CurriculumApiResponse;
-        setUnits(data.units ?? []);
-        setPrompts(data.writingPrompts ?? []);
-        if (data.writingPrompts?.length) {
-          setSelectedPromptId((prev) =>
-            data.writingPrompts.some((p) => p.id === prev)
-              ? prev
-              : data.writingPrompts[0].id,
-          );
-        }
-        setError(null);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") {
-          return;
-        }
-        setError("Network error while loading Business Tech track.");
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    void loadBusinessTech();
-    return () => controller.abort();
-  }, [reloadToken]);
 
   const activePrompt = React.useMemo(() => {
     return (
@@ -229,416 +187,242 @@ export function BusinessTechHub() {
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-surface p-8 text-center">
-        <Loader2
-          className="size-6 animate-spin text-primary"
-          aria-hidden="true"
-        />
-        <p className="text-sm font-medium text-ink">
-          Loading Senior SWE Business Tech track...
-        </p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <Card>
-        <CardContent className="flex flex-col items-start gap-3 p-6">
-          <p className="text-sm font-medium text-danger">{error}</p>
+  return (
+  <Card className="border-primary/25">
+    <CardHeader className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Badge variant="accent" className="gap-1">
+          <Sparkles className="size-3" aria-hidden="true" />
+          Async Engineering Writing Coach
+        </Badge>
+        {activePrompt ? (
           <Button
-            variant="outline"
+            variant="ghost"
+            size="sm"
             onClick={() => {
-              setIsLoading(true);
-              setError(null);
-              setReloadToken((n) => n + 1);
+              setDraftText(SAMPLE_DRAFTS[activePrompt.category]);
+              setRewriteResult(null);
             }}
           >
-            <RefreshCw className="size-4" aria-hidden="true" />
-            Retry
+            Load Sample Draft
           </Button>
-        </CardContent>
-      </Card>
-    );
-  }
+        ) : null}
+      </div>
+      <CardTitle>Polish Slack Updates, PR Reviews, RFCs &amp; Emails</CardTitle>
+      <CardDescription>
+        Write your rough draft below and get a crisp, diplomatic Senior SWE
+        rewrite with Egyptian Arabic explanations.
+      </CardDescription>
+    </CardHeader>
 
-  return (
-    <div className="space-y-6">
-      {/* SWE Interviewer Roleplay + Track Header */}
-      <Card>
-        <CardHeader className="gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="primary" className="gap-1">
-                <Terminal className="size-3" aria-hidden="true" />
-                Senior SWE Communication
-              </Badge>
-              <Badge variant="mono">{units.length} units (BE.1–BE.7)</Badge>
-            </div>
-            <CardTitle>Business English for Software Engineers</CardTitle>
-            <CardDescription>
-              <ArText>
-                دبلوماسية الكود ريفيو، تحديثات سلاك المختصرة، نقاشات الـ System
-                Design، ورفض الـ Scope الزيادة باحترافية مع الـ PMs.
-              </ArText>
-            </CardDescription>
-          </div>
+    <CardContent className="space-y-4">
+      {/* Prompt category selector */}
+      <div
+        role="group"
+        aria-label="Engineering writing scenario"
+        className="flex flex-wrap gap-2"
+      >
+        {prompts.map((prompt) => {
+          const active = prompt.id === activePrompt?.id;
+          return (
+            <button
+              key={prompt.id}
+              type="button"
+              onClick={() => {
+                setSelectedPromptId(prompt.id);
+                setRewriteResult(null);
+              }}
+              aria-pressed={active}
+              className={cn(
+                "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors",
+                active
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink",
+              )}
+            >
+              <Briefcase className="size-3.5" aria-hidden="true" />
+              <span>{prompt.title}</span>
+            </button>
+          );
+        })}
+      </div>
 
-          <Link
-            href="/speak?persona=swe_interviewer"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover"
-          >
-            <Mic className="size-4" aria-hidden="true" />
-            <span>SWE Interviewer Roleplay</span>
-          </Link>
-        </CardHeader>
-      </Card>
+      {activePrompt ? (
+        <div className="rounded-xl border border-border bg-surface-muted/50 p-3.5">
+          <ArText as="p" className="text-sm leading-relaxed text-ink">
+            {activePrompt.scenarioAr}
+          </ArText>
+        </div>
+      ) : null}
 
-      {/* Interactive Async Engineering Writing Coach */}
-      <Card className="border-primary/25">
-        <CardHeader className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Badge variant="accent" className="gap-1">
-              <Sparkles className="size-3" aria-hidden="true" />
-              Async Engineering Writing Coach
-            </Badge>
-            {activePrompt ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setDraftText(SAMPLE_DRAFTS[activePrompt.category]);
-                  setRewriteResult(null);
-                }}
+      <form onSubmit={handleRewriteSubmit} className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-ink-muted">
+            Target Tone:
+          </span>
+          {TONE_OPTIONS.map((tone) => {
+            const active = targetTone === tone.id;
+            return (
+              <button
+                key={tone.id}
+                type="button"
+                onClick={() => setTargetTone(tone.id)}
+                aria-pressed={active}
+                className={cn(
+                  "min-h-9 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  active
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-surface text-ink-muted hover:text-ink",
+                )}
               >
-                Load Sample Draft
-              </Button>
-            ) : null}
-          </div>
-          <CardTitle>Polish Slack Updates, PR Reviews, RFCs &amp; Emails</CardTitle>
-          <CardDescription>
-            Write your rough draft below and get a crisp, diplomatic Senior SWE
-            rewrite with Egyptian Arabic explanations.
-          </CardDescription>
-        </CardHeader>
+                {tone.label}
+              </button>
+            );
+          })}
+        </div>
 
-        <CardContent className="space-y-4">
-          {/* Prompt category selector */}
-          <div
-            role="group"
-            aria-label="Engineering writing scenario"
-            className="flex flex-wrap gap-2"
-          >
-            {prompts.map((prompt) => {
-              const active = prompt.id === activePrompt?.id;
-              return (
-                <button
-                  key={prompt.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedPromptId(prompt.id);
-                    setRewriteResult(null);
-                  }}
-                  aria-pressed={active}
-                  className={cn(
-                    "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors",
-                    active
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink",
-                  )}
-                >
-                  <Briefcase className="size-3.5" aria-hidden="true" />
-                  <span>{prompt.title}</span>
-                </button>
-              );
-            })}
-          </div>
+        <Textarea
+          value={draftText}
+          onChange={(event) => setDraftText(event.target.value)}
+          placeholder={
+            activePrompt?.draftPlaceholder ??
+            "Write your rough Slack update, PR comment, or stakeholder email..."
+          }
+          rows={4}
+          aria-label="Engineering draft text"
+        />
 
-          {activePrompt ? (
-            <div className="rounded-xl border border-border bg-surface-muted/50 p-3.5">
-              <ArText as="p" className="text-sm leading-relaxed text-ink">
-                {activePrompt.scenarioAr}
-              </ArText>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-ink-muted">
+            The AI rewrites it and explains why in Arabic
+          </span>
+          <Button type="submit" variant="primary" disabled={isRewriting}>
+            {isRewriting ? (
+              <>
+                <Loader2
+                  className="size-4 animate-spin"
+                  aria-hidden="true"
+                />
+                Rewriting...
+              </>
+            ) : (
+              <>
+                <Send className="size-4" aria-hidden="true" />
+                Rewrite as Senior SWE
+              </>
+            )}
+          </Button>
+        </div>
+      </form>
+
+      {rewriteResult ? (
+        <div className="space-y-4 rounded-2xl border border-primary/25 bg-surface-elevated p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Badge variant="success">Polished Senior SWE Version</Badge>
+              {rewriteResult.cached ? (
+                <Badge variant="outline" className="text-[11px]">
+                  Cached
+                </Badge>
+              ) : null}
             </div>
-          ) : null}
-
-          <form onSubmit={handleRewriteSubmit} className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-ink-muted">
-                Target Tone:
-              </span>
-              {TONE_OPTIONS.map((tone) => {
-                const active = targetTone === tone.id;
-                return (
-                  <button
-                    key={tone.id}
-                    type="button"
-                    onClick={() => setTargetTone(tone.id)}
-                    aria-pressed={active}
-                    className={cn(
-                      "min-h-9 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                      active
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-surface text-ink-muted hover:text-ink",
-                    )}
-                  >
-                    {tone.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <Textarea
-              value={draftText}
-              onChange={(event) => setDraftText(event.target.value)}
-              placeholder={
-                activePrompt?.draftPlaceholder ??
-                "Write your rough Slack update, PR comment, or stakeholder email..."
-              }
-              rows={4}
-              aria-label="Engineering draft text"
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-ink-muted">
-                Powered by Gemini 2.5 Flash + Egyptian SWE Demo Coach
-              </span>
-              <Button type="submit" variant="primary" disabled={isRewriting}>
-                {isRewriting ? (
+            <div className="flex items-center gap-2">
+              <AudioButton
+                text={rewriteResult.rewrittenEn}
+                accent="US"
+                label="Listen"
+                size="sm"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleCopyRewrite}
+              >
+                {copiedRewrite ? (
                   <>
-                    <Loader2
-                      className="size-4 animate-spin"
-                      aria-hidden="true"
-                    />
-                    Rewriting...
+                    <Check className="size-3.5" aria-hidden="true" />
+                    Copied
                   </>
                 ) : (
                   <>
-                    <Send className="size-4" aria-hidden="true" />
-                    Rewrite as Senior SWE
+                    <Copy className="size-3.5" aria-hidden="true" />
+                    Copy
                   </>
                 )}
               </Button>
             </div>
-          </form>
+          </div>
 
-          {rewriteResult ? (
-            <div className="space-y-4 rounded-2xl border border-primary/25 bg-surface-elevated p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Badge variant="success">Polished Senior SWE Version</Badge>
-                  {rewriteResult.cached ? (
-                    <Badge variant="outline" className="text-[11px]">
-                      Cached
-                    </Badge>
-                  ) : null}
-                </div>
-                <div className="flex items-center gap-2">
-                  <AudioButton
-                    text={rewriteResult.rewrittenEn}
-                    accent="US"
-                    label="Listen"
-                    size="sm"
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleCopyRewrite}
+          <div className="rounded-xl border border-border bg-surface p-3.5">
+            <InteractiveText
+              text={rewriteResult.rewrittenEn}
+              sourceType="business_tech_rewrite"
+              className="text-sm leading-relaxed"
+            />
+          </div>
+
+          <div className="rounded-xl border border-accent/25 bg-accent-soft/45 p-3.5">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-accent-ink">
+              Why This Works Better
+            </p>
+            <ArText as="p" className="text-sm leading-relaxed text-ink">
+              {rewriteResult.improvementsAr}
+            </ArText>
+          </div>
+
+          <div className="space-y-2.5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              Key Phrases to Keep
+            </p>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {rewriteResult.keyPhrases.map((kp) => {
+
+                return (
+                  <div
+                    key={kp.phrase}
+                    className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-surface p-3"
                   >
-                    {copiedRewrite ? (
-                      <>
-                        <Check className="size-3.5" aria-hidden="true" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="size-3.5" aria-hidden="true" />
-                        Copy
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-border bg-surface p-3.5">
-                <InteractiveText
-                  text={rewriteResult.rewrittenEn}
-                  sourceType="business_tech_rewrite"
-                  className="text-sm leading-relaxed"
-                />
-              </div>
-
-              <div className="rounded-xl border border-accent/25 bg-accent-soft/45 p-3.5">
-                <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-accent-ink">
-                  Why This Works Better
-                </p>
-                <ArText as="p" className="text-sm leading-relaxed text-ink">
-                  {rewriteResult.improvementsAr}
-                </ArText>
-              </div>
-
-              <div className="space-y-2.5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  Key Phrases to Keep
-                </p>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                  {rewriteResult.keyPhrases.map((kp) => {
-
-                    return (
-                      <div
-                        key={kp.phrase}
-                        className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-surface p-3"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <EnText className="text-sm font-bold text-primary">
-                              {kp.phrase}
-                            </EnText>
-                            <AudioButton
-                              text={kp.phrase}
-                              accent="US"
-                              label=""
-                              size="sm"
-                              variant="ghost"
-                            />
-                          </div>
-                          <ArText as="p" className="text-xs font-medium text-ink">
-                            {kp.meaningAr}
-                          </ArText>
-                          <InteractiveText
-                            text={kp.exampleEn}
-                            sourceType="business_tech_phrase"
-                            className="text-xs leading-relaxed text-ink-muted"
-                          />
-                        </div>
-
-                        <SaveWordButton
-                          word={wordToSave({
-                            term: kp.phrase,
-                            meaningAr: kp.meaningAr,
-                            exampleEn: kp.exampleEn,
-                            tags: ["business-tech", activePrompt?.category ?? "swe"],
-                          })}
-                          variant="outline"
-                          className="w-full"
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <EnText className="text-sm font-bold text-primary">
+                          {kp.phrase}
+                        </EnText>
+                        <AudioButton
+                          text={kp.phrase}
+                          accent="US"
+                          label=""
+                          size="sm"
+                          variant="ghost"
                         />
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      {/* BE.1 - BE.7 Units */}
-      <div className="space-y-4">
-        {units.map((unit) => {
-          const isCompleted = unit.status === "completed";
-
-          return (
-            <Card key={unit.id}>
-              <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="primary" className="font-mono">
-                      {unit.cefrLevel} · BE.{unit.orderIndex}
-                    </Badge>
-                    {isCompleted ? (
-                      <Badge variant="success" className="gap-1">
-                        <CheckCircle2 className="size-3" aria-hidden="true" />
-                        Completed
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <CardTitle>
-                    <EnText>{unit.title}</EnText>
-                  </CardTitle>
-                  <ArText
-                    as="p"
-                    className="text-sm leading-relaxed text-ink-muted"
-                  >
-                    {unit.descriptionAr}
-                  </ArText>
-                </div>
-
-                <Link
-                  href={`/learn/${encodeURIComponent(unit.id)}`}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border-strong bg-surface px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-surface-muted"
-                >
-                  <span>Full Lesson &amp; Quiz</span>
-                  <ArrowRight className="size-3.5" aria-hidden="true" />
-                </Link>
-              </CardHeader>
-
-              <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {unit.vocab.map((phrase) => {
-
-                  return (
-                    <div
-                      key={`${unit.id}-${phrase.term}`}
-                      className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-surface-muted/40 p-3.5"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <EnText className="text-sm font-bold text-ink">
-                              {phrase.term}
-                            </EnText>
-                            <EnText className="block font-mono text-[11px] text-primary">
-                              {phrase.ipa}
-                            </EnText>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <AudioButton
-                              text={phrase.term}
-                              accent="US"
-                              label="US"
-                              size="sm"
-                            />
-                            <AudioButton
-                              text={phrase.exampleEn}
-                              accent="US"
-                              label="Ex"
-                              size="sm"
-                              variant="outline"
-                            />
-                          </div>
-                        </div>
-
-                        <ArText
-                          as="p"
-                          className="text-xs font-semibold text-ink"
-                        >
-                          {phrase.meaningAr}
-                        </ArText>
-
-                        <InteractiveText
-                          text={phrase.exampleEn}
-                          sourceType="business_tech"
-                          className="text-xs leading-relaxed"
-                        />
-                        <ArText as="p" className="text-[11px] text-ink-muted">
-                          {phrase.exampleAr}
-                        </ArText>
-                      </div>
-
-                      <SaveWordButton
-                        word={wordToSave({ ...phrase, cefrLevel: unit.cefrLevel, tags: ["business-tech", unit.slug] })}
-                        variant="outline"
-                        className="w-full"
+                      <ArText as="p" className="text-xs font-medium text-ink">
+                        {kp.meaningAr}
+                      </ArText>
+                      <InteractiveText
+                        text={kp.exampleEn}
+                        sourceType="business_tech_phrase"
+                        className="text-xs leading-relaxed text-ink-muted"
                       />
                     </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
-    </div>
+
+                    <SaveWordButton
+                      word={wordToSave({
+                        term: kp.phrase,
+                        meaningAr: kp.meaningAr,
+                        exampleEn: kp.exampleEn,
+                        tags: ["business-tech", activePrompt?.category ?? "swe"],
+                      })}
+                      variant="outline"
+                      className="w-full"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </CardContent>
+  </Card>
   );
 }

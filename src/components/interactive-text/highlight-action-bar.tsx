@@ -289,7 +289,7 @@ export function HighlightResultSheet({
       }
 
       const captureRes = body as CaptureResponse;
-      toast.success(captureRes.toastMessage || "Phrase saved to your Vault!");
+      toast.success(captureRes.toastMessage || "Phrase saved!");
       await refreshSession();
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("fluency:vocab-updated"));
@@ -566,7 +566,7 @@ export function HighlightResultSheet({
             ) : (
               <>
                 <BookmarkPlus className="size-4" aria-hidden="true" />
-                Save Highlighted Phrase to Vault
+                Save this phrase
               </>
             )}
           </Button>

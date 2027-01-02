@@ -4,6 +4,7 @@ import * as React from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ChevronDown,
   CheckCircle2,
   PlayCircle,
   RefreshCw,
@@ -15,7 +16,8 @@ import { InteractiveText } from "@/components/interactive-text/interactive-text"
 import { ArText, EnText } from "@/components/layout/bidi-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { Disclosure } from "@/components/ui/disclosure";
 import { fetchJson } from "@/lib/query/fetch-json";
 import { queryKeys } from "@/lib/query/keys";
 import { useStudyQuery } from "@/lib/query/use-study-query";
@@ -33,7 +35,7 @@ function GrammarMiniQuizBlock({ items }: { items: GrammarMiniQuizItem[] }) {
     <div className="space-y-3 rounded-2xl border border-border bg-surface-muted/40 p-4">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-          Interactive Mini-Quiz
+          Quick quiz
         </span>
         {Object.keys(answers).length > 0 ? (
           <Button
@@ -156,11 +158,11 @@ export function GrammarVault() {
 
   return (
     <div className="flex flex-col gap-5">
-      <Card className="p-4">
+      <Disclosure title={cefr === "All" ? "Filter" : `Filter: ${cefr}`}>
         <div
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex flex-wrap items-center gap-1.5 pb-2"
           role="group"
-          aria-label="Filter grammar notes by CEFR level"
+          aria-label="Level"
         >
           {CEFR_FILTERS.map((level) => {
             const active = cefr === level;
@@ -171,7 +173,7 @@ export function GrammarVault() {
                 aria-pressed={active}
                 onClick={() => setCefr(level)}
                 className={cn(
-                  "min-h-9 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  "min-h-11 min-w-11 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                   active
                     ? "border-primary bg-primary-soft text-primary"
                     : "border-border bg-surface-muted text-ink-muted hover:border-border-strong hover:text-ink",
@@ -182,7 +184,7 @@ export function GrammarVault() {
             );
           })}
         </div>
-      </Card>
+      </Disclosure>
 
       {error ? (
         <Card className="border-danger/30 bg-danger-soft/50 p-4">
@@ -214,109 +216,119 @@ export function GrammarVault() {
           </ArText>
         </Card>
       ) : (
-        <div className="space-y-6">
+        <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
           {notes.map((note) => (
-            <Card key={note.id} className="overflow-hidden">
-              <CardHeader className="border-b border-border/80 bg-surface-muted/40">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="text-xl">
-                    <EnText>{note.title}</EnText>
-                  </CardTitle>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="primary" className="font-mono">
-                      {note.cefrLevel}
-                    </Badge>
-                    <Badge variant="outline">{note.sourceType}</Badge>
-                  </div>
-                </div>
-              </CardHeader>
-
-              <CardContent className="space-y-5 pt-5">
-                {/* Egyptian Arabic Explanation */}
-                <div className="rounded-2xl border border-primary/20 bg-primary-soft/45 p-4">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                    الشرح بالمصري
-                  </span>
-                  <ArText as="p" className="mt-1.5 text-base text-ink">
-                    {note.explanationAr}
-                  </ArText>
-                </div>
-
-                {/* Common Arabic-Speaker Mistakes Comparison */}
-                <div className="rounded-2xl border border-danger/25 bg-danger-soft/50 p-4">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-danger">
-                    <AlertTriangle className="size-4" aria-hidden="true" />
-                    <span>Common Arabic-Speaker Mistakes · أخطاء شائعة</span>
-                  </div>
-                  <ArText as="p" className="mt-1.5 text-sm text-ink">
-                    {note.commonMistakesAr}
-                  </ArText>
-                </div>
-
-                {/* Everyday / Tech / IELTS Examples */}
-                {note.examples.length > 0 ? (
-                  <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                      Everyday, Tech &amp; IELTS Examples
-                    </h3>
-                    <div className="grid gap-3">
-                      {note.examples.map((ex, idx) => (
-                        <div
-                          key={`${note.id}-ex-${idx}`}
-                          className="rounded-xl border border-border bg-surface-muted/35 p-3.5"
-                        >
-                          <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <Badge variant="outline" className="text-[11px] uppercase">
-                              {ex.contextTag ?? "everyday"}
-                            </Badge>
-                            <AudioButton
-                              text={ex.sentenceEn}
-                              accent="US"
-                              label="Listen"
-                              size="sm"
-                            />
-                          </div>
-                          <InteractiveText
-                            text={ex.sentenceEn}
-                            sourceType="grammar_vault"
-                            className="text-sm leading-relaxed"
-                          />
-                          <ArText as="p" className="mt-1.5 text-xs text-ink-muted">
-                            {ex.meaningAr}
-                          </ArText>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-
-                {/* Embedded YouTube Explanation */}
-                {note.youtubeVideoId ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                      <PlayCircle className="size-4 text-primary" aria-hidden="true" />
-                      <span>Video Explanation</span>
-                    </div>
-                    <div className="overflow-hidden rounded-2xl border border-border bg-canvas aspect-video">
-                      <iframe
-                        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(note.youtubeVideoId)}`}
-                        title={`${note.title} — Video Explanation`}
-                        loading="lazy"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                        className="h-full w-full border-0"
-                      />
-                    </div>
-                  </div>
-                ) : null}
-
-                {/* Interactive Inline Mini-Quiz */}
-                <GrammarMiniQuizBlock items={note.miniQuiz} />
-              </CardContent>
-            </Card>
+            <RuleRow key={note.id} note={note} />
           ))}
-        </div>
+        </ul>
       )}
     </div>
+  );
+}
+
+/** One rule on one line. Tapping it opens the explanation, the examples and the quiz. */
+function RuleRow({ note }: { note: GrammarNoteDto }) {
+  const [opened, setOpened] = React.useState(false);
+  return (
+    <li>
+      {/* The body stays once opened, so folding it keeps the quiz answers. */}
+      <details className="group" onToggle={(event) => event.currentTarget.open && setOpened(true)}>
+        <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-muted/60 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1">
+            <EnText className="block text-base font-semibold leading-snug text-ink">{note.title}</EnText>
+            <ArText className="mt-0.5 line-clamp-1 text-left text-sm text-ink-muted group-open:hidden">{note.explanationAr}</ArText>
+          </span>
+          <Badge variant="outline">{note.cefrLevel}</Badge>
+          <ChevronDown
+            className="size-4 shrink-0 text-ink-muted transition-transform group-open:rotate-180 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+        </summary>
+        {opened ? (
+          <div className="space-y-5 px-4 pb-5">
+            {/* Egyptian Arabic Explanation */}
+            <div className="rounded-2xl border border-primary/20 bg-primary-soft/45 p-4">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                الشرح بالمصري
+              </span>
+              <ArText as="p" className="mt-1.5 text-base text-ink">
+                {note.explanationAr}
+              </ArText>
+            </div>
+
+            {/* Common Arabic-Speaker Mistakes Comparison */}
+            <div className="rounded-2xl border border-danger/25 bg-danger-soft/50 p-4">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-danger">
+                <AlertTriangle className="size-4" aria-hidden="true" />
+                <span>Common mistakes</span>
+              </div>
+              <ArText as="p" className="mt-1.5 text-sm text-ink">
+                {note.commonMistakesAr}
+              </ArText>
+            </div>
+
+            {/* Everyday / Tech / IELTS Examples */}
+            {note.examples.length > 0 ? (
+              <div className="space-y-2.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  Examples
+                </h3>
+                <div className="grid gap-3">
+                  {note.examples.map((ex, idx) => (
+                    <div
+                      key={`${note.id}-ex-${idx}`}
+                      className="rounded-xl border border-border bg-surface-muted/35 p-3.5"
+                    >
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <Badge variant="outline" className="text-[11px] uppercase">
+                          {ex.contextTag ?? "everyday"}
+                        </Badge>
+                        <AudioButton
+                          text={ex.sentenceEn}
+                          accent="US"
+                          label="Listen"
+                          size="sm"
+                        />
+                      </div>
+                      <InteractiveText
+                        text={ex.sentenceEn}
+                        sourceType="grammar_vault"
+                        className="text-sm leading-relaxed"
+                      />
+                      <ArText as="p" className="mt-1.5 text-xs text-ink-muted">
+                        {ex.meaningAr}
+                      </ArText>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Embedded YouTube Explanation */}
+            {note.youtubeVideoId ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  <PlayCircle className="size-4 text-primary" aria-hidden="true" />
+                  <span>Video</span>
+                </div>
+                <div className="overflow-hidden rounded-2xl border border-border bg-canvas aspect-video">
+                  <iframe
+                    src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(note.youtubeVideoId)}`}
+                    title={`${note.title} — Video Explanation`}
+                    loading="lazy"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="h-full w-full border-0"
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {/* Interactive Inline Mini-Quiz */}
+            <GrammarMiniQuizBlock items={note.miniQuiz} />
+          </div>
+        ) : null}
+      </details>
+    </li>
   );
 }

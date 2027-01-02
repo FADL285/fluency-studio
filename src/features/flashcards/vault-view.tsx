@@ -53,13 +53,13 @@ export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
   }
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <header className="flex flex-col gap-1.5 border-b border-border pb-5 focus-mode:sr-only">
+    <div className="mx-auto flex max-w-4xl flex-col gap-3 sm:gap-6">
+      <header className="flex flex-col gap-1.5 sm:border-b sm:border-border sm:pb-5 focus-mode:sr-only">
         <div className="space-y-1.5">
           <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
             Review
           </h1>
-          <p className="text-sm text-ink-muted leading-relaxed">
+          <p className="hidden text-sm text-ink-muted leading-relaxed sm:block">
             Your saved words and grammar, brought back right before you forget
             them.
           </p>
@@ -73,7 +73,7 @@ export function VaultView({ initialTab = "review", scope }: VaultViewProps) {
           if (next === "review") setReviewOpened(true);
         }}
       >
-        <TabsList aria-label="Vault sections" className="focus-mode:hidden">
+        <TabsList aria-label="Review sections" className="focus-mode:hidden">
           <TabsTrigger value="review">
             <Layers className="size-4" aria-hidden="true" />
             Today

@@ -53,7 +53,7 @@ test("an exam an assistant saved can be read, taken again and compared", async (
   page.on("pageerror", (error) => errors.push(error.message));
   await callTool(page, "save_exam", exam);
 
-  await page.goto("/learn");
+  await page.goto("/learn?tab=course");
   await page.getByRole("link", { name: /^My exams/ }).click();
   await page.getByRole("link", { name: /Level 9 speaking exam/ }).click();
   await expect(page.getByText("78/100")).toBeVisible();

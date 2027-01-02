@@ -1,5 +1,5 @@
 import "server-only";
-import { eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import type {
   BusinessWritingPrompt,
   CurriculumUnitDto,
@@ -10,7 +10,8 @@ import {
   ALL_SEED_UNITS,
   BUSINESS_WRITING_PROMPTS,
 } from "@/lib/db/seed-data";
-import { CEFR_LEVELS } from "@/lib/levels";
+import { nextPathLesson } from "@/lib/curriculum/next-path-lesson";
+import { CEFR_LEVELS, knownLevel } from "@/lib/levels";
 import type { CefrLevel } from "@/lib/types/domain";
 
 export type CurriculumStatus = "not_started" | "in_progress" | "completed";
@@ -197,6 +198,18 @@ export async function listCurriculumUnitsForUser(params: {
     writingPrompts: BUSINESS_WRITING_PROMPTS,
     summaryByLevel,
   };
+}
+
+/** The A1–C2 path lesson to study next, for a learner whose level is known. */
+export async function getNextPathLesson(userId: string, cefrBySkill: Record<string, CefrLevel> | undefined) {
+  const level = knownLevel(cefrBySkill);
+  if (!level) return null;
+  const { curriculumProgress } = schema;
+  const finished = await getDb()
+    .select({ unitId: curriculumProgress.unitId })
+    .from(curriculumProgress)
+    .where(and(eq(curriculumProgress.userId, userId), eq(curriculumProgress.status, "completed")));
+  return nextPathLesson(ALL_SEED_UNITS, level, new Set(finished.map((row) => row.unitId)));
 }
 
 /**

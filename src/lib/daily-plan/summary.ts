@@ -5,6 +5,7 @@ import { getDailyPacing } from "@/lib/fsrs/review-settings";
 import { FIRST_STEP_MS, RELEARNING_STEP_MS } from "@/lib/fsrs/scheduler";
 import type { AuthenticatedUser } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
+import { getNextPathLesson } from "@/lib/curriculum/store";
 import { getCourseHomeForUser } from "@/lib/courses/store";
 import { STUDY_TIME_ZONE, getStudyActivity, countTalksSince, utc } from "@/lib/daily-plan/activity";
 import { getBenchmarksForUser, getWeaknessInsightsForUser } from "@/lib/ielts/store";
@@ -57,7 +58,7 @@ export async function buildDailyPlan(
       // By position: the day start is a bound parameter, so repeating it would not match the select.
       .groupBy(sql`1`, sql`2`),
     db
-      .select({ total: count() })
+      .select({ total: count(), reviewed: count(lastReview) })
       .from(schema.fsrsCards)
       .where(eq(schema.fsrsCards.userId, user.id)),
     db
@@ -75,6 +76,10 @@ export async function buildDailyPlan(
   ]);
 
   const profileRow = profileRows[0];
+  const pathLesson = await getNextPathLesson(user.id, profileRow?.cefrBySkill).catch((error: unknown) => {
+    console.error("[daily-plan] path lesson unavailable", error);
+    return null;
+  });
 
   let dueNew = 0;
   let dueReviews = 0;
@@ -94,7 +99,9 @@ export async function buildDailyPlan(
     newCardsWaiting: limited.newHeldBack,
     newCardsPerDay: pacing.settings.newCardsPerDay,
     totalCardsCount: Number(totalRows[0]?.total ?? 0),
+    hasReviewed: Number(totalRows[0]?.reviewed ?? 0) > 0,
     hasBandEvidence: weaknessData.hasBandEvidence,
+    pathLesson,
     courseHome,
     streakCount: activity.streakCount,
     weeklyMinutes: activity.weeklyMinutes,

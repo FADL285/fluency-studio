@@ -20,6 +20,10 @@ const optionalDate = (iso: string | null | undefined) => (iso ? new Date(iso) : 
  * EF SET history, and one speaking session with its corrections.
  */
 export async function seedDemoDatabase(db: DemoDatabase): Promise<void> {
+  if (process.env.DEMO_LEARNER === "new") {
+    await seedNewLearner(db);
+    return;
+  }
   const now = new Date();
   const { vocab, grammar, cards, profile, stats } = createDemoStudyData();
 
@@ -154,4 +158,19 @@ export async function seedDemoDatabase(db: DemoDatabase): Promise<void> {
       createdAt: date(correction.createdAt),
     })),
   );
+}
+
+/** DEMO_LEARNER=new: an account as it is right after sign-up. The profile appears on first read. */
+async function seedNewLearner(db: DemoDatabase): Promise<void> {
+  const now = new Date();
+  const { profile } = createDemoStudyData();
+  await upsertCurriculumUnits(db);
+  await db.insert(schema.users).values({
+    id: DEMO_USER_ID,
+    name: profile.name,
+    email: profile.email,
+    emailVerified: true,
+    createdAt: now,
+    updatedAt: now,
+  });
 }

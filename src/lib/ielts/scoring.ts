@@ -279,7 +279,7 @@ export function rankWeaknessInsights(
       input.struggleVocabTerms && input.struggleVocabTerms.length > 0
         ? input.struggleVocabTerms.slice(0, 3)
         : ["figure out (context lookup)", "swamped (work register)", "barring (C1 formal)"],
-    recommendedAction: "Clear priority boosted cards in FSRS Memory Vault",
+    recommendedAction: "Review the words you looked up more than once",
     route: "/vault",
   });
 

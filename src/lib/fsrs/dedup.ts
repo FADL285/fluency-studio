@@ -196,7 +196,7 @@ export async function mergeOrCreateVocabItem({
       status: "deduplicated",
       item: updatedItem,
       filled,
-      toastMessage: `Already in your vault — boosted FSRS priority (looked up ${nextStruggleCount}x)`,
+      toastMessage: `You already had this word, so it will come back sooner (looked up ${nextStruggleCount} times)`,
     };
   }
 
@@ -229,6 +229,6 @@ export async function mergeOrCreateVocabItem({
     status: "created",
     item: createdItem,
     filled: {},
-    toastMessage: `Saved "${createdItem.term}" to your vault and scheduled FSRS review`,
+    toastMessage: `Saved "${createdItem.term}" to your review`,
   };
 }

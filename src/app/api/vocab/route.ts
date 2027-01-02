@@ -46,6 +46,8 @@ const vocabPostSchema = z
     sourceUrl: z.string().trim().url().nullable().optional(),
     contextSentence: z.string().trim().optional(),
     timestampSec: z.number().nonnegative().optional(),
+    /** True when sending the word again must not count as looking it up again. */
+    repeatable: z.boolean().optional(),
   })
   .refine((data) => Boolean(data.term || data.text || data.url), {
     message: "Provide 'term', 'text', or 'url' to save a vocabulary item.",
@@ -152,7 +154,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { term, text, url, sourceUrl, sourceType, tags, contextSentence, timestampSec, ...known } =
+  const { term, text, url, sourceUrl, sourceType, tags, contextSentence, timestampSec, repeatable, ...known } =
     parsed.data;
   const { primaryMeaningAr } = known;
   const savedTerm = term ?? text;
@@ -171,7 +173,7 @@ export async function POST(request: Request) {
             contextSentence,
             timestampSec,
           },
-          { userId: user.id },
+          { userId: user.id, repeatable },
         )
       : await captureAndSchedule({
           userId: user.id,

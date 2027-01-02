@@ -9,6 +9,8 @@ export const queryKeys = {
   /** Every saved word's normalized form, from /api/vocab/terms. */
   savedTerms: () => ["saved-terms"] as const,
   grammar: (filters: Record<string, string>) => ["grammar", filters] as const,
+  /** The lessons of one Learn track with the learner's progress, from /api/curriculum. */
+  curriculum: (track: string) => ["curriculum", track] as const,
   /** Goal minutes, streak, history and forecast from /api/progress. */
   progress: () => ["progress"] as const,
   /** Today's lesson and words for the speaking coach, from /api/speaking/plan. */
